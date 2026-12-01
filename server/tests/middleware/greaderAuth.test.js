@@ -201,6 +201,36 @@ describe('Google Reader authentication middleware', () => {
     expect(next).toHaveBeenCalledOnce();
   });
 
+  it.each(['body', 'query'].flatMap(source => [
+    ['LF', 'action-token\n'],
+    ['CRLF', 'action-token\r\n'],
+    ['surrounding whitespace', ' \taction-token \t']
+  ].map(([label, token]) => ({ source, label, token }))))('accepts $label around an action token from $source', ({ source, token }) => {
+    const next = vi.fn();
+    validateGreaderActionToken({
+      body: {}, query: {}, [source]: { T: token },
+      greaderUser: { id: 7 }, greaderAuthToken: VALID_TOKEN
+    }, createResponse(), next);
+    expect(next).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['non-whitespace suffix', 'action-tokenx\n'],
+    ['embedded whitespace', 'action-\ntoken'],
+    ['empty token', ' \r\n'],
+    ['array token', ['action-token']],
+    ['object token', { value: 'action-token' }]
+  ])('rejects an action token with %s', (_label, token) => {
+    const res = createResponse();
+    const next = vi.fn();
+    validateGreaderActionToken({
+      body: { T: token }, query: {},
+      greaderUser: { id: 7 }, greaderAuthToken: VALID_TOKEN
+    }, res, next);
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it('falls back to a query action token and rejects a mismatch', () => {
     const res = createResponse();
 

@@ -230,6 +230,28 @@ describe('Google Reader authentication and action tokens', () => {
     expect(response.text.slice(0, -1)).not.toBe(authToken);
   });
 
+  it.each([
+    ['LF', '\n'],
+    ['CRLF', '\r\n']
+  ])('accepts a fetched action token retaining its %s line ending', async (_label, lineEnding) => {
+    const fixture = await createFixture();
+    const authorization = greaderAuthHeaderFor(fixture.user);
+    const token = await request(app)
+      .get('/api/greader/reader/api/0/token')
+      .set('Authorization', authorization);
+    expect(token.status).toBe(200);
+
+    const response = await request(app)
+      .post('/api/greader/reader/api/0/edit-tag')
+      .type('form')
+      .send({ i: fixture.oldUnread.id, a: READ_STREAM, T: token.text.replace(/\n$/, lineEnding) })
+      .set('Authorization', authorization);
+
+    expect(response.status).toBe(200);
+    await fixture.oldUnread.reload();
+    expect(fixture.oldUnread.status).toBe('read');
+  });
+
   it('does not accept another user action token with an authenticated session', async () => {
     const fixture = await createFixture();
     const otherFixture = await createFixture();

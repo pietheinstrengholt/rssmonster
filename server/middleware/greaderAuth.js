@@ -107,7 +107,9 @@ export const authenticateGreader = async (req, res, next) => {
 
 // This middleware validates the action token required by Google Reader mutations.
 export const validateGreaderActionToken = (req, res, next) => {
-  const actionToken = req.body?.T ?? req.query.T;
+  const rawActionToken = req.body?.T ?? req.query.T;
+  // Some clients submit the token endpoint's trailing newline in T.
+  const actionToken = typeof rawActionToken === 'string' ? rawActionToken.trim() : rawActionToken;
   const expectedToken = createGreaderActionToken(
     req.greaderUser,
     req.greaderAuthToken
