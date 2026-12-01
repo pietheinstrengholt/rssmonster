@@ -27,7 +27,7 @@
   },
   "devDependencies": {
     "@vitest/coverage-v8": "^5.0.3",
-    "eslint": "^10.12.0",
+    "eslint": "^10.16.0",
     "globals": "^17.13.0",
     "supertest": "^7.3.1",
     "vitest": "^5.0.3"
