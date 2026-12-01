@@ -127,8 +127,10 @@ describe('UnreadSelectionContext', () => {
     expect(wrapper.text()).toContain('More actions');
   });
 
-  it('hides the date selector only in an empty Reader view', async () => {
+  it.each(['all', 'custom', 'age'])('keeps the Reader date selector usable after results empty (%s)', async filter => {
     const stores = createStore();
+    if (filter === 'custom') stores.selectionStore.setDateRange('custom', { start: '2026-09-20', end: '2026-09-21' });
+    if (filter === 'age') stores.selectionStore.setAgeCutoff('24h');
     wrapper = mount(UnreadSelectionContext, {
       props: { articleCount: 1, sourceCount: 1, readerMode: true },
       global: { plugins: [stores.pinia] }
@@ -137,7 +139,12 @@ describe('UnreadSelectionContext', () => {
 
     expect(dateSelector().exists()).toBe(true);
     await wrapper.setProps({ articleCount: 0, sourceCount: 0 });
-    expect(dateSelector().exists()).toBe(false);
+    expect(dateSelector().exists()).toBe(true);
+    await dateSelector().trigger('click');
+    await wrapper.findAll('[role="menuitemradio"]').find(button => button.text().includes('All dates')).trigger('click');
+    expect(stores.selectionStore.dateRange).toBe('all');
+    expect(stores.selectionStore.ageCutoff).toBe('all');
+    expect(dateSelector().attributes('aria-label')).toBe('Article date range: All dates');
     await wrapper.setProps({ articleCount: 1, sourceCount: 1 });
     expect(dateSelector().exists()).toBe(true);
     await wrapper.setProps({ articleCount: 0, sourceCount: 0, readerMode: false });
