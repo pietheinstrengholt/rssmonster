@@ -28,6 +28,7 @@ const sequelize = config.dialect === 'sqlite'
     {
       host: config.host,
       port: config.port,
+      dialectOptions: config.dialectOptions,
       dialect: config.dialect,
       logging: config.logging ?? false
     }

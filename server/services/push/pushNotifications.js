@@ -2,7 +2,7 @@ import { getPushConfiguration } from './configuration.js';
 export { getPushConfiguration } from './configuration.js';
 import { createHash } from 'node:crypto';
 import { Agent } from 'node:https';
-import webpush from 'web-push';
+import { sendNotification } from 'web-push';
 import db from '../../models/index.js';
 import { buildVisibleArticleWhere } from '../articles/visibleArticleScope.js';
 
@@ -22,7 +22,7 @@ const sendNotificationWithDeadline = async (subscription, payload, configuration
 
   try {
     return await Promise.race([
-      webpush.sendNotification(subscription, payload, {
+      sendNotification(subscription, payload, {
         vapidDetails: { subject: configuration.subject, publicKey: configuration.publicKey, privateKey: configuration.privateKey },
         TTL: 60 * 60,
         timeout: PUSH_DELIVERY_TIMEOUT_MS,

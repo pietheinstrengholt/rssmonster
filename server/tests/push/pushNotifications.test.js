@@ -21,10 +21,8 @@ vi.mock('../../models/index.js', () => ({
 }));
 
 vi.mock('web-push', () => ({
-  default: {
-    sendNotification: mocks.sendNotification,
-    setVapidDetails: mocks.setVapidDetails
-  }
+  sendNotification: mocks.sendNotification,
+  setVapidDetails: mocks.setVapidDetails
 }));
 
 import {

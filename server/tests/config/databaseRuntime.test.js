@@ -1,3 +1,5 @@
+import dbConfig from '../../config/config.cjs';
+import db from '../../models/index.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   installDatabaseConnectionPolicy,
@@ -76,4 +78,11 @@ describe('resolveEffectiveCrawlConfiguration', () => {
       'PRAGMA foreign_keys = ON'
     ]);
   });
+});
+
+it.skipIf(db.sequelize.getDialect() !== 'mysql')('enables MySQL public key retrieval in shared configuration and runtime connections', () => {
+  for (const config of Object.values(dbConfig)) {
+    expect(config.dialectOptions).toMatchObject({ allowPublicKeyRetrieval: true });
+  }
+  expect(db.sequelize.options.dialectOptions).toMatchObject({ allowPublicKeyRetrieval: true });
 });
