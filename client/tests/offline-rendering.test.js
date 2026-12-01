@@ -95,6 +95,37 @@ describe('article reconciliation across page suspension', () => {
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
   });
 
+  it('keeps the sources badge when a seen-state response contains partial Event metadata', async () => {
+    useSelectionStore().currentSelection.grouping = 'event';
+    offlineReading.loadSnapshot.mockResolvedValue([{ ...dto, eventId: 7, event: { id: 7, articleCount: 8, sourceCount: 2 } }]);
+    await render();
+    expect(wrapper.text()).toContain('2 sources');
+
+    publish({ articles: [{ id: 41, firstSeen: '2026-12-01T12:00:00Z', event: { id: 7, articleCount: 9 } }] });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('2 sources');
+    expect(wrapper.text()).toContain('+8 other articles in this event');
+  });
+
+  it.each([
+    ['removed', { eventId: null, event: null }, null],
+    ['replaced', { eventId: 8, event: { id: 8, articleCount: 4 } }, '+3 other articles in this event'],
+    ['updated', { eventId: 7, event: { id: 7, articleCount: 8, sourceCount: 1 } }, '+7 other articles in this event']
+  ])('does not retain the old sources badge when its Event is %s', async (_label, patch, relatedLabel) => {
+    useSelectionStore().currentSelection.grouping = 'event';
+    offlineReading.loadSnapshot.mockResolvedValue([{ ...dto, eventId: 7, event: { id: 7, articleCount: 8, sourceCount: 2 } }]);
+    await render();
+    expect(wrapper.text()).toContain('2 sources');
+
+    publish({ articles: [{ id: 41, ...patch }] });
+    await flushPromises();
+
+    expect(wrapper.text()).not.toContain('2 sources');
+    if (relatedLabel) expect(wrapper.text()).toContain(relatedLabel);
+    else expect(wrapper.text()).not.toContain('other articles in this event');
+  });
+
   it('retains every server patch while hidden and applies them in order on return', async () => {
     const overlay = vi.spyOn(articleStateActions, 'overlay').mockImplementation(async articles => articles);
     await render();

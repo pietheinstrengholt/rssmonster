@@ -19,6 +19,7 @@
 
 <script>
 import { articleStateActions } from '../../services/articleStateActions.js';
+import { mergeArticlePatch } from '../../services/offlineDatabase.js';
 import { OFFLINE_STATE_EVENT, sameOfflineAccount } from '../../services/offlineCoordination.js';
 import { useOfflineReadingStore } from '../../store/offlineReading.js';
 import { mapStores } from 'pinia';
@@ -416,7 +417,7 @@ export default {
           return;
         }
         const unavailable = new Set((event.detail.sent || []).filter(action => event.detail.results?.some(result => result.actionId === action.actionId && result.errorCode === 'ARTICLE_UNAVAILABLE')).map(action => String(action.articleId)));
-        const articles = await articleStateActions.overlay(this.articles.filter(article => !unavailable.has(String(article.id))).map(article => ({ ...article, ...records.get(String(article.id)), feed: { ...article.feed, ...records.get(String(article.id))?.feed } })));
+        const articles = await articleStateActions.overlay(this.articles.filter(article => !unavailable.has(String(article.id))).map(article => mergeArticlePatch(article, records.get(String(article.id)))));
         if (requestId !== this.activeRequestId || sessionId !== this.offlineReadingStore.sessionId) return;
         this.articles = articles;
         this.container = this.container.filter(id => !unavailable.has(String(id)));

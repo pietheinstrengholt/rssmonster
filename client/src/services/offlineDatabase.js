@@ -133,6 +133,15 @@ const deleteArticles = (tx, account, keepGeneration = null) => {
   };
 };
 
+// Seen responses contain partial Event metadata; retain omitted fields only for the same Event.
+export const mergeArticlePatch = (article, patch) => {
+  const updated = { ...article, ...patch, feed: { ...article.feed, ...patch?.feed } };
+  if (patch?.event && patch.event.id === article.event?.id) {
+    updated.event = { ...article.event, ...patch.event };
+  }
+  return updated;
+};
+
 export const actionField = kind => kind === 'set-status' ? 'status' : 'savedInd';
 export const actionValue = action => action.kind === 'set-saved' ? Number(action.value) : action.value;
 export const overlayPendingActions = (articles, actions) => {
@@ -366,8 +375,7 @@ export const offlineDatabase = {
               if (row.generation === profile?.activeGeneration) removed++;
               return null;
             }
-            return overlayPendingActions([{ ...article, ...articles.get(String(article.id)),
-              feed: { ...article.feed, ...articles.get(String(article.id))?.feed } }], remaining)[0];
+            return overlayPendingActions([mergeArticlePatch(article, articles.get(String(article.id)))], remaining)[0];
           }, () => {
             if (removed) tx.objectStore('profiles').put({ ...profile, preparedArticleCount: Math.max(0, profile.preparedArticleCount - removed) });
           });
@@ -384,8 +392,7 @@ export const offlineDatabase = {
       const pending = accountActions(tx, account);
       pending.onsuccess = () => {
         const changes = new Map(articles.map(article => [String(article.id), article]));
-        patchArticles(tx, account, article => overlayPendingActions([{ ...article, ...changes.get(String(article.id)),
-          feed: { ...article.feed, ...changes.get(String(article.id))?.feed } }], pending.result)[0]);
+        patchArticles(tx, account, article => overlayPendingActions([mergeArticlePatch(article, changes.get(String(article.id)))], pending.result)[0]);
         done(true);
       };
     };
