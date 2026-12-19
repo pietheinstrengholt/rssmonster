@@ -53,11 +53,37 @@ describe('expired cached interest at read time', () => {
     expect(candidate.interestScore).toBe(0);
   });
 
+  it('leaves stored evaluations untouched for an empty selection', async () => {
+    const { user, candidate } = await fixture();
+    await refreshExpiredArticleInterests(user.id, []);
+    expect((await candidate.reload()).interestScoredAt).toEqual(ago(1));
+  });
+
+  it('reuses singleton and grouped corrections on repeated Recommended searches', async () => {
+    const { user, candidate, values } = await fixture(0.8, { lastBehaviorAt: ago(ISLAND_INACTIVITY_DAYS + 0.5) });
+    await db.Island.create({ userId: user.id, label: 'Active', islandVector: [1, 0],
+      embedding_model: 'test-model', weight: 1, lastBehaviorAt: ago(1) });
+    const neutral = await db.Article.bulkCreate(['A', 'B'].map(title => ({
+      ...values, title, articleVector: null, interestScore: 0.8, interestScoredAt: ago(1)
+    })));
+    const search = () => searchArticles({ userId: user.id, sort: 'recommended', status: 'unread', persistSettings: false });
+    const first = await search();
+    expect(first.itemIds[0]).toBe(candidate.id);
+    expect(first.itemIds).toHaveLength(3);
+    vi.setSystemTime(new Date(now.getTime() + 1000));
+    expect((await search()).itemIds).toEqual(first.itemIds);
+    const rows = await db.Article.findAll({ where: { userId: user.id } });
+    expect(rows.every(row => row.interestScoredAt.getTime() === now.getTime())).toBe(true);
+    expect((await candidate.reload()).interestScore).toBeGreaterThan(0);
+    for (const article of neutral) expect((await article.reload()).interestScore).toBe(0);
+  });
+
   it('preserves valid active evidence and never takes evidence from another user', async () => {
     const expired = await fixture();
     const other = await fixture(0.8, { lastBehaviorAt: ago(1) });
     await refreshExpiredArticleInterests(expired.user.id, [expired.candidate, other.candidate]);
     expect(expired.candidate.interestScore).toBe(0);
+    await other.candidate.reload();
     expect(Number(other.candidate.interestScore)).toBeCloseTo(0.8);
     await db.Island.create({ userId: expired.user.id, label: 'Current preference', islandVector: [1, 0],
       embedding_model: 'test-model', weight: 1, lastBehaviorAt: ago(1) });

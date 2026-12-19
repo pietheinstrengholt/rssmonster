@@ -47,13 +47,19 @@ const createDatabaseConfig = logging => {
     };
   }
 
+  const limit = process.env.DB_MAX_PREPARED_STATEMENTS ?? '256';
+  const maxPreparedStatements = Number(limit);
+  if (!/^\d+$/.test(limit) || !Number.isSafeInteger(maxPreparedStatements) || maxPreparedStatements < 1) {
+    throw new Error('DB_MAX_PREPARED_STATEMENTS must be a positive safe integer.');
+  }
+
   return {
     username: requireEnvironmentVariable('DB_USERNAME'),
     password: requireEnvironmentVariable('DB_PASSWORD'),
     database: requireEnvironmentVariable('DB_DATABASE'),
     host: requireEnvironmentVariable('DB_HOSTNAME'),
     port: process.env.DB_PORT || 3306,
-    dialectOptions: { allowPublicKeyRetrieval: true },
+    dialectOptions: { allowPublicKeyRetrieval: true, maxPreparedStatements },
     // Sequelize 6's MariaDB connector is incompatible with raw query results
     // in supported connector 3.x. mysql2 speaks the MariaDB wire protocol.
     dialect: dialect === 'mariadb' ? 'mysql' : dialect,

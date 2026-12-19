@@ -1,5 +1,6 @@
 import { Op, Transaction } from 'sequelize';
 import db from '../../models/index.js';
+import { articleScoreUpdateIds } from '../score/articleScoreUpdateIds.js';
 import { unfilteredCanonicalArticleWhere } from '../duplicates/articleDuplicates.js';
 import { ISLAND_INACTIVITY_DAYS, islandBehaviorTime, islandReactivationBoundary } from '../islands/islandDeadline.js';
 import { createRequestPersonalization } from './requestPersonalization.js';
@@ -98,7 +99,7 @@ export async function refreshExpiredArticleInterests(userId, articles, now = Dat
       }
       for (const { scores, ids } of groups.values()) {
         await db.Article.update(scores, {
-          where: { userId, id: ids, ...unfilteredCanonicalArticleWhere(), filteredInd: false }, transaction, silent: true
+          where: { userId, id: articleScoreUpdateIds(ids), ...unfilteredCanonicalArticleWhere(), filteredInd: false }, transaction, silent: true
         });
       }
       return values;

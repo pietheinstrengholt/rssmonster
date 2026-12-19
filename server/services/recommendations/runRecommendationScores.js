@@ -2,6 +2,7 @@ import { Op } from 'sequelize';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import db from '../../models/index.js';
+import { articleScoreUpdateIds } from '../score/articleScoreUpdateIds.js';
 import { unfilteredCanonicalArticleWhere } from '../duplicates/articleDuplicates.js';
 import { loadIslandEvidence } from '../islands/islandInterestConfidence.js';
 import { explainArticleInterests, resolveIslandArticleScoreThreshold } from '../score/scoreArticlesFromIslands.js';
@@ -118,7 +119,7 @@ export async function runRecommendationScores(options = {}, onRow = async () => 
       // Lock selected targets and commit one batch at a time. Only derived score fields change.
       for (const { scores, ids } of groups.values()) {
         await db.Article.update({ ...scores, interestScoredAt: new Date(now) }, {
-          where: { ...baseWhere, id: ids }, transaction, silent: true
+          where: { ...baseWhere, id: articleScoreUpdateIds(ids) }, transaction, silent: true
         });
       }
       return rows;
