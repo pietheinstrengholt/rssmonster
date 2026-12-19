@@ -1,5 +1,6 @@
 import { col, fn, literal, Op } from 'sequelize';
 import db from '../../models/index.js';
+import { articleScoreUpdateIds } from './articleScoreUpdateIds.js';
 import { unfilteredCanonicalArticleWhere } from '../duplicates/articleDuplicates.js';
 import { embeddingSimilarity } from '../vectors/embeddingModel.js';
 import { DEFAULT_ARTICLE_AFFINITY_THRESHOLD, ISLAND_DEBUG } from '../islands/islandVectorUtils.js';
@@ -122,7 +123,7 @@ export async function scoreArticlesFromIslandsForUser(userId, options = {}) {
     // In particular, initialize neutral null affinity in one write per batch, not per Article.
     for (const { scores, ids } of affinityOnlyUpdates.values()) {
       const [recorded] = await Article.update({ ...scores, interestScoredAt: evaluatedAt }, {
-        where: { userId, id: ids, status: 'unread', ...unfilteredCanonicalArticleWhere(), filteredInd: false, ...notNewer }, transaction, silent: true
+        where: { userId, id: articleScoreUpdateIds(ids), status: 'unread', ...unfilteredCanonicalArticleWhere(), filteredInd: false, ...notNewer }, transaction, silent: true
       });
       summary.semanticAffinityScoresChanged += Number(recorded);
       summary.recordedEvaluationCount += Number(recorded);
@@ -130,7 +131,7 @@ export async function scoreArticlesFromIslandsForUser(userId, options = {}) {
     // One metadata write per unchanged batch; never stamp skipped or newly ineligible rows.
     if (unchangedIds.length) {
       const [recorded] = await Article.update({ interestScoredAt: evaluatedAt }, {
-        where: { userId, id: unchangedIds, status: 'unread', ...unfilteredCanonicalArticleWhere(), filteredInd: false, ...notNewer }, transaction, silent: true
+        where: { userId, id: articleScoreUpdateIds(unchangedIds), status: 'unread', ...unfilteredCanonicalArticleWhere(), filteredInd: false, ...notNewer }, transaction, silent: true
       });
       summary.recordedEvaluationCount += Number(recorded);
     }

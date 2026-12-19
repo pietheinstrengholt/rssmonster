@@ -158,6 +158,15 @@ processing, or other demanding workloads. Set `DB_DIALECT=mysql` for MySQL 8.4
 using the five connection values above; the default port is `3306`. The bundled
 Compose profile runs MySQL 8.4.
 
+`DB_MAX_PREPARED_STATEMENTS` optionally limits the number of prepared statements
+mysql2 caches **per connection**. It defaults to `256` and must be a positive
+safe integer. MySQL and MariaDB use this setting. SQLite ignores it.
+Multiply the limit by the peak number of connections across all application
+instances and workers. Leave room under the server-wide `max_prepared_stmt_count`
+for other clients and transient prepares during eviction. A smaller cache can
+increase the frequency of prepares. Changes take effect on new connections
+after restarting the application and workers.
+
 The configuration still accepts `DB_DIALECT=mariadb` through the MySQL/`mysql2`
 connector, but the 2.4 migration runner rejects MariaDB before changing schema
 or history. Its native schema representation has no validated migration
