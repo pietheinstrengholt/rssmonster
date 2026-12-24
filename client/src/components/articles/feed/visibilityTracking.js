@@ -399,6 +399,8 @@ export const articleFeedVisibilityMethods = {
     let attempt = this.seenPersistenceAttempts.get(articleId) || 0;
     if (attempt >= MAX_SEEN_PERSISTENCE_ATTEMPTS) return;
 
+    // Navigation can replace the collection before this read or its retries run.
+    const article = this.articles?.find(item => String(item.id) === String(articleId));
     this.pendingSeenArticleIds.add(articleId);
 
     // Automatic viewport callbacks can arrive in one observer batch. Persist them in order so
@@ -410,7 +412,7 @@ export const articleFeedVisibilityMethods = {
 
         const visibleSeconds = Math.round(ms / 1000) > Math.round((durations?.get(articleId) || 0) / 1000) ? Math.round(ms / 1000) : 0;
         const persisted = await this.markArticleSeen(articleId, visibleSeconds, {
-          selection, markAsReadOnScroll,
+          article, selection, markAsReadOnScroll,
           recordObservation: hasObservation && (visibleSeconds > 0 || !durations?.has(articleId)),
           ...(readingWordCount !== undefined ? { readingWordCount } : {})
         });

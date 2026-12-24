@@ -8,6 +8,11 @@ import { articleSynchronization } from '../services/articleSynchronization.js';
 import { OFFLINE_STATE_EVENT, OFFLINE_SESSION_EVENT, publishOfflineChange, sameOfflineAccount } from '../services/offlineCoordination.js';
 import { articleStateActions } from '../services/articleStateActions.js';
 
+const refreshSynchronizedCounts = () => {
+  const overview = useOverviewStore();
+  return Promise.all([overview.fetchOverviewCounts({ forceUpdate: true }), overview.fetchSmartFolderCounts()]);
+};
+
 export const useOfflineReadingStore = defineStore('offlineReading', {
   state: () => ({ account: null, profile: null, progress: null, readOnly: false, error: '', sessionId: 0, syncStatus: 'idle', pendingCount: 0, failedCount: 0, lastSync: null, syncError: '' }),
   actions: {
@@ -29,11 +34,10 @@ export const useOfflineReadingStore = defineStore('offlineReading', {
             isCurrent: () => this.sessionId === sessionId && auth.token === token && auth.userId === userId,
             onStatus: (status, error = '') => { if (this.sessionId === sessionId) { this.syncStatus = status; this.syncError = error; } },
             reconcile: async () => {
-              const overview = useOverviewStore();
               // Authentication has succeeded; allow authoritative reads while retaining the offline collection.
               setOfflineReadOnly(false);
               try {
-                const results = await Promise.all([overview.fetchOverviewCounts({ forceUpdate: true }), overview.fetchSmartFolderCounts()]);
+                const results = await refreshSynchronizedCounts();
                 if (results.some(result => result === false)) throw new Error('Changes were accepted, but counts could not be refreshed.');
               } finally { setOfflineReadOnly(this.readOnly); }
             }
@@ -62,6 +66,7 @@ export const useOfflineReadingStore = defineStore('offlineReading', {
       if (!sameOfflineAccount(event.detail?.account, this.account)) return;
       if (event.detail.discarded && event.detail.remote) { void this.initialize(this.account.userId, this.readOnly); return; }
       void this.refreshSynchronizationState().catch(error => { this.syncError = error.message; });
+      if (event.detail.remote && event.detail.synchronized) return refreshSynchronizedCounts();
       if (event.detail.local) void this.synchronize();
     },
     handleSessionChange(event) {

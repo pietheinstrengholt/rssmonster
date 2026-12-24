@@ -156,7 +156,11 @@ Smart Folder definitions and Smart Folder counts are separate resources. Definit
 
 Top Tags are fetched for the active Daily Briefing, Unread, Read, Saved, Hot, or OpenedOriginal collection. Changing article status requests a new ranked snapshot whose counts represent matching articles, independent of event grouping. Daily Briefing preference changes refresh its snapshot so its period and eligibility rules remain aligned with the article collection. If selection context changes again before an older response arrives, only the newest response may update the store.
 
-Smart Folder and Top Tag counts are snapshots. They do not reconcile on scrolling, article opening, or every read/saved transition. Explicit refreshes and relevant management operations replace them.
+Individual read and unread changes confirmed directly by the server schedule a single Smart Folder count refresh after 500 ms of inactivity. Each change invalidates older count requests. A read immediately reduces the originating folder's displayed count by one only if that folder is still active and its expression requires unread Articles. The server refresh reconciles all folders, including overlapping matches and capped results. Server-confirmed bulk reads refresh counts immediately.
+
+Read and unread changes assigned locally can be queued even while online. They cancel pending count refreshes and keep the local count until synchronization acknowledges the changes. Explicit reloads retain cached counts while retryable status changes remain in the queue. Synchronization refreshes counts once the queue clears. After successful synchronization, other tabs for the same account refresh their overview and Smart Folder counts. Discarding queued changes also records a pending count refresh, so the next successful synchronization replaces optimistic counts even when there are no actions left to send.
+
+Top Tags remain snapshots and do not refresh on individual read changes.
 
 ## Resource-state contract
 

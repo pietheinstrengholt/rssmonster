@@ -709,12 +709,7 @@ export default {
           return;
         }
         await markAllAsRead(currentSelection);
-        if (
-          currentSelection.smartFolderId !== null &&
-          currentSelection.smartFolderId !== undefined
-        ) {
-          await this.overviewStore.fetchSmartFolderCounts();
-        }
+        await this.overviewStore.fetchSmartFolderCounts();
         this.$emit('forceReload');
       } catch (error) {
         console.error('Error marking the current selection as read:', error);

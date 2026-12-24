@@ -25,6 +25,15 @@ describe('offline interaction API integration', () => {
     ]);
     expect(enqueue.mock.calls[0][1][0]).not.toHaveProperty('visibleSeconds');
   });
+  it('identifies queued status changes even when the browser is online', async () => {
+    vi.stubGlobal('indexedDB', {});
+    articleStateActions.setSession({ apiOrigin: 'https://reader.example/api', userId: 1 }, 0);
+    vi.spyOn(offlineDatabase, 'enqueueActions').mockResolvedValue([]);
+    expect((await markArticleSeen(42, { markRead: true, recordObservation: false }, article)).queued).toBe(true);
+    expect((await markArticleUnread(42, article)).queued).toBe(true);
+    expect((await markArticlesAsRead([42], 'none', [article])).queued).toBe(true);
+  });
+
   it('queues only explicit bulk IDs even for Event grouping', async () => {
     const enqueue = offline();
     const response = await markArticlesAsRead([42], 'event', [article]);
@@ -54,7 +63,8 @@ it('retains explicit read intent when connectivity fails before offline mode act
   vi.spyOn(offlineDatabase, 'releaseLease').mockResolvedValue();
   const enqueue = vi.spyOn(offlineDatabase, 'enqueueActions').mockResolvedValue([]);
   api.post.mockRejectedValue(Object.assign(new Error('Timeout after possible commit'), { code: 'ECONNABORTED' }));
-  expect((await markArticleSeen(42, { markRead: true, recordObservation: true, visibleSeconds: 40, grouping: 'event' }, article)).data.status).toBe('read');
+  expect(await markArticleSeen(42, { markRead: true, recordObservation: true, visibleSeconds: 40, grouping: 'event' }, article))
+    .toMatchObject({ queued: true, data: { status: 'read' } });
   expect((await markArticlesAsRead([42], 'event', [article])).data.articles[0].status).toBe('read');
   expect(enqueue.mock.calls.map(call => call[1])).toEqual([
     [expect.objectContaining({ articleId: 42, kind: 'set-status', value: 'read' })],

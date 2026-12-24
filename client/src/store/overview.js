@@ -9,6 +9,8 @@ import {
   fetchOverviewLite as fetchOverviewLiteAPI,
   fetchOverviewCounts as fetchOverviewCountsAPI
 } from '../api/manager';
+import { articleStateActions } from '../services/articleStateActions.js';
+import { smartFolderRequiresUnread } from '../services/smartFolderPresentation.js';
 import { normalizeResourceError } from './resourceState.js';
 import { useSelectionStore } from './selection.js';
 import { useUiStore } from './ui.js';
@@ -26,12 +28,13 @@ const SMART_FOLDER_COUNT_REFRESH_DELAY_MS = 500;
 const smartFolderCountRefreshRuntimeByStore = new WeakMap();
 
 // This function returns the non-reactive debounce timer owned by one overview store.
-const getSmartFolderCountRefreshRuntime = store => {
-  if (!smartFolderCountRefreshRuntimeByStore.has(store)) {
-    smartFolderCountRefreshRuntimeByStore.set(store, { timer: null });
+const getSmartFolderCountRefreshRuntime = ({ $state }) => {
+  // Pinia devtools wrap each action in a new proxy, but the state is shared.
+  if (!smartFolderCountRefreshRuntimeByStore.has($state)) {
+    smartFolderCountRefreshRuntimeByStore.set($state, { timer: null });
   }
 
-  return smartFolderCountRefreshRuntimeByStore.get(store);
+  return smartFolderCountRefreshRuntimeByStore.get($state);
 };
 
 // This function compares identifiers consistently across numeric API data and string selections.
@@ -422,7 +425,8 @@ export const useOverviewStore = defineStore('overview', {
 
     // Hydrate folder structure from the existing fetch or bulk-save response.
     setSmartFolders(folders) {
-      this.smartFolders = folders.map(folder => ({ ...folder, ArticleCount: folder.ArticleCount ?? 0 }));
+      const counts = new Map(this.smartFolders.map(folder => [folder.id, folder.ArticleCount]));
+      this.smartFolders = folders.map(folder => ({ ...folder, ArticleCount: folder.ArticleCount ?? counts.get(folder.id) ?? 0 }));
     },
 
     // This action fetches smart-folder structure with request-ordered background counts.
@@ -459,6 +463,12 @@ export const useOverviewStore = defineStore('overview', {
       this.smartFolderCountsError = null;
 
       try {
+        // Explicit reloads and direct reads can overlap a queued read waiting for retry.
+        if (articleStateActions.available() && await articleStateActions.hasPendingStatus()) {
+          if (requestId === this.smartFolderCountsRequestId) this.smartFolderCountsStatus = 'idle';
+          return false;
+        }
+        if (requestId !== this.smartFolderCountsRequestId) return false;
         const { data } = await fetchSmartFolderCountsAPI();
         if (requestId !== this.smartFolderCountsRequestId) return false;
 
@@ -485,6 +495,13 @@ export const useOverviewStore = defineStore('overview', {
       const runtime = getSmartFolderCountRefreshRuntime(this);
       clearTimeout(runtime.timer);
       runtime.timer = null;
+    },
+
+    // Queued status changes are reconciled by synchronization after acknowledgement.
+    deferSmartFolderCountsRefresh() {
+      this.cancelScheduledSmartFolderCountsRefresh();
+      ++this.smartFolderCountsRequestId;
+      if (this.smartFolderCountsStatus === 'loading') this.smartFolderCountsStatus = 'idle';
     },
 
     // This action invalidates stale count requests and coalesces automatic read updates.
@@ -757,10 +774,12 @@ export const useOverviewStore = defineStore('overview', {
       }
     },
 
-    // This action immediately reconciles the selected folder before refreshing all folder counts.
-    decreaseActiveSmartFolderCount() {
-      const smartFolderId = useSelectionStore().currentSelection.smartFolderId;
-      if (smartFolderId === null) return false;
+    // Refresh overlapping folders even when the user has left the original selection.
+    decreaseActiveSmartFolderCount(originFolderId, { deferRefresh = false } = {}) {
+      const { smartFolderId, search } = useSelectionStore().currentSelection;
+      if (deferRefresh) this.deferSmartFolderCountsRefresh();
+      else this.scheduleSmartFolderCountsRefresh();
+      if (smartFolderId === null || !idsMatch(smartFolderId, originFolderId) || !smartFolderRequiresUnread(search)) return false;
 
       const smartFolder = this.smartFolders.find(folder =>
         idsMatch(folder.id, smartFolderId)
@@ -769,7 +788,6 @@ export const useOverviewStore = defineStore('overview', {
       if (smartFolder) {
         smartFolder.ArticleCount = normalizeCount(smartFolder.ArticleCount - 1);
       }
-      this.scheduleSmartFolderCountsRefresh();
       return Boolean(smartFolder);
     },
 

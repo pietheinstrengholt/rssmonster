@@ -425,7 +425,9 @@ export const offlineDatabase = {
       });
       const state = accountState(tx, account);
       state.onsuccess = () => {
-        tx.objectStore('syncAccounts').put({ ...account, ...state.result, epoch: (state.result?.epoch || 0) + 1, leaseOwner: null, leaseUntil: 0 });
+        // Discard can empty the queue before any acknowledgement schedules count reconciliation.
+        tx.objectStore('syncAccounts').put({ ...account, ...state.result, epoch: (state.result?.epoch || 0) + 1,
+          leaseOwner: null, leaseUntil: 0, needsReconciliation: first.size > 0 || Boolean(state.result?.needsReconciliation) });
         done([...first.values()]);
       };
     };

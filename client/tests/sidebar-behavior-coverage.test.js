@@ -247,6 +247,7 @@ describe('Sidebar navigation and action coverage', () => {
 
   it('reloads after marking as read and reports a recoverable failure', async () => {
     const stores = createStores();
+    vi.spyOn(stores.overviewStore, 'fetchSmartFolderCounts').mockResolvedValue(true);
     const wrapper = mountSidebar(stores.pinia);
     const notifications = [];
     // This handler retains action-error details for assertions.

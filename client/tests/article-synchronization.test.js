@@ -27,6 +27,21 @@ describe('article synchronization coordinator', () => {
     expect(reconcile.mock.invocationCallOrder[0]).toBeLessThan(database.completeSynchronization.mock.invocationCallOrder[0]);
     service.stop();
   });
+  it('waits for retryable reads before reconciling counts', async () => {
+    vi.useFakeTimers();
+    const publish = vi.fn();
+    const { service, database, reconcile } = fixture({ publish });
+    database.dispatchActions.mockResolvedValueOnce([]);
+
+    expect(await service.request()).toBe(false);
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(publish.mock.calls.some(([, , details]) => details?.synchronized)).toBe(false);
+    expect(await service.request(true)).toBe(true);
+    expect(reconcile).toHaveBeenCalledOnce();
+    expect(publish).toHaveBeenLastCalledWith(account, undefined, { synchronized: true });
+    service.stop();
+  });
+
   it('retains an ambiguous action unchanged and retries the same UUID after restart', async () => {
     vi.useFakeTimers();
     const { service, database, send } = fixture();

@@ -10,6 +10,7 @@ import {
   markArticleSeen,
   markArticleUnread
 } from '../src/api/articles.js';
+import { fetchSmartFolderCounts } from '../src/api/smartfolders.js';
 import { notifyActionError } from '../src/services/actionNotifications.js';
 import { createFocusedStores } from './helpers/focusedStores.js';
 
@@ -20,14 +21,18 @@ vi.mock('../src/api/articles.js', () => ({
   markArticleUnread: vi.fn()
 }));
 
+vi.mock('../src/api/smartfolders.js', () => ({
+  fetchSmartFolderCounts: vi.fn()
+}));
+
 vi.mock('../src/services/actionNotifications.js', () => ({
   notifyActionError: vi.fn()
 }));
 
 // Creates a complete read-state context with observable store reconciliation.
-const createContext = (overrides = {}) => {
+const createContext = (overrides = {}, overview) => {
   const stores = createFocusedStores({
-    overview: {
+    overview: overview ?? {
       increaseReadCount: vi.fn(),
       decreaseBriefingCount: vi.fn(),
       decreaseActiveSmartFolderCount: vi.fn(),
@@ -85,6 +90,137 @@ afterEach(() => {
 });
 
 describe('article feed read-state reconciliation', () => {
+  it('refreshes overlapping Smart Folders after scrolling outside a folder', async () => {
+    vi.useFakeTimers();
+    const context = createContext({}, {
+      smartFolders: [{ id: 7, ArticleCount: 5 }, { id: 8, ArticleCount: 2 }],
+      categories: [{ id: 100, feeds: [{ id: 10 }, { id: 11 }] }]
+    });
+    markArticleSeen.mockImplementation(async (id, payload, article) => ({
+      data: { ...article, status: 'read' }
+    }));
+    fetchSmartFolderCounts.mockResolvedValue({
+      data: { smartFolders: [{ id: 7, ArticleCount: 3 }, { id: 8, ArticleCount: 1 }] }
+    });
+
+    await context.markArticleSeen(1, 3, { markAsReadOnScroll: true });
+    await vi.advanceTimersByTimeAsync(300);
+    await context.markArticleSeen(3, 3, { markAsReadOnScroll: true });
+    await vi.advanceTimersByTimeAsync(499);
+    expect(fetchSmartFolderCounts).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+
+    expect(context.overviewStore.smartFolders.map(folder => folder.ArticleCount)).toEqual([3, 1]);
+  });
+
+  it.each(['scroll', 'toggle', 'headlines', 'open'])('protects the new folder during a pending %s read', async action => {
+    vi.useFakeTimers();
+    const context = createContext({}, {
+      smartFolders: [{ id: 7, ArticleCount: 5 }, { id: 8, ArticleCount: 2 }],
+      categories: [{ id: 100, feeds: [{ id: 10 }] }]
+    });
+    const { selectionStore, overviewStore } = context;
+    if (action === 'headlines' || action === 'open') selectionStore.currentSelection.viewMode = 'headlines';
+    selectionStore.setSmartFolder({ id: 7, query: 'unread:true', markAsReadOnScroll: true });
+    markArticleSeen.mockResolvedValue({ data: { ...context.articles[0], status: 'read' } });
+    fetchSmartFolderCounts.mockResolvedValue({
+      data: { smartFolders: [{ id: 7, ArticleCount: 4 }, { id: 8, ArticleCount: 2 }] }
+    });
+
+    const actions = {
+      scroll: () => context.markArticleSeen(1, 3),
+      toggle: () => context.toggleArticleReadStatus(context.articles[0]),
+      headlines: () => context.toggleHeadlinesArticleReadStatus(context.articles[0]),
+      open: () => context.markHeadlinesArticleRead(1)
+    };
+    const pending = actions[action]();
+    selectionStore.setSmartFolder({ id: 8, query: 'unread:true' });
+    await pending;
+
+    expect(overviewStore.smartFolders[1].ArticleCount).toBe(2);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(overviewStore.smartFolders[0].ArticleCount).toBe(4);
+  });
+
+  it.each(['expanded', 'headlines'])('refreshes Smart Folders after marking unread in %s', async viewMode => {
+    vi.useFakeTimers();
+    const context = createContext({}, {
+      smartFolders: [{ id: 7, ArticleCount: 1 }],
+      categories: [{ id: 100, feeds: [{ id: 10 }] }]
+    });
+    context.selectionStore.currentSelection.viewMode = viewMode;
+    markArticleUnread.mockResolvedValue({ data: { ...context.articles[1], status: 'unread' } });
+    fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [{ id: 7, ArticleCount: 2 }] } });
+
+    await context.toggleShortcutArticleReadStatus(context.articles[1]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(context.overviewStore.smartFolders[0].ArticleCount).toBe(2);
+  });
+
+  it('does not count the same read twice when no Article changed on the server', async () => {
+    vi.useFakeTimers();
+    const context = createContext({}, { smartFolders: [{ id: 7, ArticleCount: 4 }] });
+    context.selectionStore.setSmartFolder({ id: 7, query: 'unread:true', markAsReadOnScroll: true });
+    markArticleSeen.mockResolvedValue({ data: { id: 1, status: 'read', readArticles: [] } });
+
+    await context.markArticleSeen(1, 3);
+
+    expect(context.articles[0].status).toBe('read');
+    expect(context.overviewStore.smartFolders[0].ArticleCount).toBe(4);
+  });
+
+  it('keeps queued reads visible across a stale response and a pending debounce', async () => {
+    vi.useFakeTimers();
+    const context = createContext({}, {
+      smartFolders: [{ id: 7, ArticleCount: 22 }],
+      categories: [{ id: 100, feeds: [{ id: 10 }] }]
+    });
+    const { overviewStore, selectionStore } = context;
+    selectionStore.setSmartFolder({ id: 7, query: 'unread:true', markAsReadOnScroll: true });
+    const stale = Promise.withResolvers();
+    fetchSmartFolderCounts.mockReturnValueOnce(stale.promise);
+    const loading = overviewStore.fetchSmartFolderCounts();
+    markArticleSeen.mockResolvedValue({ queued: true, data: { ...context.articles[0], status: 'read' } });
+
+    await context.markArticleSeen(1, 3);
+    stale.resolve({ data: { smartFolders: [{ id: 7, ArticleCount: 22 }] } });
+    expect(await loading).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+    expect(overviewStore.smartFolders[0].ArticleCount).toBe(21);
+  });
+
+  it.each(['unread', 'bulk'])('cancels a scheduled refresh for queued %s changes', async action => {
+    vi.useFakeTimers();
+    const context = createContext();
+    context.overviewStore.scheduleSmartFolderCountsRefresh();
+    if (action === 'unread') {
+      markArticleUnread.mockResolvedValue({ queued: true, data: { ...context.articles[1], status: 'unread' } });
+      await context.toggleArticleReadStatus(context.articles[1]);
+    } else {
+      markArticlesAsRead.mockResolvedValue({ queued: true, data: { articles: [{ id: 1, status: 'read' }] } });
+      await context.markReaderArticlesRead([context.articles[0]]);
+      expect(context.articles[0].status).toBe('read');
+    }
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(fetchSmartFolderCounts).not.toHaveBeenCalled();
+    expect(context.overviewStore.fetchOverviewSplit).not.toHaveBeenCalled();
+  });
+
+  it('leaves offline count refreshes to synchronization', async () => {
+    vi.useFakeTimers();
+    const context = createContext({ offlineReadingStore: { readOnly: true } }, {
+      smartFolders: [{ id: 7, ArticleCount: 4 }],
+      categories: [{ id: 100, feeds: [{ id: 10 }] }]
+    });
+    markArticleSeen.mockResolvedValue({ data: { ...context.articles[0], status: 'read' } });
+
+    await context.markArticleSeen(1, 3, { markAsReadOnScroll: true });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetchSmartFolderCounts).not.toHaveBeenCalled();
+  });
+
   it('keeps a manually unread article unread while scrolling until the collection resets', async () => {
     const context = createContext({ ...createArticleFeedVisibilityState(), ...articleFeedVisibilityMethods });
     markArticleUnread.mockResolvedValue({ data: { ...context.articles[1], status: 'unread' } });
@@ -459,6 +595,47 @@ describe('article feed read-state reconciliation', () => {
     expect(context.pendingSeenArticleIds.size).toBe(0);
     expect(context.seenPersistenceAttempts.get(1)).toBe(3);
     expect(context.overviewStore.increaseReadCount).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('keeps Feed and Category counts aligned after switching folders during a queued read (retry: %s)', async retry => {
+    vi.useFakeTimers();
+    const context = createContext({
+      ...createArticleFeedVisibilityState(),
+      ...articleFeedVisibilityMethods
+    }, {
+      unreadCount: 6, readCount: 0,
+      categories: [{ id: 100, unreadCount: 6, readCount: 0, feeds: [
+        { id: 10, unreadCount: 3, readCount: 0 },
+        { id: 11, unreadCount: 3, readCount: 0 }
+      ] }],
+      smartFolders: [{ id: 7, ArticleCount: 4 }, { id: 8, ArticleCount: 2 }]
+    });
+    const { overviewStore, selectionStore } = context;
+    selectionStore.setSmartFolder({ id: 7, query: 'unread:true', markAsReadOnScroll: true });
+    const first = Promise.withResolvers();
+    markArticleSeen.mockReturnValueOnce(first.promise);
+    if (retry) markArticleSeen.mockRejectedValueOnce(new Error('timeout'));
+    markArticleSeen.mockImplementationOnce(async (id, payload, article) => ({
+      queued: true, data: { ...article, status: 'read' }
+    }));
+
+    const reads = [context.addToPool(1), context.addToPool(3)];
+    const original = context.articles[0];
+    selectionStore.setSmartFolder({ id: 8, query: 'unread:true' });
+    context.resetReadTracking();
+    context.articles = [{ id: 9, status: 'unread' }];
+    first.resolve({ queued: true, data: { ...original, status: 'read' } });
+    await vi.runAllTimersAsync();
+    await Promise.all(reads);
+
+    expect(overviewStore).toMatchObject({
+      unreadCount: 4, readCount: 2,
+      categories: [{ unreadCount: 4, readCount: 2, feeds: [
+        { id: 10, unreadCount: 2, readCount: 1 },
+        { id: 11, unreadCount: 2, readCount: 1 }
+      ] }]
+    });
+    expect(overviewStore.smartFolders[1].ArticleCount).toBe(2);
   });
 
   // Verifies one observer batch cannot issue overlapping grouped article writes.

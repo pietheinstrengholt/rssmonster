@@ -96,6 +96,7 @@ function createStore() {
   });
 
   overviewStore.fetchSmartFolders = vi.fn().mockResolvedValue({});
+  overviewStore.fetchSmartFolderCounts = vi.fn().mockResolvedValue(true);
   overviewStore.fetchTopTags = vi.fn().mockResolvedValue({});
 
   [

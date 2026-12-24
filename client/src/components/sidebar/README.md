@@ -29,7 +29,9 @@ Smart folders are saved query-based collections. The section appears only when a
 
 Selecting a smart folder replaces category, feed, and tag filtering with the folder's query. The expression owns sorting and grouping, and those toolbar controls remain disabled while the folder is active. Older expressions without presentation tokens use Newest and None. Leaving the folder restores the user's ordinary presentation preferences.
 
-Smart-folder counts are fetched snapshots. They describe the result size when the smart-folder data was loaded and do not change merely because the user scrolls, opens an article, or moves between sidebar selections. They change when smart-folder data and its counts are explicitly refreshed, such as after smart-folder management or another relevant reload.
+Smart Folder counts show the number of matching Articles up to each folder's result limit. A folder limited to 50 can still show 50 after a read if at least 50 Articles still match.
+
+Marking an Article read or unread refreshes all Smart Folder counts, even when reading outside a folder. This includes scrolling when **Mark as read on scroll** is enabled. For changes confirmed directly by the server, individual reads share a refresh 500 ms after the last change and bulk reads refresh immediately. Queued changes refresh counts after synchronization, including when a connection failure requires a retry. Simply scrolling without marking an Article read or changing selections does not trigger a count refresh.
 
 ### All feeds
 
@@ -116,13 +118,13 @@ Counts fall into two intentionally different groups:
 
 | Area | Count model | Expected updates |
 | --- | --- | --- |
-| Smart folders | Fetched snapshot | Changes only when smart-folder counts are fetched again |
+| Smart folders | Fetched snapshot | Refreshes after read and unread changes, including bulk reads, and folder management |
 | Top tags | Status-scoped fetched snapshot | Changes when the article status or tag data is refreshed |
 | All feeds | Live overview state | Changes through article actions, feed refreshes, explicit reloads, and periodic overview refreshes |
 | Categories | Live aggregate of child feeds | Tracks the active status and reconciles article and feed-management changes |
 | Feeds | Live per-feed state | Tracks the active status and reconciles article changes |
 
-Scrolling is never a count mutation. Navigation changes which live count dimension is displayed, but it does not itself create or remove articles. Large values are abbreviated with a compact `K` suffix to keep the column stable.
+Scrolling affects read counts only when it marks Articles read. Navigation changes which live count dimension is displayed, but it does not itself create or remove articles. Large values are abbreviated with a compact `K` suffix to keep the column stable.
 
 Future changes should preserve the distinction between snapshot counts and live overview counts, and should update global, category, and feed values as one consistent hierarchy whenever a mutation affects article membership.
 

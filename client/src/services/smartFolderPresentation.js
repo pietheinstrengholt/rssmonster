@@ -5,6 +5,14 @@ export const tokenizeSmartFolderExpression = query => (
   String(query || '').match(/(?:[A-Za-z]+:)?"(?:\\.|[^"\\])*"|[^\s,]+/g) || []
 );
 
+// Article search applies the read filter after unread when both are present.
+export function smartFolderRequiresUnread(query) {
+  const tokens = tokenizeSmartFolderExpression(query).map(token => token.replace(/[.,;]+$/, '').toLowerCase());
+  const read = tokens.findLast(token => /^read:(true|false)$/.test(token));
+  if (read) return read === 'read:false';
+  return tokens.findLast(token => /^unread:(true|false)$/.test(token)) === 'unread:true';
+}
+
 // Resolves the same last-token-wins presentation used by article search.
 export function smartFolderPresentation(query) {
   const presentation = { sort: 'desc', grouping: 'none', includeDevelopingEvents: false };

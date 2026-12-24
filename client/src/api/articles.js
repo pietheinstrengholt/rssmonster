@@ -97,7 +97,7 @@ const stateOnlyReadFallback = articles => error => {
 };
 const bulkAssignment = async (articles, kind, value) => {
   const response = await articleStateActions.assign(articles, kind, value);
-  return { data: { articles: response.data.articles || [response.data] } };
+  return { ...response, data: { articles: response.data.articles || [response.data] } };
 };
 
 export const markArticleSeen = (id, payload, article = { id }) => {
@@ -107,7 +107,7 @@ export const markArticleSeen = (id, payload, article = { id }) => {
   return articleStateActions.online(() => api.post(`/articles/markasseen/${id}`, payload, { suppressGlobalError: true, timeout: 30000 }),
     payload.markRead ? async error => {
       const response = await stateOnlyReadFallback([article])(error);
-      return { data: response.data.articles[0] };
+      return { ...response, data: response.data.articles[0] };
     } : undefined);
 };
 export const markArticleUnread = (id, article = { id }) => articleStateActions.available() && (article.duplicateOfArticleId == null || disconnected())

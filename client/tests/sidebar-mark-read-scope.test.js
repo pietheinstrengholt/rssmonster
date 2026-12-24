@@ -85,11 +85,20 @@ afterEach(() => {
 });
 
 describe('Sidebar mark-as-read scope', () => {
+  it.each(['mark-above-read', 'mark-below-read', 'mark-older-read', 'mark-visible-read'])('refreshes Smart Folders after %s', async action => {
+    const { context, overviewStore } = setup('reader');
+    context.articles[0].publishedAt = '2026-07-01T00:00:00Z';
+    context.articles[2].publishedAt = '2026-07-02T00:00:00Z';
+    await context.handleReaderBulkAction({ action, selectedArticleId: 3 });
+    expect(overviewStore.fetchSmartFolderCounts).toHaveBeenCalledOnce();
+  });
+
   it('defaults to the full matching selection, including unloaded articles', async () => {
-    const { selectionStore } = setup();
+    const { selectionStore, overviewStore } = setup();
     await button('Mark selection read').trigger('click');
     await flushPromises();
     expect(markAllAsRead).toHaveBeenCalledWith(selectionStore.currentSelection);
+    expect(overviewStore.fetchSmartFolderCounts).toHaveBeenCalledOnce();
     expect(markArticlesAsRead).not.toHaveBeenCalled();
     expect(wrapper.emitted('forceReload')).toHaveLength(1);
   });
@@ -100,6 +109,7 @@ describe('Sidebar mark-as-read scope', () => {
     await flushPromises();
     await button('Mark all visible as read').trigger('click');
     await flushPromises();
+    expect(context.overviewStore.fetchSmartFolderCounts).toHaveBeenCalledOnce();
     const ids = viewMode === 'reader' ? [1, 4, 7] : [1, 4];
     expect(markArticlesAsRead).toHaveBeenCalledWith(ids, 'none', expect.arrayContaining([expect.objectContaining({ id: expect.any(Number) })]));
     expect(markAllAsRead).not.toHaveBeenCalled();

@@ -15,7 +15,7 @@ const rect = (top, bottom) => ({ top, bottom, left: 0, right: 400, height: botto
 function setup(viewMode = 'reader') {
   const stores = createFocusedStores({
     selection: { currentSelection: { viewMode } },
-    overview: { fetchOverviewSplit: vi.fn().mockResolvedValue() }
+    overview: { fetchOverviewSplit: vi.fn().mockResolvedValue(), fetchSmartFolderCounts: vi.fn().mockResolvedValue(true) }
   });
   surface = document.createElement('section');
   surface.style.overflowY = 'auto';

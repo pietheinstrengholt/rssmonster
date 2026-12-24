@@ -9,6 +9,11 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
     clearSession() { session = null; },
     offline() { return session?.offline() === true; },
     available() { return Boolean(session && typeof indexedDB !== 'undefined'); },
+    async hasPendingStatus() {
+      const current = session;
+      const actions = await database.getActions(current.account);
+      return session !== current || actions.some(action => action.kind === 'set-status' && action.state !== 'failed');
+    },
     async assign(articles, kind, value) {
       if (!session) throw new Error('Sign in to save article changes.');
       const current = session;
@@ -19,7 +24,7 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
       if (session !== current) throw new Error('Your account changed before the action completed.');
       const updated = unique.map(article => ({ ...article, [actionField(kind)]: actionValue({ kind, value }) }));
       publish(current.account, undefined, { local: true, articles: updated });
-      return { data: updated.length === 1 ? updated[0] : { articles: updated } };
+      return { queued: true, data: updated.length === 1 ? updated[0] : { articles: updated } };
     },
     async online(work, fallback) {
       if (!session || typeof indexedDB === 'undefined') return work();

@@ -74,15 +74,16 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
           }
           if (!current(captured)) return false;
           const remaining = await database.getActions(captured.account);
+          // A retryable assignment still overrides the server snapshot.
+          if (remaining.some(action => action.state !== 'failed')) {
+            if (!retry) later(Math.max(1000, remaining.find(action => action.state !== 'failed').nextAttemptAt - Date.now()));
+            return false;
+          }
           if (changed || captured.needsReconciliation || pending.length) {
             captured.needsReconciliation = true;
             await captured.reconcile();
             if (!current(captured)) return false;
             captured.needsReconciliation = false;
-          }
-          if (remaining.some(action => action.state !== 'failed')) {
-            if (!retry) later(Math.max(1000, remaining.find(action => action.state !== 'failed').nextAttemptAt - Date.now()));
-            return false;
           }
           return (changed || syncState.needsReconciliation) && await database.completeSynchronization(captured.account, lease);
         });
@@ -91,7 +92,7 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
         const remaining = await database.getActions(captured.account);
         if (!result && remaining.some(action => action.state !== 'failed') && timer === null) later(2000);
         captured.onStatus(remaining.some(action => action.state === 'failed') ? 'failed' : remaining.length ? 'pending' : 'idle');
-        publish(captured.account);
+        publish(captured.account, undefined, { synchronized: result === true });
         return result;
       } catch (error) {
         if (!current(captured)) return false;

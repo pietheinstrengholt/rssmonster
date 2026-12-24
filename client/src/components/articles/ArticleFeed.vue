@@ -651,7 +651,6 @@ export default {
         return elements.some(element => element && readingContentArea(element, 1));
       });
       await this.markReaderArticlesRead(visibleArticles);
-      await this.overviewStore.fetchSmartFolderCounts();
     },
 
     // Only articles intersecting the clipped viewport belong to the visible bulk scope.

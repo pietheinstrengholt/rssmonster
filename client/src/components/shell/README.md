@@ -276,7 +276,7 @@ When an assistant provider is configured, the sheet can open or close the assist
 
 Status and category counts are projections of shared overview state. They update reactively as the store reconciles reading, unread, saved, openedOriginal, crawl, and overview changes. Navigation only changes which count dimension is displayed; it does not itself create or remove articles.
 
-Smart-folder counts are loaded snapshots and do not follow every article interaction. The shell must not make them appear live merely because the status and category counts are live.
+Smart Folder counts are separate snapshots. Read and unread changes refresh them across selections, independently of periodic overview polling. See [Sidebar count behavior](../sidebar/README.md#smart-folders).
 
 Desktop does not duplicate status counts inside its toolbar because the persistent sidebar already provides them. Mobile includes counts in the status menu because the sidebar is absent.
 

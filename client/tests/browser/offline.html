@@ -114,6 +114,10 @@ window.testOfflineDatabase = async () => {
   assert((await offlineDatabase.loadSnapshot(otherUser)).length === 1, 'clear preserves other user');
   assert((await offlineDatabase.loadSnapshot(otherOrigin)).length === 1, 'clear preserves other origin');
   assert(!await offlineDatabase.writeGeneration(account, 'ready', articles, true), 'logout cannot resurrect a cleared profile');
+  const discardAccount = { ...account, userId: 4 };
+  await offlineDatabase.enqueueActions(discardAccount, [assign('set-status', 'read')], 0);
+  await offlineDatabase.discardActions(discardAccount);
+  assert((await offlineDatabase.getSyncState(discardAccount)).needsReconciliation, 'discard before acknowledgement must refresh counts');
   const unavailableAccount = { ...account, userId: 3 };
   await install(unavailableAccount, 'unavailable', [article(2, '2026-10-01')]);
   await offlineDatabase.enqueueActions(unavailableAccount, [assign('set-status', 'read')], 0);
