@@ -241,6 +241,28 @@ describe('article feed read-state reconciliation', () => {
     expect(context.articles[1].status).toBe('read');
   });
 
+  it('restores Feed and Category counts when switching folders before a manual unread is saved', async () => {
+    const context = createContext({}, {
+      readCount: 1, unreadCount: 0,
+      categories: [{ id: 100, readCount: 1, unreadCount: 0, feeds: [{ id: 10, readCount: 1, unreadCount: 0 }] }]
+    });
+    const pending = Promise.withResolvers();
+    context.seenPersistenceQueue = pending.promise;
+    markArticleUnread.mockImplementationOnce(async (id, article) => ({
+      queued: true, data: { ...article, status: 'unread' }
+    }));
+
+    const saving = context.toggleArticleReadStatus({ id: 2, status: 'read' });
+    context.articles = [];
+    pending.resolve();
+    await saving;
+
+    const category = context.overviewStore.categories[0];
+    for (const owner of [context.overviewStore, category, category.feeds[0]]) {
+      expect(owner).toMatchObject({ readCount: 0, unreadCount: 1 });
+    }
+  });
+
   it('lets an in-flight automatic read finish before saving a manual unread choice', async () => {
     const context = createContext({ ...createArticleFeedVisibilityState(), ...articleFeedVisibilityMethods });
     let finishAutomaticRead;

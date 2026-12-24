@@ -87,11 +87,52 @@ it('never transfers a failed online read to a newly authenticated account', asyn
   expect(enqueue).not.toHaveBeenCalled();
 });
 
+it('records attention during replay without restoring stale read or saved state', async () => {
+  vi.useFakeTimers();
+  try {
+    vi.stubGlobal('indexedDB', {});
+    const account = { apiOrigin: 'https://reader.example/api', userId: 1 };
+    articleStateActions.setSession(account, 0);
+    vi.spyOn(offlineDatabase, 'getSyncState').mockResolvedValue({ epoch: 0 });
+    vi.spyOn(offlineDatabase, 'acquireLease').mockResolvedValue(false);
+    const reconcile = vi.spyOn(offlineDatabase, 'reconcileArticles').mockResolvedValue(true);
+    const observation = { id: 42, firstSeen: '2026-07-01T10:00:00Z', attentionBucket: 2 };
+    api.post.mockResolvedValueOnce({ data: { ...article, ...observation } });
+
+    const request = markArticleSeen(42, { markRead: false, recordObservation: true }, article);
+    const [result] = await Promise.all([request, vi.advanceTimersByTimeAsync(10100)]);
+    expect(result.data).toEqual(observation);
+    expect(reconcile).toHaveBeenCalledWith(account, 0, [observation]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('rejects observations from a stale session before sending or applying them', async () => {
+  vi.stubGlobal('indexedDB', {});
+  const account = { apiOrigin: 'https://reader.example/api', userId: 1 };
+  articleStateActions.setSession(account, 0);
+  vi.spyOn(offlineDatabase, 'getSyncState').mockResolvedValueOnce({ epoch: 1 }).mockResolvedValue({ epoch: 0 });
+  const reconcile = vi.spyOn(offlineDatabase, 'reconcileArticles');
+  const observe = () => markArticleSeen(42, { markRead: false, recordObservation: true }, article);
+  api.post.mockClear();
+  await expect(observe()).rejects.toThrow('account changed');
+  expect(api.post).not.toHaveBeenCalled();
+
+  api.post.mockImplementationOnce(async () => {
+    articleStateActions.setSession({ ...account, userId: 2 }, 0);
+    return { data: article };
+  });
+  await expect(observe()).rejects.toThrow('account changed');
+  expect(reconcile).not.toHaveBeenCalled();
+});
+
 it('does not queue an attention-only failure or an authorization rejection', async () => {
   vi.stubGlobal('indexedDB', {});
   articleStateActions.setSession({ apiOrigin: 'https://reader.example/api', userId: 1 }, 0);
   vi.spyOn(offlineDatabase, 'acquireLease').mockResolvedValue({ owner: 'test', epoch: 0 });
   vi.spyOn(offlineDatabase, 'releaseLease').mockResolvedValue();
+  vi.spyOn(offlineDatabase, 'getSyncState').mockResolvedValue({ epoch: 0 });
   const enqueue = vi.spyOn(offlineDatabase, 'enqueueActions');
   api.post.mockRejectedValue(Object.assign(new Error('Disconnected'), { code: 'ERR_NETWORK' }));
   await expect(markArticleSeen(42, { markRead: false, recordObservation: true }, article)).rejects.toThrow('Disconnected');

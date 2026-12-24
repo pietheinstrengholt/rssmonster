@@ -297,8 +297,10 @@ and 5,000. No credentials are stored in IndexedDB.
 visible controls change only after commit. Unsent assignments to the same field
 compact into a new UUID at the end of the queue. Dispatched actions remain immutable.
 Hydration overlays ordered pending intent on both online responses and downloads.
-Normal online Event/observation endpoints retain their behavior and reconcile cache
-state while sharing the snapshot/replay lease.
+Online read transitions, including Event reads, share the snapshot/replay lease.
+Attention-only requests can run during synchronization. They check the account
+epoch and apply only the Article ID, first-seen time and attention bucket, so a
+delayed observation cannot replace a newer read or saved choice.
 Online duplicate-row controls retain their legacy endpoints. If a canonical explicit
 read request loses connectivity or receives a server failure before offline mode
 activates, only its explicit read assignment is queued; observations and Event

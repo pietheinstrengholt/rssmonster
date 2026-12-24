@@ -26,6 +26,26 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
       publish(current.account, undefined, { local: true, articles: updated });
       return { queued: true, data: updated.length === 1 ? updated[0] : { articles: updated } };
     },
+    // Attention does not change read or saved state. It can overlap replay as long
+    // as the full Article returned by the server never replaces those fields.
+    async observe(work) {
+      const current = session;
+      const cached = current && typeof indexedDB !== 'undefined';
+      if (cached) {
+        const state = await database.getSyncState(current.account);
+        if (session !== current || state.epoch !== current.epoch) throw new Error('The article account changed.');
+      }
+      const result = await work();
+      if (session !== current) throw new Error('The article account changed.');
+      const { id, firstSeen, attentionBucket } = result.data;
+      const data = { id, firstSeen, attentionBucket };
+      if (cached) {
+        const applied = await database.reconcileArticles(current.account, current.epoch, [data]);
+        if (!applied || session !== current) throw new Error('The article account changed.');
+        publish(current.account, undefined, { articles: [data] });
+      }
+      return { ...result, data };
+    },
     async online(work, fallback) {
       if (!session || typeof indexedDB === 'undefined') return work();
       const current = session;

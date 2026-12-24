@@ -258,8 +258,10 @@ export const articleFeedReadStateMethods = {
     try {
       if (status === 'read') {
         this.manualUnreadArticleIds.add(pendingArticleId);
+        // Navigation can replace the collection while earlier reads finish.
+        const article = this.articles?.find(item => String(item.id) === String(id));
         if (this.seenPersistenceQueue) await this.seenPersistenceQueue;
-        const response = await markArticleUnread(id, (this.articles || []).find(article => String(article.id) === String(id)) || { id });
+        const response = await markArticleUnread(id, article ?? { id });
         this.updateArticleStatusLocal(response.data);
         this.overviewStore.decreaseReadCount(response.data);
         if (deferReadRefresh(response.queued, this.offlineReadingStore)) this.overviewStore.deferSmartFolderCountsRefresh();

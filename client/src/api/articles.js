@@ -104,7 +104,9 @@ export const markArticleSeen = (id, payload, article = { id }) => {
   if (articleStateActions.available() && (article.duplicateOfArticleId == null || disconnected()) && payload.markRead && (disconnected() || (payload.recordObservation === false && payload.grouping !== 'event'))) {
     return articleStateActions.assign([article], 'set-status', 'read');
   }
-  return articleStateActions.online(() => api.post(`/articles/markasseen/${id}`, payload, { suppressGlobalError: true, timeout: 30000 }),
+  const send = () => api.post(`/articles/markasseen/${id}`, payload, { suppressGlobalError: true, timeout: 30000 });
+  if (payload.markRead === false) return articleStateActions.observe(send);
+  return articleStateActions.online(send,
     payload.markRead ? async error => {
       const response = await stateOnlyReadFallback([article])(error);
       return { ...response, data: response.data.articles[0] };
