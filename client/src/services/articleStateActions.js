@@ -60,7 +60,8 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
         if (session !== current) throw new Error('The article account changed.');
         const data = result.data;
         const articles = Array.isArray(data) ? data : [data, ...(data?.articles || []), ...(data?.readArticles || [])].filter(article => article?.id);
-        if (!await database.reconcileArticles(current.account, current.epoch, articles)) throw new Error('The article account changed.');
+        const applied = await database.reconcileArticles(current.account, current.epoch, articles);
+        if (!applied || session !== current) throw new Error('The article account changed.');
         publish(current.account, undefined, { articles });
         return result;
       }, database, 10000);

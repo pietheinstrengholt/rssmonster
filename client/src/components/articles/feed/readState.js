@@ -53,11 +53,13 @@ export const articleFeedReadStateMethods = {
 
   // Marks the live selection as read, then rebuilds that collection from the database.
   async flushPool() {
+    const sessionId = this.offlineReadingStore?.sessionId;
     if ((!this.totalCount && !this.container.length) || this.isFlushed) return;
 
     if (this.offlineReadingStore?.readOnly || navigator.onLine === false) {
       try {
         await this.markReaderArticlesRead(this.articles);
+        if (sessionId !== this.offlineReadingStore?.sessionId) return;
         this.isFlushed = true;
       } catch (error) { notifyActionError('Could not save these read changes on this device.', error); }
       return;
@@ -76,6 +78,7 @@ export const articleFeedReadStateMethods = {
       return;
     }
 
+    if (sessionId !== this.offlineReadingStore?.sessionId) return;
     if (activeRequestId !== this.activeRequestId) {
       await Promise.all([
         this.overviewStore.fetchOverviewSplit({ forceUpdate: true }),
@@ -106,6 +109,7 @@ export const articleFeedReadStateMethods = {
 
   // Persists an article's seen status and updates local read state.
   async markArticleSeen(articleId, visibleSeconds = 0, options = {}) {
+    const sessionId = this.offlineReadingStore?.sessionId;
     const selection = options.selection || this.selectionStore.currentSelection;
     const { smartFolderId } = selection;
     const shouldMarkRead = !options.attentionOnly && ['unread', 'briefing'].includes(selection.status)
@@ -129,6 +133,7 @@ export const articleFeedReadStateMethods = {
           : (selection.status === 'unread' ? 'read' : selection.status)
       }, article ?? { id: articleId });
 
+      if (sessionId !== this.offlineReadingStore?.sessionId) return;
       this.applyArticleSeenResponse(response.data, {
         queued: response.queued,
         smartFolderId,
@@ -191,6 +196,7 @@ export const articleFeedReadStateMethods = {
 
   // Marks a headlines article as read and updates local read counts.
   async markHeadlinesArticleRead(articleId) {
+    const sessionId = this.offlineReadingStore?.sessionId;
     const pendingArticleId = Number(articleId);
     const normalizedArticleId = Number.isFinite(pendingArticleId) ? pendingArticleId : articleId;
     if (this.pendingReadStatusArticleIds.has(normalizedArticleId)
@@ -210,6 +216,7 @@ export const articleFeedReadStateMethods = {
         selectedStatus: 'unread'
       }, (this.articles || []).find(article => String(article.id) === String(articleId)) || { id: articleId });
 
+      if (sessionId !== this.offlineReadingStore?.sessionId) return;
       this.applyArticleSeenResponse(response.data, {
         queued: response.queued,
         smartFolderId,
@@ -249,6 +256,7 @@ export const articleFeedReadStateMethods = {
 
   // Toggles an article between read and unread.
   async toggleArticleReadStatus({ id, status }) {
+    const sessionId = this.offlineReadingStore?.sessionId;
     const articleId = Number(id);
     const pendingArticleId = Number.isFinite(articleId) ? articleId : id;
     if (this.pendingReadStatusArticleIds.has(pendingArticleId)) return;
@@ -261,7 +269,9 @@ export const articleFeedReadStateMethods = {
         // Navigation can replace the collection while earlier reads finish.
         const article = this.articles?.find(item => String(item.id) === String(id));
         if (this.seenPersistenceQueue) await this.seenPersistenceQueue;
+        if (sessionId !== this.offlineReadingStore?.sessionId) return;
         const response = await markArticleUnread(id, article ?? { id });
+        if (sessionId !== this.offlineReadingStore?.sessionId) return;
         this.updateArticleStatusLocal(response.data);
         this.overviewStore.decreaseReadCount(response.data);
         if (deferReadRefresh(response.queued, this.offlineReadingStore)) this.overviewStore.deferSmartFolderCountsRefresh();
@@ -279,6 +289,7 @@ export const articleFeedReadStateMethods = {
         selectedStatus: 'unread'
       }, (this.articles || []).find(article => String(article.id) === String(id)) || { id });
 
+      if (sessionId !== this.offlineReadingStore?.sessionId) return;
       this.applyArticleSeenResponse(response.data, { queued: response.queued, smartFolderId, updateReadCounts: status !== 'read' });
       this.manualUnreadArticleIds.delete(pendingArticleId);
       this.pool.add(pendingArticleId);
@@ -333,10 +344,12 @@ export const articleFeedReadStateMethods = {
 
   // Marks the provided reader articles as read.
   async markReaderArticlesRead(articles) {
+    const sessionId = this.offlineReadingStore?.sessionId;
     const unreadArticles = articles.filter(article => article.status !== 'read');
     if (!unreadArticles.length) return;
 
     const response = await markArticlesAsRead(unreadArticles.map(article => article.id), 'none', unreadArticles);
+    if (sessionId !== this.offlineReadingStore?.sessionId) return;
     const updatedArticles = response.data.articles || [];
 
     for (const article of updatedArticles) {

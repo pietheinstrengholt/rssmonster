@@ -526,8 +526,8 @@ export default {
             this.loadError = '';
 
             try {
-                await this.overviewStore.fetchSmartFolders();
-                if (!Array.isArray(this.overviewStore.smartFolders)) {
+                const loaded = await this.overviewStore.fetchSmartFolders();
+                if (loaded === false || !Array.isArray(this.overviewStore.smartFolders)) {
                     throw new Error('Invalid Smart Folders response');
                 }
 

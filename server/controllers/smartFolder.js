@@ -138,12 +138,14 @@ const getSmartFolderCounts = async (req, res, next) => {
 const postSmartFolder = async (req, res, next) => {
   try {
     const userId = req.userData.userId;
-    const smartFolders = Array.isArray(req.body?.smartFolders)
-      ? req.body.smartFolders
-      : [];
+    const smartFolders = req.body?.smartFolders;
 
     if (!userId) {
       return res.status(401).json({ error: 'Unauthorized: missing userId' });
+    }
+
+    if (!Array.isArray(smartFolders)) {
+      return res.status(400).json({ error: 'Expected a smartFolders array.' });
     }
 
     const payload = smartFolders
@@ -157,6 +159,10 @@ const postSmartFolder = async (req, res, next) => {
           ? false
           : sf.markAsReadOnScroll
       }));
+
+    if (smartFolders.length && !payload.length) {
+      return res.status(400).json({ error: 'Send an empty array to clear all Smart Folders.' });
+    }
 
     for (const [index, smartFolder] of payload.entries()) {
       if (typeof smartFolder.markAsReadOnScroll !== 'boolean') {
@@ -199,11 +205,10 @@ const postSmartFolder = async (req, res, next) => {
       }
     }
 
-    await SmartFolder.destroy({ where: { userId } });
-
-    const created = payload.length
-      ? await SmartFolder.bulkCreate(payload)
-      : [];
+    const created = await db.sequelize.transaction(async transaction => {
+      await SmartFolder.destroy({ where: { userId }, transaction });
+      return payload.length ? SmartFolder.bulkCreate(payload, { transaction }) : [];
+    });
 
     res.status(201).json({ total: created.length, smartFolders: created });
   } catch (err) {

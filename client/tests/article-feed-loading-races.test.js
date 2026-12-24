@@ -408,6 +408,22 @@ describe('ArticleFeed loading races', () => {
     expect(context.scrollArticleListToTop).toHaveBeenCalledOnce();
   });
 
+  it('keeps a newer selection when older legacy details arrive last', async () => {
+    const details = deferred();
+    const context = createLoadingContext();
+    fetchArticleIds.mockResolvedValueOnce({ data: { itemIds: [1] } })
+      .mockResolvedValueOnce({ data: { itemIds: [2], firstPage: [{ id: 2 }] } });
+    fetchArticleDetails.mockReturnValueOnce(details.promise);
+    const selection = { status: 'unread', sort: 'recommended' };
+    const older = context.refreshArticleIds({ ...selection, feedId: '1' });
+    await vi.waitFor(() => expect(fetchArticleDetails).toHaveBeenCalled());
+    await context.refreshArticleIds({ ...selection, feedId: '2' });
+    details.resolve({ data: [{ id: 1 }] });
+    expect(await older).toBe(false);
+    expect(context.articles).toEqual([{ id: 2 }]);
+    expect(context.container).toEqual([2]);
+  });
+
   it('refreshes a legacy collection without enumerating the component instance', async () => {
     fetchArticleIds.mockResolvedValueOnce({
       data: {

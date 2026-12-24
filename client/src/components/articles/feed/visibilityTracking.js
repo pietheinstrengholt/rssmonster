@@ -120,10 +120,12 @@ export const articleFeedVisibilityMethods = {
     const selection = { ...this.selectionStore.currentSelection };
     const observations = [...this.visibleDuration].map(([id, ms]) => ({ id, ms,
       readingWordCount: this.readingWordCounts.get(id) }));
+    const sessionId = this.offlineReadingStore?.sessionId;
     const persist = async () => {
       for (const { id, ms, readingWordCount } of observations) {
         if (durations.has(id) && Math.round(ms / 1000) <= Math.round(durations.get(id) / 1000)) continue;
         for (let attempt = 1; attempt <= MAX_SEEN_PERSISTENCE_ATTEMPTS; attempt++) {
+          if (sessionId !== this.offlineReadingStore?.sessionId) return;
           const saved = await this.markArticleSeen(id, Math.round(ms / 1000), { attentionOnly: true, selection, ...(readingWordCount !== undefined ? { readingWordCount } : {}) });
           if (saved) {
             durations.set(id, ms);
@@ -405,8 +407,10 @@ export const articleFeedVisibilityMethods = {
 
     // Automatic viewport callbacks can arrive in one observer batch. Persist them in order so
     // grouped event updates cannot contend with each other for the same article rows.
+    const sessionId = this.offlineReadingStore?.sessionId;
     const persist = async () => {
       while (attempt < MAX_SEEN_PERSISTENCE_ATTEMPTS) {
+        if (sessionId !== this.offlineReadingStore?.sessionId) return;
         attempt += 1;
         this.seenPersistenceAttempts.set(articleId, attempt);
 
@@ -416,6 +420,7 @@ export const articleFeedVisibilityMethods = {
           recordObservation: hasObservation && (visibleSeconds > 0 || !durations?.has(articleId)),
           ...(readingWordCount !== undefined ? { readingWordCount } : {})
         });
+        if (sessionId !== this.offlineReadingStore?.sessionId) return;
         if (persisted) {
           durations?.set(articleId, Math.max(ms, durations.get(articleId) || 0));
           this.pool.add(articleId);

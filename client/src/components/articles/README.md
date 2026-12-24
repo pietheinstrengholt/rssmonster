@@ -500,6 +500,10 @@ keeps an inclusive `publishedAfter` and exclusive `publishedBefore` across pages
 Scrolling only changes the separate current-article date label, never the filter.
 
 
+A refresh that needs a separate first-page detail request stages the results
+until they are complete. Before resetting the displayed collection it checks
+that the request still belongs to the active selection.
+
 Offline read/unread and saved/unsaved controls persist via
 `articleStateActions` before emitting visible updates. Bulk offline operations use
 explicit loaded IDs; automatic offline reads omit observation evidence. Replay

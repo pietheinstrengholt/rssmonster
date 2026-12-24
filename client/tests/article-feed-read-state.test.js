@@ -241,6 +241,39 @@ describe('article feed read-state reconciliation', () => {
     expect(context.articles[1].status).toBe('read');
   });
 
+  it.each(['unread', 'scroll', 'attention'])('drops deferred %s work when the account session changes', async operation => {
+    const pending = Promise.withResolvers();
+    const context = createContext({
+      ...createArticleFeedVisibilityState(), ...articleFeedVisibilityMethods,
+      offlineReadingStore: { sessionId: 1 }, seenPersistenceQueue: pending.promise
+    });
+    context.visibleDuration.set(1, 2000);
+    markArticleSeen.mockResolvedValue({ data: context.articles[0] });
+    markArticleUnread.mockResolvedValue({ data: { ...context.articles[1], status: 'unread' } });
+
+    const saving = operation === 'unread' ? context.toggleArticleReadStatus({ id: 2, status: 'read' })
+      : operation === 'scroll' ? context.addToPool(1) : context.flushReadingTime();
+    context.offlineReadingStore.sessionId++;
+    pending.resolve();
+    await saving;
+
+    expect(markArticleSeen).not.toHaveBeenCalled();
+    expect(markArticleUnread).not.toHaveBeenCalled();
+    expect(context.overviewStore.decreaseReadCount).not.toHaveBeenCalled();
+  });
+
+  it('ignores a late unread response after switching accounts', async () => {
+    const context = createContext({ offlineReadingStore: { sessionId: 1 } });
+    const pending = Promise.withResolvers();
+    markArticleUnread.mockReturnValueOnce(pending.promise);
+    const saving = context.toggleArticleReadStatus({ id: 2, status: 'read' });
+    context.offlineReadingStore.sessionId++;
+    pending.resolve({ data: { id: 2, status: 'unread' } });
+    await saving;
+    expect(context.articles[1].status).toBe('read');
+    expect(context.overviewStore.decreaseReadCount).not.toHaveBeenCalled();
+  });
+
   it('restores Feed and Category counts when switching folders before a manual unread is saved', async () => {
     const context = createContext({}, {
       readCount: 1, unreadCount: 0,

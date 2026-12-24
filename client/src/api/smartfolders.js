@@ -10,9 +10,7 @@ export const fetchSmartFolderCounts = () =>
  * Save smart folders
  */
 export const saveSmartFolders = (smartFolders) =>
-  api.post('/smartfolders', {
-    smartFolders: smartFolders || []
-  });
+  api.post('/smartfolders', { smartFolders });
 
 /**
  * Fetch smart folder insights

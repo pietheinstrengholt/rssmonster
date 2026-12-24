@@ -14,6 +14,7 @@ const mocked = vi.hoisted(() => ({
 
 vi.mock('../../models/index.js', () => ({
   default: {
+    sequelize: { transaction: work => work({}) },
     Article: {
       findAll: mocked.articleFindAll
     },
@@ -321,7 +322,7 @@ describe('smartFolder controller', () => {
 
       await smartFolderController.postSmartFolder(req, res, next);
 
-      expect(mocked.smartFolderDestroy).toHaveBeenCalledWith({ where: { userId: 42 } });
+      expect(mocked.smartFolderDestroy).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 42 } }));
       expect(mocked.smartFolderBulkCreate).toHaveBeenCalledWith([
         {
           userId: 42,
@@ -337,7 +338,7 @@ describe('smartFolder controller', () => {
           limitCount: 50,
           markAsReadOnScroll: true
         }
-      ]);
+      ], expect.any(Object));
 
       expect(res.status).toHaveBeenCalledWith(201);
       expect(res.json).toHaveBeenCalledWith({
@@ -362,7 +363,7 @@ describe('smartFolder controller', () => {
       expect(next).not.toHaveBeenCalled();
     });
 
-    it('rejects missing users and clears folders for an empty payload', async () => {
+    it('rejects missing users and clears folders for an empty array', async () => {
       const unauthorizedRes = createRes();
       await smartFolderController.postSmartFolder(
         { userData: {}, body: {} },
@@ -374,7 +375,7 @@ describe('smartFolder controller', () => {
       mocked.smartFolderDestroy.mockResolvedValue(2);
       const emptyRes = createRes();
       await smartFolderController.postSmartFolder(
-        { userData: { userId: 42 }, body: {} },
+        { userData: { userId: 42 }, body: { smartFolders: [] } },
         emptyRes,
         vi.fn()
       );
@@ -503,7 +504,7 @@ describe('smartFolder controller', () => {
       const next = vi.fn();
 
       await smartFolderController.postSmartFolder(
-        { userData: { userId: 42 }, body: {} },
+        { userData: { userId: 42 }, body: { smartFolders: [] } },
         createRes(),
         next
       );

@@ -86,6 +86,16 @@ describe('SettingsSmartFolders coordinator', () => {
       ? { smartFolderId: null, sort: 'recommended', grouping: 'event' }
       : { smartFolderId: 9, sort: 'quality', grouping: 'none' });
   });
+  it('blocks replacement when another request supersedes the editor load', async () => {
+    const context = createContext();
+    context.overviewStore.fetchSmartFolders.mockResolvedValueOnce(false);
+    await context.fetchSmartFolders();
+    await context.save();
+    expect(context.loaded).toBe(false);
+    expect(context.loadError).toBeTruthy();
+    expect(saveSmartFolders).not.toHaveBeenCalled();
+  });
+
   it('loads an isolated Smart Folder collection from authoritative store state', async () => {
     const context = createContext();
 

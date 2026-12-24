@@ -323,7 +323,7 @@ describe('Smart Folder API contracts', () => {
     dateNow.mockRestore();
   });
 
-  // Verifies Smart Folder saves preserve folder fields and tolerate an empty input.
+  // Verifies Smart Folder saves never turn missing input into a deletion.
   it('builds Smart Folder save requests', () => {
     const folders = [{
       id: 2,
@@ -334,11 +334,13 @@ describe('Smart Folder API contracts', () => {
 
     saveSmartFolders(folders);
     saveSmartFolders(null);
+    saveSmartFolders([]);
 
     expect(post).toHaveBeenNthCalledWith(1, '/smartfolders', {
       smartFolders: folders
     });
-    expect(post).toHaveBeenNthCalledWith(2, '/smartfolders', {
+    expect(post).toHaveBeenNthCalledWith(2, '/smartfolders', { smartFolders: null });
+    expect(post).toHaveBeenNthCalledWith(3, '/smartfolders', {
       smartFolders: []
     });
   });

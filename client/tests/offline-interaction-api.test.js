@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { articleStateActions } from '../src/services/articleStateActions.js';
 import { offlineDatabase } from '../src/services/offlineDatabase.js';
-import { markArticleSeen, markArticleUnread, markAsSaved, markArticlesAsRead } from '../src/api/articles.js';
+import { markAllAsRead, markArticleSeen, markArticleUnread, markAsSaved, markArticlesAsRead } from '../src/api/articles.js';
 import api from '../src/api/client.js';
 vi.mock('../src/api/client.js', () => ({ default: { post: vi.fn() }, API_BASE_URL: 'https://reader.example/api' }));
 const article = { id: 42, status: 'unread', savedInd: 0, feedId: 2, feed: { categoryId: 1 } };
@@ -42,6 +42,24 @@ describe('offline interaction API integration', () => {
   });
 });
 
+
+it('keeps the original matching scope while waiting for synchronization', async () => {
+  vi.stubGlobal('indexedDB', {});
+  articleStateActions.setSession({ apiOrigin: 'https://reader.example/api', userId: 1 }, 0);
+  const lease = Promise.withResolvers();
+  vi.spyOn(offlineDatabase, 'acquireLease').mockReturnValue(lease.promise);
+  vi.spyOn(offlineDatabase, 'releaseLease').mockResolvedValue();
+  vi.spyOn(offlineDatabase, 'reconcileArticles').mockResolvedValue(true);
+  api.post.mockResolvedValueOnce({ data: { updatedCount: 1 } });
+  const selection = { feedId: '10', categoryId: '5' };
+  const saving = markAllAsRead(selection);
+  Object.assign(selection, { feedId: '%', categoryId: '%' });
+  lease.resolve({ epoch: 0 });
+  await saving;
+  expect(api.post).toHaveBeenCalledWith('/articles/markasread', {
+    scope: 'matching', feedId: '10', categoryId: '5'
+  });
+});
 
 it('preserves the existing online endpoint for a duplicate row while reconciling cached state', async () => {
   vi.stubGlobal('indexedDB', {});

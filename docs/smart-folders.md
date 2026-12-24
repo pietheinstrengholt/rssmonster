@@ -14,6 +14,10 @@ They update automatically as new articles arrive.
 ![Screenshot](/rssmonster/assets/screenshot03.png)
 
 ---
+Saving Smart Folders replaces the collection in one database transaction. If a
+replacement fails during insertion, the previous folders remain available. Reload
+the editor before saving if another tab has changed your folders.
+
 ## How They Work
 - Each Smart Folder stores a search expression (same syntax as the [Search Guide]({% link search.md %})).
 - Results refresh continuously as new items match the query.

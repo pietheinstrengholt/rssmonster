@@ -270,6 +270,7 @@ export const articleFeedPaginationMethods = {
           activeRequestId: requestId
         };
         if (!await installLegacyCollection(staged, response, data, requestId)) return false;
+        if (requestId !== this.activeRequestId) return false;
         legacyPrepared = staged;
       }
 

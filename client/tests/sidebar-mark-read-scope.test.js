@@ -93,6 +93,27 @@ describe('Sidebar mark-as-read scope', () => {
     expect(overviewStore.fetchSmartFolderCounts).toHaveBeenCalledOnce();
   });
 
+  it.each(['age', 'calendar'])('limits matching reads to the active %s filter', async filter => {
+    const now = new Date(2026, 6, 2, 12).getTime();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const { selectionStore } = setup();
+    const today = new Date(now);
+    today.setHours(0, 0, 0, 0);
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    if (filter === 'age') selectionStore.setAgeCutoff('1d');
+    else selectionStore.setDateRange('yesterday');
+
+    await button('Mark selection read').trigger('click');
+    await flushPromises();
+
+    expect(markAllAsRead).toHaveBeenCalledWith(expect.objectContaining({
+      publishedAfter: (filter === 'age' ? new Date(now - 86400000) : yesterday).toISOString(),
+      publishedBefore: (filter === 'age' ? new Date(now + 1) : today).toISOString(),
+      grouping: 'none'
+    }));
+  });
+
   it('defaults to the full matching selection, including unloaded articles', async () => {
     const { selectionStore, overviewStore } = setup();
     await button('Mark selection read').trigger('click');

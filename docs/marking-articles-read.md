@@ -74,6 +74,11 @@ it to unread immediately. The sidebar action can **Mark selection read**,
 including unloaded matching articles, or **Mark all visible as read** when that
 sidebar preference is enabled.
 
+**Mark selection read** uses the filters in effect when you click it. Switching
+Feeds or Smart Folders while synchronization is busy does not change the target.
+An active calendar range or age cutoff limits the operation to that publication
+window. Related Event members outside the window stay unread.
+
 The collection's three-dot **More actions** menu is available in Reader,
 Expanded, Summarized, Summary bullets, and Headlines views, including compact
 layouts. It can:

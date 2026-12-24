@@ -161,12 +161,12 @@ export const deleteArticle = (articleId) =>
 /**
  * Mark all matching articles as read
  */
-export const markAllAsRead = (currentSelection, snapshotArticleIds) =>
-  articleStateActions.online(() => api.post('/articles/markasread', {
-    ...normalizeArticleParams(currentSelection),
-    scope: 'matching',
-    ...(snapshotArticleIds === undefined ? {} : { snapshotArticleIds })
-  }));
+export const markAllAsRead = (currentSelection, snapshotArticleIds) => {
+  // Pinia can mutate the selection while another tab holds the account lease.
+  const scope = { ...normalizeArticleParams(currentSelection), scope: 'matching' };
+  if (snapshotArticleIds !== undefined) scope.snapshotArticleIds = [...snapshotArticleIds];
+  return articleStateActions.online(() => api.post('/articles/markasread', scope));
+};
 
 /**
  * Mark selected articles as read

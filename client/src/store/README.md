@@ -297,6 +297,10 @@ and 5,000. No credentials are stored in IndexedDB.
 visible controls change only after commit. Unsent assignments to the same field
 compact into a new UUID at the end of the queue. Dispatched actions remain immutable.
 Hydration overlays ordered pending intent on both online responses and downloads.
+The Article Feed captures the offline session ID before deferring read changes
+or attention observations. A session change cancels queued work and retries
+before they can use the next account. Changing folders within the same session
+still allows earlier changes to finish.
 Online read transitions, including Event reads, share the snapshot/replay lease.
 Attention-only requests can run during synchronization. They check the account
 epoch and apply only the Article ID, first-seen time and attention bucket, so a
