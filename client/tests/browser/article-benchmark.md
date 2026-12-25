@@ -984,3 +984,95 @@ and ended at zero unread. Expanded / portrait measured 56.9 / 59.0 FPS,
 38 / 37 MiB peak heap and 1,988 / 1,979 ms settling p95. An interim
 portrait run overlapping client coverage recorded all reads but missed
 one first exposure. That discrepancy did not recur in the final run.
+
+## Cold startup, Phase 4
+
+Repeated the [saved-session procedure](#saved-session-startup-phases-13)
+against `f0bdcee3` and the production build with [asset negotiation](../../BUNDLE_SIZE.md#cold-startup-and-asset-delivery).
+For the primary comparison, alternate which build runs first each round.
+Use six fresh contexts per layout and build, each followed by a second
+navigation. Each of the 48 navigations had one startup settings request
+and one initial Article page. Capability checks and arrival checks were
+counted separately. Mobile returned under service-worker control. Desktop
+automation used request routing, which disables Chromium's HTTP cache.
+The desktop repeat measures a second navigation in the same session.
+
+| Median to first Article | f0bdcee3 | Phase 4 | Target |
+| --- | ---: | ---: | ---: |
+| Expanded first visit | 496.5 ms | 482.5 ms | ≤750 ms |
+| Expanded repeat | 351 ms | 319.5 ms | ≤400 ms |
+| Portrait PWA first visit | 2,043 ms | 1,501.5 ms | ≤1,500 ms |
+| Portrait PWA repeat | 735 ms | 697.5 ms | ≤800 ms |
+
+The mobile cold median fell 26.5%. Three of six visits met the target,
+with a range of 1,430–1,555 ms. The desktop cold samples overlap.
+On cold portrait visits the browser started fetching AppShell around
+256 ms (previously 796 ms), painted content at 600 ms (820 ms) and
+requested Articles at 1,092 ms (1,463 ms). These are independent medians.
+Scripts and styles initiated before the first Article fell from 21 to 13
+resources and from 944,093 to 257,318 encoded body bytes. Expanded fell
+from 19 to 15 and from 974,558 to 263,465 bytes. Resource Timing excludes
+headers, HTML, API payloads and later worker installation from this measure.
+The guest check loaded the sign-in form without requesting the reading
+shell or Articles. Both encodings of all 114 scripts and styles decoded
+to their original bytes.
+
+### Additional samples and limitations
+
+During the initial busy run mobile first visits changed from 2,149 to
+1,701 ms and Expanded from 875 to 939 ms. That interim build deferred
+registration but did not claim the first client. The offline test caught
+this. Restoring explicit Workbox activation and client claiming changed
+only the generated service worker and Workbox runtime. The offline suite
+and all 19 throttled scenarios passed after the correction.
+
+The host exhausted memory during the five-worker reading run. A Node
+process was killed and local inference became unavailable. The six-round
+comparison above used the same quieter conditions for both builds.
+In a separate 24-navigation check of the corrected build, Expanded measured
+485 / 281 ms, portrait 1,525 / 651 ms and Expanded with deliberately
+stalled inference 475 ms (target ≤1,000 ms and ≤100 ms added). Single cold
+Reader, Headlines and 820 px tablet samples measured 443 / 562 / 539 ms.
+These local samples do not establish production percentiles.
+
+### Reading regression checks
+
+The fresh crawl added 480 / 12 / 0 Articles and ended at 246 Hot. The
+two 1,008-Article traversals passed 48/48 checkpoints and persisted every
+read and first exposure. Expanded / portrait measured 59.9 / 60 FPS,
+39 / 37 MiB peak heap and 1,880 / 1,692 ms count settling p95. All 20
+rendering probes reached the final ID. At 5,000 Articles, Expanded /
+Headlines / Reader measured 34 / 44 / 26 ms backward p95, at most
+1,379 list elements, 24 MiB heap and 0.04 px drift. The 247-Article
+paced and continuous checks recovered in 1,267 and 1,469 ms and preserved
+the final visible Article.
+
+Headlines passed 127/127 checkpoints with 1,685 ms active settling p95.
+Its rapid case took 5,718 ms including four seconds of fixed waits and
+explicit completion of the 13 visible Articles. With one rapid scenario
+at a time, two peer tabs and delayed writes, Expanded / portrait / Reader
+recovered in 1,575 / 2,132 / 1,770 ms (previously 1,594 / 2,342 / 1,760).
+All nine checkpoints passed.
+
+The first five-worker run timed out on three Reader cases. A mobile
+refresh checkpoint still disagreed with the database after 21.9 s during
+memory pressure. The bottom and reload checks subsequently matched at
+zero. Repeating the matrix with two workers passed 411/411 settled
+checkpoints across 21 cases, including all four affected cases. A runner
+disconnect split the repeat into 11 and 10 completed cases. Read and
+passive Reader traversals issued no read assignments. Reloads after 100,
+220 and 400 Articles preserved the unread sequence. Counts can still lag
+during motion. Of 303 moving checkpoints, 264 initially had a mismatch.
+
+| Reading matrix | Previous five workers | Phase 4 two workers |
+| --- | ---: | ---: |
+| Active settling p95 | 2,229 ms | 1,674 ms |
+| Rapid Expanded / portrait / Reader (ms) | 7,187 / 3,865 / 5,223 | 1,988 / 1,624 / 1,525 |
+| Timed traversals | 1,287.8 s | 1,000.5 s |
+| Requests | 6,502 | 5,075 |
+| Active moving FPS | 46.2 | 59.2 |
+
+The matrix uses real Article and count routes with fixture session settings
+and static file serving. Use the paired Express startup runs above to
+assess compression. Different concurrency and host load prevent attributing
+the matrix timing and traffic differences to Phase 4.

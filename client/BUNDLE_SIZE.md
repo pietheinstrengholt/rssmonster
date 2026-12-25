@@ -25,6 +25,32 @@ The budgets are regression guards, not long-term performance targets. Larger
 icon-system or design-system reductions should be handled as separately
 measured changes.
 
+## Cold startup and asset delivery
+
+Deploy the complete production build. [The build plugin](scripts/startup-assets.js)
+writes Brotli (`.br`) and gzip (`.gz`) copies beside the final JavaScript
+and CSS in `dist/assets`. Keep the original files. The [Express static
+middleware](../server/utils/staticCache.js) negotiates the representation
+on the original URL using `Accept-Encoding`, varies the cache by that
+header and retains the original media type and immutable cache policy.
+Range requests and builds missing the selected copy use the original.
+Deploy each set of files together so cached representations agree.
+
+If a reverse proxy or CDN serves the files directly, configure equivalent
+compression and caching there. Check the original hashed URL in the network
+panel for `Content-Encoding` and `Vary`. Vite preview alone does not test
+Express negotiation. The PWA caches the canonical URLs once. Encoded copies
+do not count as separate offline assets or change the raw limits.
+
+The production HTML hints at shared shell assets and one toolbar layout
+when a nonempty token cookie exists. The browser may fetch these public
+files before Vue starts. The hints do not execute the shell, attach styles
+or authenticate a user. Keep [the offline policy](pwa-policy.js) and
+[the startup tests](tests/startup-assets.test.js) aligned with chunk names.
+Registration is deferred. Workbox must still skip waiting and claim open
+clients, including the first tab. Check first-visit activation and a
+service-worker-controlled return separately.
+
 ## December 2026 production baseline
 
 The installed Vue, Pinia and Axios updates changed the vendor cost since the

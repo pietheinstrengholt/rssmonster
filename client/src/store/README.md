@@ -67,6 +67,13 @@ opens only after reading initialization settles for the current authentication
 generation. A storage failure leaves online reading available. Replay runs
 in the background and validates the account before sending pending changes.
 
+The [production HTML hints](../../BUNDLE_SIZE.md#cold-startup-and-asset-delivery)
+can start shell downloads before the root validates a saved token. This
+changes only resource discovery. The shell still chooses which controls
+to mount. The mobile toolbar, menu overlay and pull-to-refresh control
+share one lazy import, so a touch layout using only pull-to-refresh also
+downloads the other two controls.
+
 For a saved token, the root starts login configuration, identity validation
 and a startup settings request in parallel with loading the shell. Guests
 and OIDC callbacks still wait for login configuration. The settings request

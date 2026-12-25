@@ -386,9 +386,10 @@ const isOverviewTimeout = error =>
 import { defineAsyncComponent } from 'vue'
 const Sidebar = defineAsyncComponent(() => import("./components/sidebar/Sidebar.vue"));
 const DesktopToolbar = defineAsyncComponent(() =>  import("./components/shell/DesktopToolbar.vue"));
-const MobileToolbar = defineAsyncComponent(() =>  import("./components/shell/MobileToolbar.vue"));
-const MobilePullToRefresh = defineAsyncComponent(() => import("./components/shell/MobilePullToRefresh.vue"));
-const MobileMenuOverlay = defineAsyncComponent(() =>  import("./components/shell/MobileMenuOverlay.vue"));
+const loadMobileShell = () => import("./components/shell/mobileShell.js");
+const MobileToolbar = defineAsyncComponent(() => loadMobileShell().then(shell => shell.MobileToolbar));
+const MobilePullToRefresh = defineAsyncComponent(() => loadMobileShell().then(shell => shell.MobilePullToRefresh));
+const MobileMenuOverlay = defineAsyncComponent(() => loadMobileShell().then(shell => shell.MobileMenuOverlay));
 const Settings = defineAsyncComponent(() => import("./components/settings/Settings.vue"));
 const ChatAssistant = defineAsyncComponent(() =>  import("./components/assistant/ChatAssistant.vue"));
 

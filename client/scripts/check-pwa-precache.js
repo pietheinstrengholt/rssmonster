@@ -161,6 +161,9 @@ export const createPwaPrecacheReport = ({ distDirectory = defaultDistDirectory }
   if (measurement.rawBytes > PRECACHE_BUDGETS.maxRawBytes) {
     failures.push(`Precache raw size ${measurement.rawBytes} exceeds ${PRECACHE_BUDGETS.maxRawBytes} bytes.`);
   }
+  if (!serviceWorker.includes('clientsClaim(')) {
+    failures.push('The installed service worker must take control of the first page without a reload.');
+  }
   if (!serviceWorker.includes(OPTIONAL_ASSET_CACHE_NAME)
     || !serviceWorker.includes(`maxEntries:${OPTIONAL_ASSET_CACHE_MAX_ENTRIES}`)) {
     failures.push('The bounded optional-asset runtime cache is missing from sw.js.');

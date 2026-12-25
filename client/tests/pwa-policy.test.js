@@ -45,21 +45,19 @@ describe('PWA cache policy', () => {
 
   it('keeps stable entry and responsive-shell patterns without broad asset globs', () => {
     expect(PRECACHE_GLOB_PATTERNS).toEqual(expect.arrayContaining([
-      'assets/tags-*.js',
       'index.html',
       'assets/index-*.js',
       'assets/AppShell-*.js',
-      'assets/settings-api-*.js',
+      'assets/shell-shared-*.css',
       'assets/reading-session-*.js',
       'assets/authenticatedShell-*.js',
       'assets/Sidebar-*.js',
       'assets/DesktopToolbar-*.js',
-      'assets/MobileToolbar-*.js',
-      'assets/MobileMenuOverlay-*.js',
+      'assets/mobileShell-*.js',
+      'assets/mobileShell-*.css',
       'assets/ArticleReaderLayout-*.js',
       'assets/AppError-*.css',
-      'assets/articleSelectionOptions-*.js',
-      'assets/useMediaQuery-*.js'
+      'assets/shell-shared-*.js'
     ]));
     expect(PRECACHE_GLOB_PATTERNS).not.toContain('**/*.js');
     expect(PRECACHE_GLOB_PATTERNS).not.toContain('**/*.css');
@@ -128,7 +126,7 @@ describe('PWA cache policy', () => {
       },
       'src/components/articles/ArticleReaderLayout.vue': {
         file: 'assets/ArticleReaderLayout-AbCd1234.js',
-        imports: ['_articleSelectionOptions-AbCd1234.js']
+        imports: ['_shell-shared-AbCd1234.js']
       },
       'src/components/articles/SmartFoldersGridOverview.vue': {
         file: 'assets/SmartFoldersGridOverview-AbCd1234.js'
@@ -142,14 +140,11 @@ describe('PWA cache policy', () => {
       },
       'src/components/shell/DesktopToolbar.vue': {
         file: 'assets/DesktopToolbar-AbCd1234.js',
-        imports: ['_articleSelectionOptions-AbCd1234.js']
+        imports: ['_shell-shared-AbCd1234.js']
       },
-      'src/components/shell/MobileMenuOverlay.vue': {
-        file: 'assets/MobileMenuOverlay-AbCd1234.js'
-      },
-      'src/components/shell/MobilePullToRefresh.vue': { file: 'assets/MobilePullToRefresh-AbCd1234.js', css: ['assets/MobilePullToRefresh-AbCd1234.css'] },
-      'src/components/shell/MobileToolbar.vue': {
-        file: 'assets/MobileToolbar-AbCd1234.js'
+      'src/components/shell/mobileShell.js': {
+        file: 'assets/mobileShell-AbCd1234.js',
+        css: ['assets/mobileShell-AbCd1234.css']
       },
       'src/components/sidebar/Sidebar.vue': {
         file: 'assets/Sidebar-AbCd1234.js'
@@ -157,8 +152,8 @@ describe('PWA cache policy', () => {
       'src/services/authenticatedShell.js': {
         file: 'assets/authenticatedShell-AbCd1234.js'
       },
-      '_articleSelectionOptions-AbCd1234.js': {
-        file: 'assets/articleSelectionOptions-AbCd1234.js'
+      '_shell-shared-AbCd1234.js': {
+        file: 'assets/shell-shared-AbCd1234.js'
       },
       'src/components/settings/Settings.vue': {
         file: 'assets/Settings-AbCd1234.js'
@@ -167,8 +162,9 @@ describe('PWA cache policy', () => {
 
     const requiredFiles = identifyRequiredPrecacheFiles({ ...manifest, ...coreModules });
 
+    expect(requiredFiles).toContain('assets/mobileShell-AbCd1234.css');
     expect(requiredFiles).toContain('assets/AppError-AbCd1234.css');
-    expect(requiredFiles).toContain('assets/articleSelectionOptions-AbCd1234.js');
+    expect(requiredFiles).toContain('assets/shell-shared-AbCd1234.js');
     expect(requiredFiles).not.toContain('assets/Settings-AbCd1234.js');
   });
 });

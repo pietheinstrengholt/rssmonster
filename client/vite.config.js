@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import vue from '@vitejs/plugin-vue'
+import { startupAssets } from './scripts/startup-assets.js'
 import { VitePWA } from 'vite-plugin-pwa'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -67,6 +68,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [
       vue(),
       bootstrapIconsSprite(),
+      startupAssets(),
       // Compress the patched Axios distribution before Vite's normal minification.
       // Keep other chunks on Vite defaults and retain all browser adapters.
       {
@@ -88,8 +90,11 @@ export default defineConfig(({ mode }) => ({
               enabled: false
           },
           registerType: 'autoUpdate',
-          injectRegister: 'auto',
+          injectRegister: 'script-defer',
           workbox: {
+            // Deferred registration bypasses vite-plugin-pwa's automatic update defaults.
+            skipWaiting: true,
+            clientsClaim: true,
             sourcemap: false,
             importScripts: ['/push-sw.js'],
             globPatterns: PRECACHE_GLOB_PATTERNS,
@@ -113,12 +118,17 @@ export default defineConfig(({ mode }) => ({
       rollupOptions: {
         output: {
           // Keep the session's static dependencies available for cold offline startup.
-          // Vendor and settings chunks take precedence over their importing session.
+          // Vendor chunks take precedence over their importing session.
           codeSplitting: {
             groups: [
               { name: 'vue-vendor', test: /\/node_modules\/(vue|@vue|pinia)\//, priority: 2 },
               { name: 'axios-vendor', test: /\/node_modules\/axios\//, priority: 2 },
-              { name: 'settings-api', test: /\/src\/api\/settings\.js$/, priority: 1 },
+              // Share small reading controls without hoisting their dependencies into the login page.
+              {
+                name: 'shell-shared',
+                test: /\/src\/(components\/shared\/FeedRefreshProgress\.vue|config\/articleSelectionOptions\.js|composables\/useMediaQuery\.js|services\/articleCollectionState\.js|utils\/tags\.js)/,
+                includeDependenciesRecursively: false
+              },
               { name: 'reading-session', test: /\/src\/store\/readingSession\.js$/ }
             ]
           }

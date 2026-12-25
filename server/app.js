@@ -32,7 +32,7 @@ import {
   requestUrlForLogging
 } from './utils/requestLogging.js';
 import { getTrustProxySetting } from './utils/trustProxy.js';
-import { createStaticCacheHeaders } from './utils/staticCache.js';
+import { createStaticMiddleware } from './utils/staticCache.js';
 import { serveServiceWorkerFallback } from './utils/serviceWorkerFallback.js';
 
 // Sequelize + models (single source of truth)
@@ -94,7 +94,7 @@ app.use(morgan(REQUEST_LOG_FORMAT, {
 }));
 
 // Static assets
-let serveStatic = express.static('dist', { setHeaders: createStaticCacheHeaders() });
+let serveStatic = createStaticMiddleware();
 app.use((req, res, next) => serveStatic(req, res, next));
 app.get('/sw.js', serveServiceWorkerFallback);
 
@@ -191,7 +191,7 @@ export const startServer = async ({
   }
 
   if (staticDirectory) {
-    serveStatic = express.static(staticDirectory, { setHeaders: createStaticCacheHeaders() });
+    serveStatic = createStaticMiddleware(staticDirectory);
   }
 
   const secure = process.env.ENABLE_HTTPS === 'true';
