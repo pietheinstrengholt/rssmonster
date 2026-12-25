@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { deferred } from './helpers/deferred.js';
 import { fetchSettings } from '../src/api/settings';
 import { fetchTopTags } from '../src/api/tags';
 import { useAuthStore } from '../src/store/auth.js';
@@ -26,15 +27,6 @@ vi.mock('../src/api/smartfolders', () => ({
 vi.mock('../src/api/tags', () => ({
   fetchTopTags: vi.fn()
 }));
-
-// This function creates a request whose completion is controlled by the session-transition test.
-const deferred = () => {
-  let resolve;
-  const promise = new Promise(resolvePromise => {
-    resolve = resolvePromise;
-  });
-  return { promise, resolve };
-};
 
 beforeEach(() => {
   setActivePinia(createPinia());

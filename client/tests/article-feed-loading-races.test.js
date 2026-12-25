@@ -1,6 +1,7 @@
 import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { deferred } from './helpers/deferred.js';
 import ArticleFeed from '../src/components/articles/ArticleFeed.vue';
 import {
   fetchArticleDetails,
@@ -25,18 +26,6 @@ vi.mock('../src/api/articles', () => ({
   markManyAsSaved: vi.fn(),
   markManyOpenedOriginal: vi.fn()
 }));
-
-// This function creates a promise whose completion order is controlled by the test.
-const deferred = () => {
-  let resolve;
-  let reject;
-  const promise = new Promise((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-
-  return { promise, reject, resolve };
-};
 
 // This function creates the component state needed by article loading methods.
 const createLoadingContext = (dataStore = {

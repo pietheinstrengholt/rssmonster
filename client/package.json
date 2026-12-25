@@ -28,7 +28,7 @@
   "dependencies": {
     "@tanstack/vue-virtual": "3.13.12",
     "@vue/server-renderer": "^3.5.46",
-    "axios": "^1.21.1",
+    "axios": "^1.22.0",
     "js-cookie": "^3.0.8",
     "pinia": "^4.1.0",
     "vue": "^3.5.46",
@@ -48,9 +48,21 @@
     "jsdom": "^31.0.1",
     "sass": "=1.108.2",
     "sharp": "0.35.6",
+    "terser": "^5.51.4",
     "vite": "^8.4.0",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "workbox-build": {
+      "glob": "14.0.9"
+    },
+    "js-beautify": {
+      "glob": "14.0.9",
+      "editorconfig": {
+        "minimatch": "11.0.23"
+      }
+    }
   },
   "browserslist": [
     "> 1%",

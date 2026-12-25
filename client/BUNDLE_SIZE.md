@@ -110,3 +110,44 @@ Bootstrap Icons is independent from the retired Bootstrap framework. The Vite
 plugin reads only the explicitly enumerated SVG files from `bootstrap-icons`
 and emits the application sprite through `virtual:bootstrap-icons-sprite`.
 There is no Bootstrap or Popper JavaScript vendor chunk.
+
+## Client dependency review, Phase 5
+
+Run `npm audit --omit=dev` and `npm audit` from `client/`. The December 2026
+initial lockfile review reduced production findings from one to zero and
+moderate findings from ten to seven. The scoped overrides below cleared
+the remaining seven findings. There were no high or critical findings.
+
+- Axios 1.22.0 addresses [GHSA-26pv-57r2-4g6r](https://github.com/advisories/GHSA-26pv-57r2-4g6r).
+  The client's API base already ends in `/api`, including for same-origin
+  configuration. Retain the API URL and cancellation tests when updating.
+- The patched Axios chunk measured 58,295 raw and 21,398 gzip bytes with
+  Vite defaults. The build applies three Terser compression passes to
+  `axios-vendor` before Vite's normal minification. It retains all browser
+  adapters and measures 57,629 raw and 21,164 gzip bytes. Other chunks
+  keep the standard pipeline. Recheck whether the extra pass is needed
+  on the next upgrade. The limits remain 58,000 and 21,300 bytes.
+- Terser 5.51.4 is a direct build dependency. The lockfile also moves
+  Babel's transitive semver 6 copies to 6.3.2.
+
+The seven development findings covered seven packages in two development paths.
+Vue Test Utils uses js-beautify, which uses editorconfig and glob.
+Vite Plugin PWA uses Workbox Build, which also uses glob. Both paths use
+minimatch. The affected versions were glob 11.1.0 and 13.0.7 and minimatch
+10.2.6. These tools process test output and build inputs. They are absent
+from the production dependency audit. The build uses repository-defined
+precache patterns. Keep build and test glob patterns under project control.
+
+### Development dependency overrides
+
+The client pins glob 14.0.9 under Workbox Build and js-beautify, and
+minimatch 11.0.23 under js-beautify’s editorconfig dependency. These
+versions exceed the parent packages’ declared ranges. Both glob callers
+use `globSync`. Keep the overrides scoped so ESLint and unrelated
+consumers retain their own resolution. The production assets matched
+byte for byte before and after the overrides in the same-origin build.
+
+Remove the pins when the parent packages permit patched versions.
+Recheck with `npm ci`, both audits, the mounted component tests,
+`npm run verify:build` and the [offline browser suite](PWA_TESTING.md).
+Check the actual precache entries when changing glob versions.

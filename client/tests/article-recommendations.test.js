@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { deferred } from './helpers/deferred.js';
 
 import ArticleReaderLayout from '../src/components/articles/ArticleReaderLayout.vue';
 import { fetchArticleRecommendations } from '../src/api/articles.js';
@@ -13,17 +14,6 @@ vi.mock('../src/api/articles.js', () => ({
   markMoreLikeThis: vi.fn(),
   markNotInterested: vi.fn()
 }));
-
-// This function creates a promise whose completion order is controlled by the test.
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
-}
 
 // This function creates a minimal full article for the Reader selection.
 function createArticle(id, overrides = {}) {

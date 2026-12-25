@@ -67,6 +67,22 @@ export default defineConfig(({ mode }) => ({
   plugins: [
       vue(),
       bootstrapIconsSprite(),
+      // Compress the patched Axios distribution before Vite's normal minification.
+      // Keep other chunks on Vite defaults and retain all browser adapters.
+      {
+        name: 'compress-axios',
+        apply: 'build',
+        async renderChunk(code, chunk, output) {
+          if (chunk.name !== 'axios-vendor') return
+          const { minify } = await import('terser')
+          return minify(code, {
+            module: true,
+            ecma: 2020,
+            compress: { passes: 3 },
+            sourceMap: output.sourcemap ? { asObject: true } : false
+          })
+        }
+      },
       VitePWA({
           devOptions: {
               enabled: false

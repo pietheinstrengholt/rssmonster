@@ -184,10 +184,10 @@ const developmentLogin = async (_req, res, _next) => {
 
 const validate = async (req, res, _next) => {
   try {
-    // Check if the user exists
-    const user = await User.findOne({ 
-      where: { id: req.userData.userId }, 
-      attributes: {
+    const identityOnly = req.body?.identityOnly === true;
+    const user = await User.findOne({
+      where: { id: req.userData.userId },
+      attributes: identityOnly ? ['id', 'role'] : {
         exclude: ['password', 'feverCredentialHash']
       }
     });
@@ -197,6 +197,9 @@ const validate = async (req, res, _next) => {
         message: 'User not found!' 
       });
     }
+
+    // Replay and reconnect need current identity even when inference is unavailable.
+    if (identityOnly) return res.status(200).json({ user });
 
     return res.status(200).json({ 
       message: 'This is the secret content. Only logged in users can see that!', 

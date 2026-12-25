@@ -3,6 +3,7 @@ import Cookies from 'js-cookie';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { deferred } from './helpers/deferred.js';
 import App from '../src/App.vue';
 import api, { setAuthToken } from '../src/api/client.js';
 import * as authApi from '../src/api/auth';
@@ -38,17 +39,6 @@ const createAuthContext = () => {
   context.establishSession = response =>
     App.methods.establishSession.call(context, response);
   return context;
-};
-
-// This function creates an authentication response controlled by the session-transition test.
-const deferred = () => {
-  let resolve;
-  let reject;
-  const promise = new Promise((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
 };
 
 beforeEach(() => {

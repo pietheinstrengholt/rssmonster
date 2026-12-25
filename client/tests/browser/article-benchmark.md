@@ -578,3 +578,241 @@ With no competing browser suites, the new desktop build repeated all
 538 requests and a 1,496 ms wait p95. All 24 checkpoints passed. The
 desktop run cleared the 55 FPS target in isolation. Contended runs
 remained below that target on both builds.
+
+## Phase 5 lifecycle and dependency checks
+
+The comparison uses the recorded Phase 4 five-worker run committed in
+`835b62ec` and a fresh run of the same 21 scenarios with Axios 1.22.0.
+The fixture, real Express routes, isolated SQLite copies, three-tab
+count checks, delayed writes and active FPS definition are unchanged.
+
+| Measure | Phase 4 | Phase 5 |
+| --- | ---: | ---: |
+| Matching checkpoints | 411/411 | 411/411 |
+| API requests | 5,168 | 5,124 |
+| Overview and Smart Folder count requests | 1,635 | 1,641 |
+| Observation batches | 462 | 464 |
+| Sum of timed traversals, seconds | 1,127.9 | 1,123.3 |
+| Active moving FPS | 59.6 | 59.5 |
+| Peak sampled JS heap, MiB | 38 | 37 |
+| Count settling p95, ms | 4,228 | 4,229 |
+| Continuous recovery, Expanded / portrait / Reader, ms | 4,905 / 5,154 / 1,623 | 4,520 / 4,748 / 1,830 |
+
+All traversed IDs and reload prefixes matched. There were no out-of-scope
+writes or browser HTTP errors. Read and passive Reader list runs sent no
+read-state writes. All 8,166 submitted observation rows referenced Articles
+with persisted first exposure. The small traffic and traversal differences
+are within normal variation. Settling p95 and worst recovery still exceeded
+the 2,000 and 3,000 ms targets. There were 172 session validation requests
+over two seconds in this run, compared with 167 in Phase 4.
+
+All 20 controlled rendering probes reached the last ID. At 5,000 Articles,
+backward p95 measured 36 ms in Expanded, 43 ms in Headlines and 24 ms in
+Reader. Headlines remains within its previously accepted range. Peak
+document size was 1,355 elements and peak heap after GC was 24 MiB.
+The ten 1,000-Article checks peaked at 1,395 elements, 10 MiB after GC
+and 38 ms backward p95. Maximum drift was under 0.032 px.
+
+Coverage overlapped the last breakpoint probes and the controlled
+247-Article continuous-scroll check. The 1,023 px Reader fallback measured
+51 ms backward p95 and continuous recovery took 2,359 ms. Isolated repeats
+measured 27 ms and 1,274 ms respectively. The continuous repeat kept one
+final visible Article unread until scrolled past, with a 16.7 ms frame p95.
+
+Three fresh crawls added 480, 12 and zero Articles. In the separate
+1,008-Article workload, both layouts used three tabs per
+scenario and disabled optional assistant discovery. Desktop Expanded
+and portrait ran concurrently without competing suites. All 48 count
+checkpoints matched. Each loaded 50 cursor continuations, recorded first
+exposure for all 1,008 IDs in order and finished at zero unread.
+
+| Phase 5, 1,008 Articles | Expanded | Portrait |
+| --- | ---: | ---: |
+| Active moving FPS | 60.0 | 60.0 |
+| Peak sampled JS heap, MiB | 37 | 36 |
+| Timed traversal, seconds | 77.3 | 76.5 |
+| API requests | 514 | 526 |
+| Count settling p95, ms | 1,873 | 1,673 |
+
+The Phase 4 long runs shared CPU with additional suites. Use the
+isolated Phase 4 desktop repeat above for context when comparing timing.
+
+All nine throttled full-app checks passed, including switching Smart
+Folders with reads pending in Expanded, Reader and mobile portrait.
+The reading geometry and offline suites passed, including two-tab
+coordination and service-worker-controlled recovery.
+
+## Client architecture verification, Phase 6
+
+The [client architecture guide](../../ARCHITECTURE.md) links operations
+to their owners, tests and budgets. This phase changed documentation only.
+The Phase 6 timings measure repeatability of the Phase 5 implementation.
+The baseline is the recorded post-virtualization run at `877b1399`.
+
+### Controlled rendering
+
+All 20 scale probes reached the final ID. The suite covers three desktop
+layouts at 5,000 Articles, five layouts at two widths at 1,000 Articles
+and seven Reader breakpoint checks. Maximum drift was 0.03125 px.
+
+| 5,000 Articles, baseline → Phase 6 | Expanded | Headlines | Reader |
+| --- | ---: | ---: | ---: |
+| Peak document elements | 1,354 → 1,355 | 1,207 → 1,208 | 939 → 940 |
+| Heap after GC, MiB | 24 → 24 | 23 → 23 | 23 → 23 |
+| Cumulative task time, ms | 9,397 → 9,126 | 5,126 → 5,170 | 8,941 → 9,300 |
+| Backward p95, ms | 31 → 31 | 42 → 43 | 23 → 21 |
+
+The accepted desktop Headlines exception remains limited to that layout
+and workload. At 1,000 Articles, portrait Summary Bullets measured 44 ms
+backward p95, then 38 and 36 ms in isolated repeats. The separate continuous probe with 247 Articles recovered
+in 1,538 ms. One visible Article remained unread at the end of scrolling.
+
+### Real API comparison
+
+The original 21 Chromium scenarios used five workers and isolated SQLite
+fixtures with real Express Article, Feed, overview and Smart Folder routes.
+Settings and RSS input were controlled. Keep the extra Headlines scenarios
+and diagnostic repeats out of these totals.
+
+| Measure | `877b1399` | Phase 5 | Phase 6 |
+| --- | ---: | ---: | ---: |
+| Settled count checks passed | 411/411 | 411/411 | 411/411 |
+| API requests | 5,223 | 5,124 | 5,168 |
+| Overview and Smart Folder count requests | 1,696 | 1,641 | 1,677 |
+| Observation batches | 472 | 464 | 460 |
+| Sum of timed traversals, seconds | 1,052.3 | 1,123.3 | 1,135.2 |
+| Active moving FPS | 58.6 | 59.5 | 59.6 |
+| Peak sampled JS heap, MiB | 39 | 37 | 36 |
+| Count settling p95, ms | 1,897 | 4,229 | 4,219 |
+| Worst continuous recovery, ms | 1,872 | 4,748 | 5,193 |
+
+Traversal time rose 7.9% from the audit baseline and requests fell 1.1%.
+Both stayed within the 10% growth limit. All IDs and reload prefixes
+matched. Read and passive Reader list runs issued no read-state writes.
+Every one of the 8,170 observation rows referred to an Article with
+persisted first exposure. No unexpected HTTP errors or out-of-scope
+writes occurred in the matrix.
+
+Latency remains outside the 2 s p95 and 3 s continuous recovery targets.
+Expanded, portrait and Reader recovered in 4,298, 5,193 and 1,425 ms.
+There were 171 session validations over two seconds while optional
+inference discovery was timing out.
+
+Two diagnostic rapid runs with assistant discovery disabled recovered
+in 1,760 ms on Expanded and 2,389 ms in portrait. Neither had a session
+validation over two seconds. Each submitted 492 read assignments. Expanded
+used 241 sync requests, including 135 single assignments, versus 27 in
+the original run. Portrait used 45 versus 29. An isolated Expanded repeat recovered
+in 1,550 ms with 67 sync requests, one of which carried a single assignment. The
+241-request spike did not repeat at that magnitude. These diagnostics
+do not establish a general traffic improvement.
+
+### Additional browser coverage
+
+A fresh crawl from six fixture Feeds added 480 Articles, then 12 and
+then zero. The final database contained 492 Articles, including 246 Hot.
+The full-app checks used Chromium with 220 ms network latency and
+isolated accounts. Switching from Everything to Heat during a 1.5 s
+response delay and then to Limited preserved the 50-result cap and
+both tabs' counts in Expanded, Headlines, Reader and mobile portrait.
+All four recovered from offline mode with a single overview reload
+after repeated online events. Opening an original while its row left
+the rendered window also passed in these layouts and on tablet.
+
+The additional checks covered a late 401 after signing back in, repeated
+refresh during slow synchronization, a failed view-mode save followed
+by a newer choice, simultaneous overview and Article failures followed
+by retry, and delayed processing failure groups. Faults and out-of-order
+group responses were injected. The reading geometry, IndexedDB and
+service-worker recovery suites passed separately.
+
+Six additional desktop Headlines scenarios covered unread, read, Category,
+Everything, reloads and rapid traversal with assistant discovery disabled.
+All 127 checkpoints matched at 58.7 active moving FPS, 38 MiB sampled
+heap and 1,877 ms settling p95. Read issued no read-state writes.
+The first harness expected an end-panel button that Headlines omits.
+The five writing scenarios were rerun with the sidebar action after
+verifying every ID and the contiguous unread suffix of 12 or 13 Articles.
+The Category run left all 246 other Articles unread. The rapid run's
+first matching bottom check took 1,279 ms. Its 5,478 ms total includes
+deliberate pauses and explicit completion, so it is excluded from the
+continuous recovery comparison.
+
+Both three-tab runs at 1,008 Articles loaded all IDs in order, recorded
+all exposures and reached zero unread after 50 cursor continuations.
+All 48 checkpoints matched. Assistant discovery was disabled. The runs
+overlapped the additional Headlines checks.
+
+| 1,008 Articles, Phase 5 → Phase 6 | Expanded | Portrait |
+| --- | ---: | ---: |
+| Active moving FPS | 60.0 → 59.7 | 60.0 → 59.9 |
+| Peak sampled JS heap, MiB | 37 → 36 | 36 → 38 |
+| Timed traversal, seconds | 77.3 → 80.3 | 76.5 → 77.2 |
+| API requests | 514 → 541 | 526 → 509 |
+| Count settling p95, ms | 1,873 → 1,714 | 1,673 → 1,486 |
+
+## Background validation and automatic replay follow-up
+
+Reused the 21-scenario matrix with five Chromium workers and optional
+assistant discovery enabled. The comparison used the CI hostname build,
+the same isolated Express routes, 492-Article fixtures and delayed final
+writes. Server tests ran separately on the same host. The comparison
+excluded concurrent client coverage and unrelated browser jobs.
+
+| Measure | Phase 6 | After |
+| --- | ---: | ---: |
+| Settled checkpoints | 411/411 | 411/411 |
+| Count settling p95, ms | 4,219 | 1,849 |
+| Continuous recovery, Expanded / portrait / Reader, ms | 4,298 / 5,193 / 1,425 | 2,354 / 2,172 / 1,636 |
+| API requests | 5,168 | 4,885 |
+| Count requests | 1,677 | 1,613 |
+| Sync requests for 7,107 assignments | 604 | 550 |
+| Observation batches | 460 | 461 |
+| Sum of timed traversals, seconds | 1,135.2 | 1,039.5 |
+| Moving FPS across active runs | 59.6 | 59.7 |
+| Peak sampled JS heap, MiB | 36 | 42 |
+
+All expected IDs, persisted states and reload prefixes matched. No
+out-of-scope writes occurred. The Read and passive Reader scenarios
+issued no read-state writes. All 8,162 observation rows referenced
+Articles with persisted first exposure.
+
+All 861 identity-only validations finished within 93 ms, with a 14 ms
+p95. Of the 93 full validations at startup or reload, 51 took over two
+seconds. Those requests still discover assistant capabilities. Neither
+identity validation nor the account check before sending was removed.
+
+A separate run overlapping client coverage, builds and other browser
+work also passed all 411 checks. It missed the timing targets at 47.9
+active FPS, 3,254 ms settling p95 and 4,194 ms worst recovery. The timing
+targets describe the comparison workload. They are not a guarantee under
+CPU contention.
+
+With assistant discovery disabled, a paired diagnostic replay sent
+the same 492 assignments per layout in 40 Expanded and 24 portrait
+requests, down from 241 and 45. A separate Expanded run used 40
+requests, down from 67. None of the three runs sent single-assignment
+batches. Recovery took 1,949 ms, 2,129 ms and 2,128 ms respectively.
+The portrait timing measures the total and peer tabs. See the menu
+sampling caveat below.
+
+The 1,008-Article runs traversed all IDs in order, recorded all first
+exposures and finished at zero unread. All 48 count checks passed.
+Expanded and portrait measured 58.8 and 59.2 FPS, 38 and 36 MiB peak
+heap and 1,966 and 1,772 ms settling p95. These runs overlapped mobile
+diagnostics and server tests.
+
+### Mobile menu sampling
+
+In the paired diagnostic, the first portrait menu sample about 2.1 s
+after scrolling showed Heat 4, Cold 4 and Limited 8 while the database,
+total and peer tabs showed zero. All were zero after refresh. That run
+did not sample the menu a second time before refreshing, so it cannot
+establish how long those badges would have remained stale. This sample
+is outside both 411-check matrices.
+
+Eight additional portrait runs repeated the menu check three times
+before refreshing. All 48 checkpoints matched, including the first
+bottom sample on each run. Four sequential runs recovered in 1.62–2.16 s.
+Four concurrent portrait runs recovered in 2.60–3.17 s. Preserve the
+first menu sample alongside later samples when investigating this race.

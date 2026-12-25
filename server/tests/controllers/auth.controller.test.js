@@ -227,6 +227,16 @@ describe('auth controller', () => {
     );
   });
 
+  it('returns only authenticated identity for replay and rejects invalid credentials', async () => {
+    const user = await User.create({ username: uniqueName('replay'), password: 'unused', role: 'user' });
+    const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET);
+    const validate = credential => request(app).post('/api/auth/validate')
+      .set('Authorization', 'Bearer ' + credential).send({ identityOnly: true });
+
+    expect((await validate(token)).body).toEqual({ user: { id: user.id, role: user.role } });
+    expect((await validate('invalid')).status).toBe(401);
+  });
+
   it('uses the selected lifetime for local login without changing the token contract', async () => {
     const username = uniqueName('remember-login');
     const password = 'correct-password';

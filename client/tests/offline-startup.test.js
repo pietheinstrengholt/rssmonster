@@ -118,7 +118,7 @@ describe('offline lifecycle', () => {
     expect(first).toBe(second);
     const result = await first;
     expect(result).toBe(true);
-    expect(validate).toHaveBeenCalledOnce();
+    expect(validate).toHaveBeenCalledExactlyOnceWith('validated-token', { identityOnly: true });
     expect(ctx.overviewStore.scheduleSmartFolderCountsRefresh).toHaveBeenCalledOnce();
     expect(refreshArticles).toHaveBeenCalledOnce();
     expect(offlineReading.refreshSnapshot).toHaveBeenCalledOnce();

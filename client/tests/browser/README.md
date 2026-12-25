@@ -141,6 +141,19 @@ the cursor, Reader selection, bulk scopes and Smart Folder limits independent
 of the mounted count. Reader excludes related cluster members and temporary
 recommendations from its middle pane. Its detail view owns reading evidence.
 
+### Mounted lifecycle regressions
+
+Run `npx vitest run tests/article-feed-lifecycle.test.js` from `client/`.
+The suite mounts the real feed, layouts and menus with Pinia. It delays HTTP
+responses using `tests/helpers/deferred.js`, switches Smart Folders or
+replaces a mounted view and checks the rendered result. A previous page
+must never replace the active selection or its unread baseline. An
+account-scoped action must still reach a replacement row for the same
+Article. Reader recommendations belong to their original selection.
+
+Use these tests for response ordering. Use Chromium for actual row geometry,
+scroll restoration and the [virtualizer compatibility checks](../../src/components/articles/README.md#tanstack-virtual-compatibility).
+
 ## Article menu overlap
 
 With Vite running, execute `node scripts/test-article-menu-browser.js` from

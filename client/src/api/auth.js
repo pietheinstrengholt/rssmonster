@@ -20,10 +20,10 @@ export const getAuthConfiguration = async () => {
 };
 
 // This function validates a saved session without persisting its bootstrap token.
-export const validateSession = async (token) => {
+export const validateSession = async (token, { identityOnly = false } = {}) => {
   if (!token) throw new Error('No token');
 
-  const response = await api.post('/auth/validate', undefined, {
+  const response = await api.post('/auth/validate', identityOnly ? { identityOnly } : undefined, {
     headers: {
       Authorization: `Bearer ${token}`
     },

@@ -512,6 +512,34 @@ optimistic count changes to the initiating control.
 See `tests/article-feed-collection.test.js` for direct contracts and
 `tests/article-feed-loading-races.test.js` for overlapping requests.
 
+### TanStack Virtual compatibility
+
+The client pins `@tanstack/vue-virtual` and locks `@tanstack/virtual-core` to
+3.13.12. Keep virtualizer-specific assumptions in
+[`useArticleWindow.js`](../../composables/useArticleWindow.js). Article IDs
+are stable item keys. Each row's `data-index` addresses the current logical
+list, which excludes cluster members and Reader recommendations in Reader.
+
+- The measurement directive looks up `elementsCache` by item key. Vue can
+  replace the DOM node without changing the Article ID. Measure a replacement
+  and call `measureElement(null)` on unmount to release detached elements.
+- The resize callback relies on the **private** `itemSizeCache.has(key)` to
+  distinguish a first measurement from a change in measured height.
+  Before measurement it falls back to the estimated position. Later it
+  compares the previous row bottom with the viewport edge. On collapse above
+  that edge it keeps the old visible range until the next animation frame.
+- Forward scrolling uses `scrollDirection` to check departing rows before
+  removal. Focused, playing and keyboard-target rows can remain mounted
+  outside the ordinary range. Verify both window and element scroll roots.
+
+Before upgrading, check those contracts against the installed core,
+run `npx vitest run tests/article-virtualization.test.js tests/article-pagination-observer.test.js tests/article-feed-lifecycle.test.js`
+and `npm run verify:build` from `client/`, then repeat the
+[browser scale checks](../../../tests/browser/README.md#large-unread-collection-benchmark).
+Check late growth, collapse, scroll restoration, keyboard navigation, Reader
+selection and layout changes across the responsive boundaries. Check the
+bundle and precache budgets even on patch updates.
+
 ## Responsive and visual intent
 
 The article experience adapts rather than merely shrinking:

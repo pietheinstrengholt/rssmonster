@@ -61,6 +61,12 @@ Use `POST /api/auth/validate` with the same header to check whether a token is
 still valid. Its successful response includes the authenticated user, the
 decoded token data, and whether agentic features are enabled.
 
+For background synchronization, send the JSON body `{"identityOnly":true}`
+with the same authorization header. This returns only `user.id` and
+`user.role` inside the `user` object and skips assistant discovery.
+Token expiry, account existence and password-change checks still apply.
+Omit the option for a full session response.
+
 JWT lifetime is controlled by `JWT_EXPIRES_IN` and defaults to 86,400 seconds
 (24 hours). Set `rememberMe: true` in a local login request to use
 `JWT_REMEMBER_EXPIRES_IN` instead (30 days by default); the response's

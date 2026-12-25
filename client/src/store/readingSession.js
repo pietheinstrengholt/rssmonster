@@ -71,7 +71,7 @@ export async function initializeReading(auth, readOnly = false) {
 // Reconnect only the same authenticated account. A recovery cannot replace a login.
 export async function validateRecovery(auth, isCurrent) {
   try {
-    const { user } = await validateSession(auth.token);
+    const { user } = await validateSession(auth.token, { identityOnly: true });
     if (!isCurrent()) return false;
     if (user.id !== auth.userId) {
       window.dispatchEvent(new Event('auth:expired'));

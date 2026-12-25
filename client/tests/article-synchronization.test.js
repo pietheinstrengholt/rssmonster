@@ -17,7 +17,7 @@ const fixture = (options = {}) => {
 };
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('article synchronization coordinator', () => {
-  it('groups reads arriving during a slow automatic acknowledgement into the next batch', async () => {
+  it.each([false, true])('groups reads arriving during acknowledgement with concurrent replay %s', async concurrent => {
     vi.useFakeTimers();
     const { service, database, send, reconcile } = fixture();
     const first = { ...action, automatic: true };
@@ -30,11 +30,31 @@ describe('article synchronization coordinator', () => {
       return true;
     });
     send.mockImplementation(async actions => ({ data: { articles: [], results: actions.map(({ actionId }) => ({ actionId, outcome: 'applied' })) } }));
-    await service.request();
+    const running = service.request();
+    if (concurrent) expect(service.request()).toBe(running);
+    await running;
     expect(send).toHaveBeenCalledOnce();
     expect(reconcile).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(600);
     expect(send).toHaveBeenCalledTimes(2);
+    expect(reconcile).toHaveBeenCalledOnce();
+    service.stop();
+  });
+
+  it('sends a manual unread arriving during automatic replay without waiting for another window', async () => {
+    vi.useFakeTimers();
+    const { service, database, send, reconcile } = fixture();
+    const manual = { ...action, actionId: 'manual', value: 'unread' };
+    database.dispatchActions.mockResolvedValueOnce([{ ...action, automatic: true }]);
+    database.acknowledgeActions.mockImplementationOnce(async () => {
+      database.getActions.mockResolvedValueOnce([manual]);
+      database.dispatchActions.mockResolvedValueOnce([manual]);
+      void service.request();
+      return true;
+    });
+    send.mockImplementation(async ([{ actionId }]) => ({ data: { articles: [], results: [{ actionId, outcome: 'applied' }] } }));
+    expect(await service.request()).toBe(true);
+    expect(send.mock.calls.map(([batch]) => batch[0].value)).toEqual(['read', 'unread']);
     expect(reconcile).toHaveBeenCalledOnce();
     service.stop();
   });

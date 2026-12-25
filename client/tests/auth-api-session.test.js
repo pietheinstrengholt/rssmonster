@@ -38,6 +38,14 @@ describe('session validation API', () => {
     expect(axios.defaults.headers.common.Authorization).toBeUndefined();
   });
 
+  it('requests only the account identity for background validation', async () => {
+    const post = vi.spyOn(api, 'post').mockResolvedValue({ data: { user: { id: 1, role: 'user' } } });
+    await validateSession('saved-token', { identityOnly: true });
+    expect(post).toHaveBeenCalledWith('/auth/validate', { identityOnly: true }, {
+      headers: { Authorization: 'Bearer saved-token' }, suppressGlobalError: true
+    });
+  });
+
   it('rejects validation without a token before making a request', async () => {
     const post = vi.spyOn(api, 'post');
 

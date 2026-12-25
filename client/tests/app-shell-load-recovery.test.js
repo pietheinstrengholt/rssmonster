@@ -2,6 +2,7 @@ import Cookies from 'js-cookie';
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { describe, expect, it, vi } from 'vitest';
+import { deferred } from './helpers/deferred.js';
 import App from '../src/App.vue';
 import * as authApi from '../src/api/auth';
 import { loadAppShell } from '../src/services/appShellLoader.js';
@@ -15,16 +16,6 @@ vi.mock('../src/api/auth', () => ({
 vi.mock('../src/services/appShellLoader.js', () => ({
   loadAppShell: vi.fn()
 }));
-
-// This function creates a shell request whose failure can be synchronized with component rendering.
-const deferred = () => {
-  let reject;
-  const promise = new Promise((resolvePromise, rejectPromise) => {
-    reject = rejectPromise;
-  });
-
-  return { promise, reject };
-};
 
 describe('AppShell load recovery', () => {
   it('handles a failed shared request and retries the authenticated boundary', async () => {

@@ -8,7 +8,7 @@ const SCROLL_PAUSE_MS = 150;
 const MAX_BATCH_WINDOW_MS = 1500;
 
 export const createArticleSynchronization = ({ database = offlineDatabase, send = (...args) => syncArticleActions(...args),
-  validate = (...args) => validateSession(...args), coordinate = (account, work) => withOfflineAccountLease(account, work, database),
+  validate = token => validateSession(token, { identityOnly: true }), coordinate = (account, work) => withOfflineAccountLease(account, work, database),
   publish = publishOfflineChange, random = Math.random } = {}) => {
   let session = null;
   let running = null;
@@ -75,7 +75,12 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
               }
               // A short automatic batch exhausted the ready queue at dispatch.
               // Let new scroll reads accumulate instead of chasing each one under the lease.
-              if (!force && !requestedDuringRun && actions.length < ACTION_BATCH_LIMIT && actions.every(action => action.automatic)) break;
+              if (!force && actions.length < ACTION_BATCH_LIMIT && actions.every(action => action.automatic)) {
+                if (!requestedDuringRun) break;
+                // A concurrent poll or peer takeover must not turn every new scroll read into a request.
+                const queued = await database.getActions(captured.account);
+                if (!queued.some(action => !action.automatic && action.state !== 'failed')) break;
+              }
             } catch (error) {
               if (!current(captured)) return false;
               const guidance = Number(error.response?.headers?.['retry-after']);

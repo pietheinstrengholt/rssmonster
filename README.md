@@ -95,7 +95,7 @@ the size is remembered in your browser. The headphones button reads the rendered
 article body using browser text-to-speech when supported, with pause/resume on
 subsequent clicks. Expand the article to hide the middle list while keeping the
 sidebar visible, then restore the normal layout with the same button. See the
-[Reader implementation notes](client/src/components/articles/README.md#desktop-reader)
+[Reader implementation notes](client/src/components/articles/README.md#reader)
 for layout, typography, and interaction details.
 
 ### Organization
@@ -256,7 +256,9 @@ Use the [documentation index](docs/index.md) to explore the complete guides.
 
 Bug reports, documentation improvements, tests, and focused feature contributions
 are welcome. Read [Contributing](docs/contributing.md) for development setup, validation,
-and pull requests. Describe reproducible issues and include your deployment
+and pull requests. The [client architecture guide](client/ARCHITECTURE.md) maps
+Article operations, refresh behavior, stores and rendering to their owners.
+Describe reproducible issues and include your deployment
 profile so others can investigate the same behavior.
 
 ## Credits and license
