@@ -172,16 +172,90 @@ describe('article enrichment transaction atomicity', () => {
     expect(await ProcessingJob.count({ where: { articleId: article.id } })).toBe(0);
   });
 
-  it('does not replace pending analysis when a publisher correction makes its job stale', async () => {
+  it.each(['skipped', 'filtered', 'disabled feed', 'disabled inference', 'duplicate'])(
+    'does not schedule ineligible revised analysis for %s', async reason => {
+      const data = articleData(uniqueName('ineligible'), { aiAnalysisStatus: reason === 'skipped' ? 'skipped' : 'failed' });
+      const { article } = await saveArticle(feed, data, analysis, actionResult);
+      if (reason === 'duplicate') {
+        const { article: canonical } = await saveArticle(feed, articleData(uniqueName('canonical')), analysis, actionResult);
+        await article.update({ duplicateOfArticleId: canonical.id });
+      }
+      if (reason === 'disabled feed') await feed.update({ applyAiAnalysis: false });
+      if (reason === 'disabled inference') vi.stubEnv('SKIP_ARTICLE_CLASSIFICATION_ANALYSIS', 'true');
+      try {
+        await revise(feed, article, { ...data, title: 'Revised' }, { ...actionResult, shouldDiscard: reason === 'filtered' });
+        expect((await article.reload()).aiAnalysisStatus).toBe(data.aiAnalysisStatus);
+        expect(await ProcessingJob.count({ where: { articleId: article.id } })).toBe(0);
+      } finally {
+        if (reason === 'disabled feed') await feed.update({ applyAiAnalysis: true });
+        vi.unstubAllEnvs();
+      }
+    }
+  );
+
+  it('does not reopen failed work for identical analysis inputs', async () => {
+    const data = articleData(uniqueName('unchanged'), { aiAnalysisStatus: 'failed' });
+    const { article } = await saveArticle(feed, data, analysis, actionResult);
+    await revise(feed, article, { ...data, author: 'Changed byline' });
+    expect((await article.reload()).aiAnalysisStatus).toBe('failed');
+    expect(await ProcessingJob.count({ where: { articleId: article.id } })).toBe(0);
+  });
+
+  it('does not reopen analysis completed between planning and saving a revision', async () => {
+    const data = articleData(uniqueName('finished'));
+    const { article } = await saveArticle(feed, data, analysis, actionResult);
+    await Article.update({ aiAnalysisStatus: 'complete' }, { where: { id: article.id } });
+    await revise(feed, article, { ...data, title: 'New title after analysis' });
+    expect((await article.reload()).aiAnalysisStatus).toBe('complete');
+    expect(await ProcessingJob.count({ where: { articleId: article.id } })).toBe(0);
+  });
+
+  it('reuses an active job when a revision returns to an earlier input', async () => {
+    const data = articleData(uniqueName('reverted'));
+    const { article } = await saveArticle(feed, data, analysis, actionResult, {}, { actionResult });
+    const first = await ProcessingJob.findOne({ where: { articleId: article.id } });
+    await revise(feed, article, { ...data, title: 'Temporary correction' });
+    await article.update({ aiAnalysisStatus: 'failed' });
+    await revise(feed, article, data);
+    expect(await ProcessingJob.count({ where: { articleId: article.id } })).toBe(2);
+    expect((await article.reload()).aiAnalysisStatus).toBe('pending');
+    mocked.analyzeArticleContent.mockResolvedValue(analysis);
+    await expect(handleArticleEnrichmentJob(first)).resolves.toMatchObject({ status: 'completed' });
+  });
+
+  it('rolls back publisher changes and tags if scheduling the new version fails', async () => {
+    const data = articleData(uniqueName('rollback'), { aiAnalysisStatus: 'failed' });
+    const { article } = await saveArticle(feed, data, analysis, actionResult);
+    const enqueue = vi.spyOn(ProcessingJob, 'findOrCreate').mockRejectedValueOnce(new Error('queue failure'));
+    try {
+      await expect(revise(feed, article, { ...data, title: 'Correction', categories: ['Replacement'] }))
+        .rejects.toThrow('queue failure');
+    } finally {
+      enqueue.mockRestore();
+    }
+    expect(await article.reload()).toMatchObject({ title: data.title, aiAnalysisStatus: 'failed' });
+    expect(await Tag.count({ where: { articleId: article.id, tagType: 'provider', name: 'Provider' } })).toBe(1);
+  });
+
+  it.each(['pending', 'processing', 'failed'])('schedules the revised input for %s analysis and rejects the old result', async status => {
     const data = articleData(uniqueName('pending-revision'));
     const { article } = await saveArticle(feed, data, analysis, actionResult, {}, { actionResult });
     const job = await ProcessingJob.findOne({ where: { articleId: article.id } });
+    await article.update({ aiAnalysisStatus: status, qualityScoreActionOverrideInd: true, qualityScore: 93 });
     mocked.analyzeArticleContent.mockClear();
-    await revise(feed, article, { ...data, title: 'Corrected pending title' });
+    const corrected = { ...data, title: 'Corrected pending title', categories: ['New topic'] };
+    await revise(feed, article, corrected);
     await expect(handleArticleEnrichmentJob(job)).resolves.toMatchObject({ status: 'obsolete', reason: 'stale_version' });
     await article.reload();
     expect(article).toMatchObject({ aiAnalysisStatus: 'pending', aiAnalysisProvenance: null });
-    expect(await ProcessingJob.count({ where: { articleId: article.id } })).toBe(1);
     expect(mocked.analyzeArticleContent).not.toHaveBeenCalled();
+    await revise(feed, article, corrected);
+    const jobs = await ProcessingJob.findAll({ where: { articleId: article.id } });
+    expect(jobs).toHaveLength(2);
+    const current = jobs.find(row => row.id !== job.id);
+    expect(current.payload.scoreOverrides.qualityScore).toBe(93);
+    mocked.analyzeArticleContent.mockResolvedValue(analysis);
+    await expect(handleArticleEnrichmentJob(current)).resolves.toMatchObject({ status: 'completed' });
+    expect((await article.reload()).aiAnalysisProvenance.inputHash).toBe(current.payload.expectedAnalysisInputHash);
   });
 });

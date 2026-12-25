@@ -7,6 +7,8 @@ import { enqueueArticleEnrichmentJob } from '../crawl/enrichment/articleEnrichme
 
 const { Article, Feed, ProcessingJob, sequelize } = db;
 const unfinishedStatuses = ['pending', 'processing'];
+export const hasUnfinishedAnalysis = article => unfinishedStatuses.includes(article.aiAnalysisStatus) ||
+  article.aiAnalysisStatus === 'failed';
 const activeJobWhere = userId => ({
   userId,
   type: 'article_enrichment',
@@ -31,6 +33,46 @@ const strandedScope = userId => ({
     }
   ]
 });
+
+const enqueueCurrentAnalysis = async ({ article, userId, transaction, previousInputHash }) => {
+  const result = await enqueueArticleEnrichmentJob({
+    article,
+    userId,
+    previousInputHash,
+    actionResult: {
+      advertisementScore: article.advertisementScoreActionOverrideInd ? article.advertisementScore : null,
+      qualityScore: article.qualityScoreActionOverrideInd ? article.qualityScore : null
+    },
+    transaction
+  });
+  if (!result) return false;
+  // A publisher can revert to an input that still has an active job. Reopen
+  // its Article without resetting the job's attempts, priority or lease.
+  const scheduled = result.created || result.reactivated;
+  if (!scheduled && !previousInputHash) return false;
+  await article.update({ aiAnalysisStatus: 'pending', aiAnalysisCompletedAt: null }, { transaction });
+  return true;
+};
+
+// An older job may still be leased. Only a job for the current inputs can cover a revision.
+export const scheduleRevisedArticleAnalysis = async ({ articleId, userId, previousInputHash, transaction }) => {
+  if (!previousInputHash || shouldSkipArticleClassification(await getInferenceEnvironment()) ||
+    !await isInferenceConfigured()) return false;
+  const article = await Article.findOne({
+    where: { id: articleId, userId, filteredInd: false, duplicateOfArticleId: null },
+    transaction,
+    lock: transaction.LOCK.UPDATE
+  });
+  if (!article || !hasUnfinishedAnalysis(article)) return false;
+  const feed = await Feed.findOne({
+    attributes: ['id'],
+    where: { id: article.feedId, userId, applyAiAnalysis: true },
+    transaction,
+    lock: transaction.LOCK.UPDATE
+  });
+  if (!feed) return false;
+  return enqueueCurrentAnalysis({ article, userId, transaction, previousInputHash });
+};
 
 // Terminal or cleared job history must not leave unfinished articles without runnable work.
 export const countStrandedArticleAnalyses = async ({ userId }) => {
@@ -69,17 +111,7 @@ export const recoverStrandedArticleAnalyses = async ({ userId, limit }) => {
         lock: transaction.LOCK.UPDATE
       });
       if (activeJob) return false;
-      await article.update({ aiAnalysisStatus: 'pending', aiAnalysisCompletedAt: null }, { transaction });
-      const result = await enqueueArticleEnrichmentJob({
-        article,
-        userId,
-        actionResult: {
-          advertisementScore: article.advertisementScoreActionOverrideInd ? article.advertisementScore : null,
-          qualityScore: article.qualityScoreActionOverrideInd ? article.qualityScore : null
-        },
-        transaction
-      });
-      return result.created || result.reactivated;
+      return enqueueCurrentAnalysis({ article, userId, transaction });
     });
     if (recovered) recoveredCount++;
   }

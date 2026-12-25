@@ -48,6 +48,13 @@ score overrides, only for analysis-enabled feeds. Dead retries and recovery shar
 request limit. Article locking and an active-job recheck prevent concurrent recovery duplicates.
 Status exposes these eligible articles separately as `summary.stranded`.
 
+A publisher revision may also leave an older job active. For unfinished initial
+analysis, revision scheduling compares the previous input hash with the current
+persisted inputs and uses the versioned job key. A stale job cannot cover the
+new input. Exact-version operator recovery must recheck the owner, Article,
+eligibility and both hashes before scheduling. Verify completion against
+`aiAnalysisProvenance.inputHash` because obsolete jobs can also succeed.
+
 Optional processing must not move embeddings or deterministic semantic graph work out of the
 crawl path. New job types belong in the handler registry and need focused lifecycle, ownership,
 staleness, and retry tests.

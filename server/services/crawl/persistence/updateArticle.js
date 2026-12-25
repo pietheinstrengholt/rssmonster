@@ -5,7 +5,9 @@ import buildArticlePersistenceValues, {
   normalizeArticleDate,
   selectMutableArticleSourceValues
 } from './buildArticlePersistenceValues.js';
-import { replaceArticleDerivedTags } from './tags.js';
+import { readArticleProviderTags, replaceArticleDerivedTags } from './tags.js';
+import { buildArticleAnalysisInputHash } from '../enrichment/articleEnrichmentJobs.js';
+import { hasUnfinishedAnalysis, scheduleRevisedArticleAnalysis } from '../../jobs/strandedArticleRecovery.js';
 import {
   assertExecutionLeaseOwnership,
   throwIfExecutionExpired
@@ -660,6 +662,14 @@ export const applyArticleUpdate = async ({
     await prepareArticleEventRemoval(userId, { id: updatePlan.article.id }, transaction);
     sourceDerivedValues.eventId = null;
   }
+  const { article } = updatePlan;
+  let previousInputHash;
+  const analysisMayChange = tagUpdates || updatePlan.sourceChangedFields?.some(field =>
+    ['title', 'description', 'contentTextHash', 'language'].includes(field));
+  if (analysisMayChange && !sourceDerivedValues.filteredInd && hasUnfinishedAnalysis(article)) {
+    const providerTags = await readArticleProviderTags(article.id, userId, transaction);
+    previousInputHash = buildArticleAnalysisInputHash({ article, providerTags });
+  }
   await updatePlan.article.update({
     ...updatePlan.updateValues,
     ...sourceDerivedValues
@@ -679,6 +689,11 @@ export const applyArticleUpdate = async ({
     throwIfExecutionExpired(execution);
   }
 
+  if (previousInputHash) {
+    const scheduled = await scheduleRevisedArticleAnalysis({ articleId: article.id, userId, previousInputHash, transaction });
+    if (scheduled) article.set({ aiAnalysisStatus: 'pending', aiAnalysisCompletedAt: null }, { raw: true });
+    throwIfExecutionExpired(execution);
+  }
   return updatePlan.article;
 });
 

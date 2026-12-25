@@ -31,6 +31,7 @@ export const enqueueArticleEnrichmentJob = async ({
   article,
   userId,
   actionResult = null,
+  previousInputHash,
   transaction
 }) => {
   const articleId = articleValue(article, 'id');
@@ -38,6 +39,8 @@ export const enqueueArticleEnrichmentJob = async ({
   // Hash the same persisted tags the worker reads, including rule/feed tag precedence.
   const providerTags = await readArticleProviderTags(articleId, userId, transaction);
   const expectedAnalysisInputHash = buildArticleAnalysisInputHash({ article, providerTags });
+
+  if (previousInputHash === expectedAnalysisInputHash) return null;
 
   return enqueueProcessingJob({
     type: ARTICLE_ENRICHMENT_JOB_TYPE,

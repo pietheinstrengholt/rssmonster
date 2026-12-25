@@ -650,7 +650,8 @@ reevaluation of existing articles.
 # Analysis
 
 Genuinely new articles enqueue durable enrichment unless AI analysis is disabled for the feed.
-Publisher revisions never enqueue replacement analysis or reset retained scores and summaries.
+Publisher revisions preserve completed analysis and skipped states. When the input changes,
+eligible pending, processing or failed initial analysis gets a job for the revised input.
 New articles and their initial jobs commit in one transaction. Completed analysis retains its
 input identity in `aiAnalysisProvenance`; see the [revision contract](persistence/README.md).
 

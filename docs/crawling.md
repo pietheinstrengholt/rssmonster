@@ -370,8 +370,13 @@ A changed `contentTextHash` identifies a change to the visible text. The
 analysis input hash also covers title, description, language and normalized
 provider tags. An input hash mismatch alone cannot identify the changed field.
 
-Publisher revisions preserve retained analysis and do not automatically
-enqueue fresh enrichment. If the current Article is still failed, check for a newer job for that same
-Article and owner. Retrying an obsolete job cannot analyze a newer version.
-Keep the version guards intact and treat scheduling a fresh analysis of the
-current version as a separate recovery decision.
+Publisher revisions preserve completed analysis. If the initial analysis is
+pending, processing or failed and its inputs change, RSSMonster schedules the
+current version for eligible Articles in the revision transaction. Skipped,
+filtered and duplicate Articles are excluded. Both Feed and instance analysis
+must be enabled.
+
+For older mismatches, check for a job matching the current input and owner.
+Retrying an obsolete job cannot analyze a newer version. Recover only explicitly
+selected versions and verify the resulting Article provenance against the
+current input. Never overwrite the original job's version guards.

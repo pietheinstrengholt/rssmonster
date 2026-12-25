@@ -237,6 +237,8 @@ These invariants describe behavior that must survive a complete crawler refactor
 
 ## AI enrichment
 
+When a publisher revision changes inputs for eligible pending, processing or failed initial analysis, scheduling a job for the current version continues that initial analysis. It must preserve stale-result rejection, completed analysis, skipped states and semantic state.
+
 1. **AI enrichment MUST remain distinct from source ingestion and semantic processing.**
    Enrichment may derive summaries, analysis, or inferred metadata about an Article. Those outputs do not redefine publisher content, establish user intent, or independently determine semantic eligibility. AI failure must not invalidate the Article or make successful inference a prerequisite for recommendation.
 

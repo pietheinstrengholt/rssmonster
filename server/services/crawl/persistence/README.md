@@ -104,23 +104,30 @@ This compatibility behavior matters after improvements such as block-aware visib
 and sanitizing legacy raw descriptions: existing articles receive correct derived fields without
 all appearing newly revised.
 
-Publisher revisions preserve all analysis scores, summaries, inferred tags, completion state,
-embeddings, semantic assignments and behavioral state. They never enqueue enrichment, including
-when AI is disabled or a rule now specifies a different score. Filtering, source metadata,
-hotlink observations and provider/feed/rule tags retain their existing update semantics.
-The persistence boundary accepts only those source-derived fields and cannot enqueue analysis.
+Publisher revisions preserve completed analysis, summaries, inferred tags, embeddings,
+semantic assignments and behavioral state. Skipped analysis stays skipped. Filtering,
+source metadata, hotlink observations and provider/feed/rule tags retain their existing
+update semantics. Revisions cannot inject analysis results or override stored action scores.
 
 Completed AI analysis stores `aiAnalysisProvenance`: the analysis input hash (title, description,
-visible-text hash and normalized provider tags), content-text hash, and analysis contract version.
+visible-text hash, language and normalized provider tags), content-text hash, and analysis contract version.
 This snapshot and `aiAnalysisCompletedAt` describe the retained analysis, not the revised reading
 copy. They survive publisher revisions and job-history deletion. Null provenance means unknown
 legacy/unavailable analysis input; it must not be inferred from current source content. The field
 is available in article details. Migration `20260917000000-add-article-analysis-provenance.mjs`
 adds the nullable column without backfilling or re-enriching existing articles.
 
-A revision arriving before pending analysis completes leaves the old job's immutable guards in
-place: the worker rejects stale input before inference or persistence, and the revision does not
-create replacement work. Independently requested operator recovery remains a separate action.
+For pending, processing or failed initial analysis, compare input hashes across
+the source and tag update. A changed input can schedule a replacement in the same
+transaction. Recheck the locked Article and owned Feed so that analysis completed
+during planning, filtered Articles, duplicates and disabled analysis are excluded.
+The job uses the persisted provider tags and retained action score overrides.
+A scheduling error rolls back the source and tag changes too.
+
+Old jobs retain their immutable version guards. The worker checks for stale input
+before inference and before writing results. Returning to an earlier input can
+reuse a matching active job without resetting its lease or attempts. The queue's
+existing owner, type and version key prevents duplicate work for the same input.
 
 ## Deterministic comparisons
 
