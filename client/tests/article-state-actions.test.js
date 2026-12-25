@@ -77,3 +77,23 @@ it('keeps durable controls usable after an explicit discard transaction fails', 
     vi.restoreAllMocks();
   }
 });
+
+it('isolates pending original clicks and queued updates across sessions', async () => {
+  const publish = vi.fn();
+  const service = createArticleStateActions({}, publish);
+  service.setSession(account, 1);
+  const old = Promise.withResolvers();
+  const send = vi.fn();
+  const click = service.openOriginal([41], () => old.promise);
+  const queued = service.openOriginal([41], send);
+  const results = Promise.allSettled([click, queued]);
+  const pending = service.isOpeningOriginal(41);
+  service.clearSession();
+  service.setSession({ ...account, userId: 2 }, 2);
+  expect(service.isOpeningOriginal(41)).toBe(false);
+  old.resolve({ data: { articleId: '41', openedOriginalCount: 2 } });
+  expect((await results).map(result => result.status)).toEqual(['rejected', 'rejected']);
+  expect(pending).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  expect(publish).not.toHaveBeenCalled();
+});

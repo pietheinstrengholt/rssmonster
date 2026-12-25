@@ -34,6 +34,8 @@ const AUTH_BOOTSTRAP_PATHS = [
   '/auth/validate'
 ];
 
+// Axios copies defaults when a request starts, before asynchronous interceptors run.
+api.defaults.authGeneration = 0;
 let hasActiveAuthToken = false;
 
 // This function identifies responses whose callers own authentication bootstrap failures.
@@ -102,6 +104,7 @@ const handleApiError = error => {
     !config.suppressGlobalError &&
     status === 401 &&
     hasActiveAuthToken &&
+    config.authGeneration === api.defaults.authGeneration &&
     !isAuthBootstrapRequest(url)
   ) {
     // Prevent concurrent failed requests from expiring the same session repeatedly.
@@ -114,6 +117,7 @@ const handleApiError = error => {
 
 // This function sets or clears the shared API client's authenticated-session header.
 export const setAuthToken = (token) => {
+  if (!token || api.defaults.headers.common.Authorization !== `Bearer ${token}`) api.defaults.authGeneration++;
   hasActiveAuthToken = Boolean(token);
 
   if (token) {

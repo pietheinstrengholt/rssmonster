@@ -372,6 +372,11 @@ export default {
   methods: {
     async reconcileOfflineState(event) {
       if (!sameOfflineAccount(event.detail?.account, this.offlineReadingStore.account)) return;
+      // Authoritative click counts are independent of read/save overlays and row lifetime.
+      if (event.detail.openedOriginal) {
+        this.updateOpenedOriginalInd(event.detail.openedOriginal);
+        return;
+      }
       if (event.detail.foldersChanged || (event.detail.countsChanged && !event.detail.articles)) return;
       if (!event.detail.articles && !event.detail.sent && !event.detail.discarded) return;
       // The initiating control owns its optimistic count delta. Broadcast/replay patches never repeat it.
@@ -790,14 +795,7 @@ export default {
       if (!articles.length) return;
 
       const response = await markManyOpenedOriginal(articles.map(article => article.id));
-      const updatedArticles = response.data.articles || [];
-
-      for (const article of updatedArticles) {
-        this.updateOpenedOriginalInd({
-          id: article.id,
-          openedOriginalCount: article.openedOriginalCount
-        });
-      }
+      this.updateOpenedOriginalInd(response.data.articles || []);
     },
 
     // Requests a full feed reload from the parent component.
@@ -865,11 +863,13 @@ export default {
       }
     },
 
-    // Updates an article's local click count.
-    updateOpenedOriginalInd({ id, openedOriginalCount }) {
-      const idx = this.articles.findIndex(a => a.id === id);
-      if (idx !== -1) {
-        this.articles[idx].openedOriginalCount = openedOriginalCount;
+    // Apply single and bulk responses to all loaded copies in one pass.
+    updateOpenedOriginalInd(update) {
+      const patches = Array.isArray(update) ? update : [update];
+      const counts = new Map(patches.map(article => [String(article.id), article.openedOriginalCount]));
+      for (const article of this.articles) {
+        const count = counts.get(String(article.id));
+        if (count !== undefined) article.openedOriginalCount = count;
       }
     },
 

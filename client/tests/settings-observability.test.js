@@ -114,6 +114,31 @@ describe('SettingsObservability', () => {
     expect(wrapper.text()).toContain('Timeouts');
   });
 
+  it('keeps the latest occurrences and detail when navigating back during loading', async () => {
+    const earlier = Promise.withResolvers();
+    const detail = Promise.withResolvers();
+    mocks.fetchProcessingFailureOccurrences.mockReturnValueOnce(earlier.promise);
+    mocks.fetchProcessingFailureDetail.mockReturnValueOnce(detail.promise);
+    const wrapper = mountObservability();
+    await flushPromises();
+    const click = async selector => {
+      await wrapper.get(selector).trigger('click');
+      await flushPromises();
+    };
+    await click('.observability-group-row');
+    await click('.observability-back');
+    await click('.observability-group-row');
+    earlier.resolve({ data: { failures: [] } });
+    await flushPromises();
+    expect(wrapper.text()).toContain('Failure #91');
+    await click('.observability-occurrence-row');
+    await click('.observability-back');
+    await click('.observability-occurrence-row');
+    detail.resolve({ data: { failure: null } });
+    await flushPromises();
+    expect(wrapper.text()).toContain('fetchFeed');
+  });
+
   it('drills from a group into occurrences and complete diagnostics', async () => {
     const wrapper = mountObservability();
     await flushPromises();

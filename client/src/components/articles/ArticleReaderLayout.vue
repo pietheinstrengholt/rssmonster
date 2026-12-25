@@ -286,11 +286,8 @@ import ArticleBulkActionMenu from './ArticleBulkActionMenu.vue';
 import { formatRelativeDate } from '../../utils/date';
 import { formatTagName } from '../../utils/tags';
 import { usableHttpUrl } from '../../utils/content';
-import {
-  fetchArticleRecommendations,
-  markOpenedOriginal as markArticleOpenedOriginalAPI
-} from '../../api/articles';
-import { notifyActionError } from '../../services/actionNotifications.js';
+import { fetchArticleRecommendations } from '../../api/articles';
+import { recordOriginalClick } from './helpers/articleActions.js';
 import { summarizeArticleContent } from '../../services/articleContentService.js';
 import { getArticleStatusOption } from '../../config/articleSelectionOptions.js';
 import HighlightedText from '../shared/HighlightedText.vue';
@@ -374,7 +371,6 @@ export default {
       readerTextSize: readReaderTextSize(),
       isReaderEndStateDismissed: false,
       showCollectionDetails: false,
-      pendingOpenedOriginalArticleIds: new Set(),
       recommendations: [],
       recommendationsLoading: false,
       recommendationsError: false
@@ -802,27 +798,8 @@ export default {
       return '';
     },
     // Tracks an original-article link through the same openedOriginal-article behavior as the reader panel.
-    async trackOriginalArticleClick(article) {
-      const articleKey = String(article.id);
-      if (this.pendingOpenedOriginalArticleIds.has(articleKey)) return;
-
-      this.pendingOpenedOriginalArticleIds.add(articleKey);
-      try {
-        const response = await markArticleOpenedOriginalAPI(article.id);
-        const responseOpenedOriginalCount = Number(response?.data?.openedOriginalCount);
-        const currentOpenedOriginalCount = Number(article.openedOriginalCount) || 0;
-        this.$emit('update-opened-original', {
-          id: article.id,
-          openedOriginalCount: Number.isFinite(responseOpenedOriginalCount)
-            ? responseOpenedOriginalCount
-            : currentOpenedOriginalCount + 1
-        });
-      } catch (error) {
-        console.error(`Error recording reader click for article ${article.id}:`, error);
-        notifyActionError('Could not record this article click. Please try again.', error);
-      } finally {
-        this.pendingOpenedOriginalArticleIds.delete(articleKey);
-      }
+    trackOriginalArticleClick(article) {
+      return recordOriginalClick(article, this.$emit, 'reader');
     },
     // Returns the related article count when available.
     similarCount(article) {

@@ -103,7 +103,7 @@ describe('focused store resource state', () => {
     expect(store.currentSelection.grouping).toBe('event');
   });
 
-  // Verifies overview structure retries retain cached categories and reject stale failures.
+  // Verifies overview structure retries retain cached categories and ignore superseded failures.
   it('tracks overview structure failure, retry, and stale completion', async () => {
     const older = deferred();
     fetchOverviewLite
@@ -116,7 +116,7 @@ describe('focused store resource state', () => {
     const olderRequest = store.fetchOverviewSplit();
     await store.fetchOverviewSplit();
     older.reject(new Error('obsolete overview failure'));
-    await expect(olderRequest).rejects.toThrow('obsolete overview failure');
+    await expect(olderRequest).resolves.toBe(false);
 
     expect(store.overviewStructureStatus).toBe('success');
     expect(store.overviewStructureError).toBeNull();

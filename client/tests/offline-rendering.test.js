@@ -97,6 +97,20 @@ describe('article reconciliation across page suspension', () => {
     vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
   });
 
+  it('updates the visible action for same-account original clicks after a layout change', async () => {
+    await render();
+    const selection = useSelectionStore();
+    selection.currentSelection.viewMode = 'reader';
+    await flushPromises();
+    publish({ remote: true, countsChanged: true, openedOriginal: [{ id: '41', openedOriginalCount: 3 }] });
+    publish({ remote: true, account: offlineAccount(2), countsChanged: true, openedOriginal: [{ id: 41, openedOriginalCount: 0 }] });
+    selection.currentSelection.viewMode = 'expanded';
+    await flushPromises();
+    await wrapper.get('[aria-label="Article actions"]').trigger('click');
+    await flushPromises();
+    expect(document.body.textContent + wrapper.text()).toContain('Remove from opened originals');
+  });
+
   it('keeps the sources badge when a seen-state response contains partial Event metadata', async () => {
     useSelectionStore().currentSelection.grouping = 'event';
     offlineReading.loadSnapshot.mockResolvedValue([{ ...dto, eventId: 7, event: { id: 7, articleCount: 8, sourceCount: 2 } }]);

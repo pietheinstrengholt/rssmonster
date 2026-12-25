@@ -107,6 +107,7 @@ import ArticleContent from './ArticleContent.vue';
 import ArticleHeadlineRow from './ArticleHeadlineRow.vue';
 import ArticleMedia from './ArticleMedia.vue';
 import ArticlePreviewFallback from './ArticlePreviewFallback.vue';
+import { articleStateActions } from '../../services/articleStateActions.js';
 import { articleActionMethods } from './helpers/articleActions.js';
 import {
   createArticleExpansionState,
@@ -201,7 +202,6 @@ export default {
       updatedTags: null,
       faviconFailed: false,
       savedMutationPending: false,
-      openedOriginalMutationPending: false,
       NEUTRAL_SCORE
     };
   },
@@ -214,6 +214,7 @@ export default {
     }
   },
   computed: {
+    openedOriginalMutationPending() { return articleStateActions.isOpeningOriginal(this.id); },
     articleTags() { return this.updatedTags ?? this.tags; },
     isReaderDetail() {
       return this.readerDetail && this.selectionStore.currentSelection.viewMode === 'reader';

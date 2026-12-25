@@ -301,10 +301,9 @@ export const useOverviewStore = defineStore('overview', {
         }
         return structureRequestId === this.overviewStructureRequestId && countsRequestId === this.overviewCountsRequestId;
       } catch (error) {
-        if (structureRequestId === this.overviewStructureRequestId) {
-          this.overviewStructureStatus = 'error';
-          this.overviewStructureError = normalizeResourceError(error);
-        }
+        if (structureRequestId !== this.overviewStructureRequestId) return false;
+        this.overviewStructureStatus = 'error';
+        this.overviewStructureError = normalizeResourceError(error);
         if (countsRequestId === this.overviewCountsRequestId) {
           this.overviewCountsStatus = 'error';
           this.overviewCountsError = normalizeResourceError(error);
@@ -348,12 +347,11 @@ export const useOverviewStore = defineStore('overview', {
         if (initial && selectionStore.currentSelection.status === 'briefing') {
           await countsRequest;
         }
-        return true;
+        return requestId === this.overviewStructureRequestId;
       } catch (error) {
-        if (requestId === this.overviewStructureRequestId) {
-          this.overviewStructureStatus = 'error';
-          this.overviewStructureError = normalizeResourceError(error);
-        }
+        if (requestId !== this.overviewStructureRequestId) return false;
+        this.overviewStructureStatus = 'error';
+        this.overviewStructureError = normalizeResourceError(error);
         throw error;
       }
     },

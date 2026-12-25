@@ -1042,3 +1042,17 @@ describe('ArticleFeed loading races', () => {
     expect(context.overviewStore.decreaseActiveSmartFolderCount).toHaveBeenCalledOnce();
   });
 });
+
+it.each(['fetchArticleIds', 'refreshArticleIds'])('keeps the cursor page size from %s when switching layouts', async method => {
+  const context = createLoadingContext();
+  const page = (id, hasMore) => ({ data: {
+    paginationVersion: 1, totalCount: 2,
+    page: { itemIds: [id], articles: [{ id }], hasMore, nextCursor: hasMore ? 'next' : null }
+  } });
+  fetchArticlePage.mockResolvedValueOnce(page(1, true)).mockResolvedValueOnce(page(2, false));
+  await ArticleFeed.methods[method].call(context, context.selectionStore.currentSelection);
+  context.fetchCount = 50;
+  await context.getContent();
+  expect(fetchArticlePage).toHaveBeenLastCalledWith(expect.anything(), { pageSize: 20, cursor: 'next' });
+  expect(context.container).toEqual([1, 2]);
+});

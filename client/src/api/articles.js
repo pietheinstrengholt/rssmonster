@@ -111,19 +111,19 @@ export const markManyAsSaved = (articleIds, update, articles) =>
  * Mark article as opened original
  */
 export const markOpenedOriginal = (articleId) =>
-  articleStateActions.changeMembership(() => api.post(`/articles/mark-opened-original/${articleId}`));
+  articleStateActions.openOriginal([articleId], () => api.post(`/articles/mark-opened-original/${articleId}`));
 
 /**
  * Mark / unmark an article as opened original
  */
 export const updateOpenedOriginalStatus = (articleId, update) =>
-  articleStateActions.changeMembership(() => api.post(`/articles/mark-opened-original/${articleId}`, { update }));
+  articleStateActions.openOriginal([articleId], () => api.post(`/articles/mark-opened-original/${articleId}`, { update }));
 
 /**
  * Mark multiple articles as opened original
  */
 export const markManyOpenedOriginal = (articleIds) =>
-  articleStateActions.changeMembership(() => api.post('/articles/mark-opened-original', { articleIds }));
+  articleStateActions.openOriginal(articleIds, () => api.post('/articles/mark-opened-original', { articleIds }));
 
 /**
  * Mark article as not interested

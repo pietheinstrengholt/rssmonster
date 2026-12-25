@@ -202,9 +202,25 @@ generation after asynchronous preparation and reset before installing results.
 Only the owning request can release its loading flag. An earlier read can still
 require count reconciliation after navigation, but cannot flush the new collection.
 
+The server includes page size in the cursor query. Each cursor collection
+keeps the size requested for its first page through layout changes. A fresh
+collection or successful replacement uses the current layout's page size.
+
 ## Article header
 
 The article header presents the title as a link to the original publication. Opening that link records that the article was opened original.
+
+Original clicks increment the server count. Explicit menu actions mark or
+unmark it. The session action orders overlapping single and bulk requests by
+Article ID, including across Reader selection changes and row unmounts. Each
+click is retained. Unrelated Articles can proceed independently.
+
+The server returns `openedOriginalCount` for one Article or an array of
+updated Articles. The existing account-scoped notification carries these
+counts and invalidates membership once. Mounted feeds in the same tab and
+other tabs patch matching loaded Articles without replaying read or saved
+deltas. The pending menu state follows the Article across remounts in the
+initiating tab. Ending the session detaches old requests and queued work.
 
 Compact icons before the title explain the article type or why it may deserve attention. They can identify:
 

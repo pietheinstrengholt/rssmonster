@@ -361,6 +361,22 @@ import ActionErrorNotice from './components/shared/ActionErrorNotice.vue';
 import DesktopActivity from './components/shared/DesktopActivity.vue';
 import ConnectivityStatus from './components/shared/ConnectivityStatus.vue';
 
+// Observe every started request, including Article failures during an overview failure.
+const refreshApplied = async requests => {
+  const results = await Promise.allSettled(requests);
+  const failure = results.find(result => result.status === 'rejected' && result.reason?.code !== 'ERR_CANCELED');
+  if (failure) throw failure.reason;
+  return results.every(result => result.status === 'fulfilled' && result.value !== false);
+};
+
+const refreshableFeeds = feed => (Array.isArray(feed) ? feed : [feed])
+  .filter(ref => typeof ref?.refreshArticleIds === 'function');
+
+const sessionGuard = shell => {
+  const sessionId = shell.authStore?.sessionRequestId;
+  return () => !shell.isUnmounting && shell.authStore?.sessionRequestId === sessionId;
+};
+
 // This function identifies request timeouts that should preserve the current online state.
 const isOverviewTimeout = error =>
   error?.code === 'ECONNABORTED' || /timeout/i.test(error?.message || '');
@@ -729,6 +745,7 @@ export default {
     },
     // This function refreshes overview data without conflating auth, timeout, and connectivity failures.
     async getOverview(initial) {
+      const isCurrent = sessionGuard(this);
       if (initial) {
         void this.overviewStore.fetchSmartFolders().catch(error => {
           console.error('Error loading Smart Folders:', error);
@@ -736,7 +753,7 @@ export default {
       }
 
       try {
-        await this.overviewStore.fetchOverviewSplit({ initial });
+        if (!await refreshApplied([this.overviewStore.fetchOverviewSplit({ initial })]) || !isCurrent()) return false;
 
         if (this.uiStore.fatalError?.type === 'overview') {
           this.uiStore.clearFatalError();
@@ -747,6 +764,7 @@ export default {
         else void this.offlineReadingStore?.refreshSnapshot();
 
       } catch (error) {
+        if (!isCurrent()) return false;
         if (!isOverviewTimeout(error)) {
           console.error('Error loading the application overview:', error);
         }
@@ -784,28 +802,26 @@ export default {
         return this.recoverConnectivity();
       }
 
-      if (this.overviewReloading) return;
-      await this.offlineReadingStore?.synchronize(true);
-
-      const articleFeedRefs = Array.isArray(this.$refs.articleFeed)
-        ? this.$refs.articleFeed
-        : [this.$refs.articleFeed];
-      const articleReloads = articleFeedRefs
-        .filter(ref => ref && typeof ref.refreshArticleIds === 'function')
-        .map(ref => ref.refreshArticleIds(this.selectionStore.currentSelection));
-
+      if (this.overviewReloading || this.databaseRefreshActive) return false;
       this.overviewReloading = true;
+      const isCurrent = sessionGuard(this);
       try {
-        // Refresh overview (this also fetches settings)
-        await this.overviewStore.fetchOverviewSplit({ initial: true });
+        await this.offlineReadingStore?.synchronize(true);
+        if (!isCurrent()) return false;
+        const selection = this.selectionStore.currentSelection;
+        const applied = await refreshApplied([
+          this.overviewStore.fetchOverviewSplit({ initial: true }),
+          ...refreshableFeeds(this.$refs.articleFeed).map(ref => ref.refreshArticleIds(selection))
+        ]);
+        if (!applied || !isCurrent()) return false;
         this.overviewStore.scheduleSmartFolderCountsRefresh();
-        await Promise.all(articleReloads);
         if (this.uiStore.fatalError?.type === 'overview') {
           this.uiStore.clearFatalError();
         }
         this.overviewLoaded = true;
         this.startOverviewPolling();
       } catch (error) {
+        if (!isCurrent()) return false;
         console.error('Error reloading application data:', error);
         // Keep the retry surface aligned with the actual failure type.
         this.handleOverviewFailure(error);
@@ -849,19 +865,21 @@ export default {
           }
           await this.offlineReadingStore?.synchronize(true);
           if (this.isUnmounting || token !== this.authStore?.token || sessionRequestId !== this.authStore?.sessionRequestId) return false;
+          const isCurrent = sessionGuard(this);
+          const acceptRefresh = applied => {
+            if (!isCurrent()) return false;
+            if (!applied && wasOfflineReading) this.offlineReadingStore.setReadOnly(true);
+            return applied;
+          };
           this.offlineReadingStore?.setReadOnly(false);
-          await this.overviewStore.fetchOverviewSplit({ initial: true });
+          const applied = await refreshApplied([this.overviewStore.fetchOverviewSplit({ initial: true })]);
+          if (!acceptRefresh(applied)) return false;
           this.overviewStore.scheduleSmartFolderCountsRefresh();
           await this.$nextTick();
-          const articleFeedRefs = Array.isArray(this.$refs.articleFeed)
-            ? this.$refs.articleFeed
-            : [this.$refs.articleFeed];
-          const articleReloads = articleFeedRefs
-            .filter(ref => ref && typeof ref.refreshArticleIds === 'function')
-            .map(ref => ref.refreshArticleIds(this.selectionStore.currentSelection));
-          await Promise.all(articleReloads);
-
-          if (this.isUnmounting) return false;
+          if (!isCurrent()) return false;
+          const feeds = refreshableFeeds(this.$refs.articleFeed);
+          const refreshed = await refreshApplied(feeds.map(ref => ref.refreshArticleIds(this.selectionStore.currentSelection)));
+          if (!acceptRefresh(refreshed)) return false;
           if (navigator.onLine === false) {
             this.handleBrowserOffline();
             return false;
@@ -922,15 +940,11 @@ export default {
     },
     // This function refreshes database-backed article results without clearing usable mobile content.
     async refreshArticlesFromDatabase(complete) {
-      if (this.databaseRefreshActive || this.articleListReloadActive) return complete?.('cancelled');
+      if (this.databaseRefreshActive || this.articleListReloadActive || this.overviewReloading) return complete?.('cancelled');
 
-      const articleFeedRefs = Array.isArray(this.$refs.articleFeed)
-        ? this.$refs.articleFeed
-        : [this.$refs.articleFeed];
-      const refreshableFeeds = articleFeedRefs.filter(
-        ref => ref && typeof ref.refreshArticleIds === 'function'
-      );
-      if (!refreshableFeeds.length) return complete?.('cancelled');
+      const feeds = refreshableFeeds(this.$refs.articleFeed);
+      if (!feeds.length) return complete?.('cancelled');
+      const isCurrent = sessionGuard(this);
 
       let outcome = 'cancelled';
 
@@ -940,16 +954,13 @@ export default {
       try {
         const selection = { ...this.selectionStore.currentSelection };
         this.overviewStore.scheduleSmartFolderCountsRefresh();
-        const refreshResults = await Promise.allSettled([
+        const applied = await refreshApplied([
           this.overviewStore.fetchOverview({ forceUpdate: true }),
-          ...refreshableFeeds.map(ref => ref.refreshArticleIds(selection))
+          ...feeds.map(ref => ref.refreshArticleIds(selection))
         ]);
-        const failure = refreshResults.find(result => result.status === 'rejected' && result.reason?.code !== 'ERR_CANCELED');
-        if (failure) throw failure.reason;
-        if (refreshResults.every(result => result.status === 'fulfilled' && result.value !== false)) {
-          outcome = 'success';
-        }
+        if (applied && isCurrent()) outcome = 'success';
       } catch (error) {
+        if (!isCurrent()) return;
         outcome = 'failed';
         console.error('Error refreshing articles from the database:', error);
         this.showActionError('Could not refresh articles. Please try again.');

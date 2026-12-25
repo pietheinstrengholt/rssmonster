@@ -1,3 +1,4 @@
+import { shallowReactive } from 'vue';
 import { offlineDatabase, actionField, actionValue, overlayPendingActions } from './offlineDatabase.js';
 import { withOfflineAccountLease, publishOfflineChange } from './offlineCoordination.js';
 import { randomUUID } from '../utils/uuid.js';
@@ -14,6 +15,7 @@ const articlesFor = (ids, articles = []) => {
 
 export const createArticleStateActions = (database = offlineDatabase, publish = publishOfflineChange) => {
   let session = null;
+  const opening = shallowReactive(new Map());
   let batch = null;
   const clearBatch = () => {
     clearTimeout(batch?.timer);
@@ -59,8 +61,8 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
       if (canQueue(articles, grouping === 'event')) return assignMany(targets, 'set-status', 'read');
       return actions.online(send, readFallback(targets, true));
     },
-    setSession(account, epoch, offline = () => false) { clearBatch(); session = { account, epoch, offline }; },
-    clearSession() { clearBatch(); session = null; },
+    setSession(account, epoch, offline = () => false) { clearBatch(); opening.clear(); session = { account, epoch, offline }; },
+    clearSession() { clearBatch(); opening.clear(); session = null; },
     offline() { return session?.offline() === true; },
     available() { return Boolean(session && typeof indexedDB !== 'undefined'); },
     async hasPendingStatus() {
@@ -129,6 +131,34 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
         publish(current.account, undefined, { articles, firstSeenChanged });
       }
       return { ...result, data: multiple ? { articles } : articles[0] };
+    },
+    // Clicks increment, while explicit toggles assign. Preserve their order even
+    // when a row unmounts or a bulk operation overlaps a single Article.
+    isOpeningOriginal(id) { return opening.has(String(id)); },
+    async openOriginal(ids, send) {
+      const current = session;
+      if (!current) return actions.changeMembership(send);
+      const keys = ids.map(String);
+      const pending = keys.map(key => opening.get(key)).filter(Boolean);
+      const run = async () => {
+        if (pending.length) await Promise.allSettled(pending);
+        if (current !== session) throw new Error('The article account changed.');
+        const response = await send();
+        if (current !== session) throw new Error('The article account changed.');
+        const data = response.data;
+        const openedOriginal = data.articles ?? [{ id: ids[0], openedOriginalCount: data.openedOriginalCount }];
+        publish(current.account, undefined, { countsChanged: true, openedOriginal });
+        return response;
+      };
+      const request = run();
+      for (const key of keys) opening.set(key, request);
+      try {
+        return await request;
+      } finally {
+        for (const key of keys) {
+          if (opening.get(key) === request) opening.delete(key);
+        }
+      }
     },
     // These server-only changes affect counts without assigning a read or saved state.
     async changeMembership(work) {

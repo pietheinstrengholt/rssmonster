@@ -347,6 +347,7 @@ export default {
       clearing: false,
       clearSuccess: null,
       detailError: null,
+      detailRequestId: 0,
       detailLoading: false,
       error: null,
       filters: { days: 30, failureType: '', stage: '' },
@@ -356,10 +357,12 @@ export default {
       healthLoading: false,
       healthError: null,
       healthCheckedAt: null,
+      groupsRequestId: 0,
       loading: false,
       occurrencePagination: { total: 0 },
       occurrences: [],
       occurrencesError: null,
+      occurrencesRequestId: 0,
       occurrencesLoading: false,
       pagination: { total: 0 },
       selectedFailure: null,
@@ -426,6 +429,7 @@ export default {
       return `${this.formatLabel(failure.subjectType)} #${failure.subjectId}`;
     },
     async loadGroups(append = false) {
+      const requestId = ++this.groupsRequestId;
       this.loading = true;
       this.error = null;
       const offset = append ? this.groups.length : 0;
@@ -438,6 +442,7 @@ export default {
           offset,
           stage: this.filters.stage || undefined
         });
+        if (requestId !== this.groupsRequestId) return;
         const data = response.data || {};
         this.groups = append ? [...this.groups, ...(data.groups || [])] : (data.groups || []);
         this.summary = data.summary || {};
@@ -446,18 +451,16 @@ export default {
         this.availableFailureTypes = data.availableFailureTypes || [];
         this.hasLoaded = true;
       } catch (error) {
+        if (requestId !== this.groupsRequestId) return;
         console.error('Error loading processing failures:', error);
         this.error = 'Unable to load processing failures. Please try again.';
       } finally {
-        this.loading = false;
+        if (requestId === this.groupsRequestId) this.loading = false;
       }
     },
     reloadGroups() {
       this.clearSuccess = null;
-      this.view = 'groups';
-      this.selectedGroup = null;
-      this.selectedFailure = null;
-      this.selectedFailureId = null;
+      this.showGroups();
       return this.loadGroups(false);
     },
     loadMoreGroups() {
@@ -503,6 +506,7 @@ export default {
       await this.loadOccurrences(false);
     },
     async loadOccurrences(append = false) {
+      const requestId = ++this.occurrencesRequestId;
       this.occurrencesLoading = true;
       this.occurrencesError = null;
       const offset = append ? this.occurrences.length : 0;
@@ -513,14 +517,16 @@ export default {
           limit: PAGE_SIZE,
           offset
         });
+        if (requestId !== this.occurrencesRequestId) return;
         const failures = response.data?.failures || [];
         this.occurrences = append ? [...this.occurrences, ...failures] : failures;
         this.occurrencePagination = response.data?.pagination || { total: this.occurrences.length };
       } catch (error) {
+        if (requestId !== this.occurrencesRequestId) return;
         console.error('Error loading processing failure occurrences:', error);
         this.occurrencesError = 'Unable to load the failure occurrences. Please try again.';
       } finally {
-        this.occurrencesLoading = false;
+        if (requestId === this.occurrencesRequestId) this.occurrencesLoading = false;
       }
     },
     loadMoreOccurrences() {
@@ -529,21 +535,26 @@ export default {
     async openFailure(failureId) {
       this.view = 'detail';
       this.selectedFailureId = failureId;
+      const requestId = ++this.detailRequestId;
       this.detailLoading = true;
       this.detailError = null;
       this.selectedFailure = null;
 
       try {
         const response = await fetchProcessingFailureDetail(failureId);
+        if (requestId !== this.detailRequestId) return;
         this.selectedFailure = response.data?.failure || null;
       } catch (error) {
+        if (requestId !== this.detailRequestId) return;
         console.error('Error loading processing failure detail:', error);
         this.detailError = 'Unable to load this processing failure. Please try again.';
       } finally {
-        this.detailLoading = false;
+        if (requestId === this.detailRequestId) this.detailLoading = false;
       }
     },
     showGroups() {
+      this.occurrencesRequestId++;
+      this.detailRequestId++;
       this.view = 'groups';
       this.selectedGroup = null;
       this.occurrences = [];
@@ -551,6 +562,7 @@ export default {
       this.selectedFailureId = null;
     },
     showOccurrences() {
+      this.detailRequestId++;
       this.view = 'occurrences';
       this.selectedFailure = null;
       this.selectedFailureId = null;

@@ -24,6 +24,8 @@ There is no monolithic compatibility store. Consumers should use the focused own
 | Selection | Article status, navigation scope, query, tag, sorting, view mode, grouping, score thresholds, AI capability, developing-event choice, and briefing filter state | Category/feed records, counts, modal visibility, or the local search input draft |
 | Overview | Category and feed hierarchy, global and hierarchical counts, Smart Folders, Top Tags, unread-arrival delta, and their resource states | The active selection, authentication, or dialog state |
 | UI | Active dialog identifier, assistant visibility, mobile-search visibility, search input draft, selected theme mode, and fatal application error | Article query semantics, server resource collections, or authentication authority |
+| Offline reading | Account-scoped downloads, replay, synchronization status and recovery | Which Articles are mounted |
+| Feed refresh | Crawl progress and completion | Selection and Article pagination |
 
 A small shared resource contract converts transport failures into stable diagnostics containing a message, optional error code, and optional HTTP status. This prevents UI surfaces from depending on raw client-library error shapes.
 
@@ -57,6 +59,29 @@ Changing from one non-empty token to another first clears the previous user's st
 Request-generation counters survive the state reset at their newer values. This is essential: a late response from the previous user must never repopulate a cleared store or overwrite the next user's state.
 
 The authentication store applies or clears the shared API authorization header whenever its session changes. The root authentication flow owns cookie persistence and delegates every accepted login, restored session, logout, and expiry transition to that store.
+
+Axios snapshots the authentication generation when each request starts. Clearing
+the token advances that generation even if the same token is installed again.
+Only an eligible 401 from the current generation can expire the session.
+
+## Refresh ownership
+
+Manual reload acquires its guard before synchronizing pending actions. Pull and
+manual refresh exclude one another. Connectivity recovery shares an in-flight
+promise across triggers and restores read-only mode if an offline recovery is
+superseded. Each path observes every refresh it starts, including simultaneous
+overview and Article failures.
+
+A superseded overview or Article refresh returns `false`. Cancellation and
+supersession do not clear errors or restart polling. A current failure is
+reported through the existing retry surface. Background counts keep their
+independent loading and error state. Synchronization has a separate contract
+and can return `false` when there is no work.
+
+Settings retain the latest queued view mode after an earlier save fails.
+Only a newer choice in the same session starts another save. Processing
+failure groups, occurrences and details guard success, failure and loading
+state against older responses, including reopening the same group.
 
 ## Article selection
 

@@ -61,6 +61,7 @@ export function createArticleFeedPaginationState() {
     totalCount: 0,
     hasMore: false,
     nextCursor: null,
+    cursorPageSize: null,
     paginationError: null,
     retryContinuation: false,
     newerArticlesAvailable: false,
@@ -147,6 +148,7 @@ const prepareLegacyCollection = async (response, fetchCount, sort) => {
     hasMore: distance < ids.length,
     legacyItemIds: ids,
     nextCursor: null,
+    cursorPageSize: null,
     snapshotMaxArticleId: response.data.snapshot?.snapshotMaxArticleId == null
       ? null
       : finiteCount(response.data.snapshot.snapshotMaxArticleId, null),
@@ -228,11 +230,13 @@ export const articleFeedPaginationMethods = {
       this.hasLoadedContent = false;
       this.isLoading = true;
 
-      const response = await requestInitialCollection(data, this.fetchCount, this.selectionStore.ageCutoff);
+      const pageSize = this.fetchCount;
+      const response = await requestInitialCollection(data, pageSize, this.selectionStore.ageCutoff);
       if (requestId !== this.activeRequestId) return null;
       if (resetUnavailableAgeCutoff(this, response)) return null;
       if (response.data.paginationVersion === 1) {
         installCursorPage(this, response, prepareCursorPage(response), true);
+        this.cursorPageSize = pageSize;
       } else {
         const prepared = await prepareLegacyCollection(response, this.fetchCount, data.sort ?? this.selectionStore.currentSelection.sort);
         if (requestId !== this.activeRequestId) return null;
@@ -266,7 +270,8 @@ export const articleFeedPaginationMethods = {
     const requestId = ++this.activeRequestId;
     this.isLoading = true;
     try {
-      const response = await requestInitialCollection(data, this.fetchCount, this.selectionStore.ageCutoff);
+      const pageSize = this.fetchCount;
+      const response = await requestInitialCollection(data, pageSize, this.selectionStore.ageCutoff);
       if (requestId !== this.activeRequestId) return false;
       if (resetUnavailableAgeCutoff(this, response)) return false;
 
@@ -277,8 +282,10 @@ export const articleFeedPaginationMethods = {
 
       await this.resetCollectionState();
       if (requestId !== this.activeRequestId) return false;
-      if (cursor) installCursorPage(this, response, prepared, true);
-      else Object.assign(this, prepared);
+      if (cursor) {
+        installCursorPage(this, response, prepared, true);
+        this.cursorPageSize = pageSize;
+      } else Object.assign(this, prepared);
 
       acceptUnreadCollection(this, response, data, newOnly);
       this.hasLoadedContent = true;
@@ -330,7 +337,8 @@ export const articleFeedPaginationMethods = {
     try {
       if (this.usesCursorPagination) {
         const response = await fetchArticlePage(resolveCollectionSelection(this), {
-          pageSize: this.fetchCount,
+          // The server binds each cursor to the original page size, even across layout changes.
+          pageSize: this.cursorPageSize ?? this.fetchCount,
           cursor: this.nextCursor
         });
         if (requestId !== this.activeRequestId) return;
@@ -472,6 +480,7 @@ export const articleFeedPaginationMethods = {
     this.totalCount = 0;
     this.hasMore = false;
     this.nextCursor = null;
+    this.cursorPageSize = null;
     this.paginationError = null;
     this.retryContinuation = false;
     setNewerArticleCount(this, 0);

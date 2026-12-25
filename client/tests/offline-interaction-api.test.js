@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { articleStateActions } from '../src/services/articleStateActions.js';
 import { offlineDatabase } from '../src/services/offlineDatabase.js';
-import { markOpenedOriginal, deleteArticle, markAllAsRead, markArticleSeen, markArticleUnread, markAsSaved, markArticlesAsRead } from '../src/api/articles.js';
+import { markOpenedOriginal, markManyOpenedOriginal, updateOpenedOriginalStatus, deleteArticle, markAllAsRead, markArticleSeen, markArticleUnread, markAsSaved, markArticlesAsRead } from '../src/api/articles.js';
 import { deleteFeed } from '../src/api/feeds.js';
 import { deleteCategory } from '../src/api/categories.js';
 import api from '../src/api/client.js';
@@ -238,4 +238,32 @@ it('flushes 25 observations or after two seconds, retries transient failures and
     await vi.advanceTimersByTimeAsync(2500);
     expect(send).toHaveBeenCalledTimes(4);
   } finally { vi.useRealTimers(); }
+});
+
+it('orders overlapping original clicks and bulk updates and publishes authoritative counts independently of the view', async () => {
+  const account = { apiOrigin: 'https://reader.example/api', userId: 1 };
+  articleStateActions.setSession(account, 0);
+  const changes = [];
+  const capture = event => changes.push(event.detail.openedOriginal);
+  window.addEventListener('offline:state-changed', capture);
+  try {
+    const first = Promise.withResolvers();
+    api.post.mockClear().mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ data: { articles: [{ id: 42, openedOriginalCount: 6 }] } })
+      .mockResolvedValueOnce({ data: { articleId: '42', openedOriginalCount: 0 } });
+    const click = markOpenedOriginal(42);
+    const bulk = markManyOpenedOriginal([42]);
+    const toggle = updateOpenedOriginalStatus(42, 'unmark');
+    const started = api.post.mock.calls.length;
+    first.resolve({ data: { articleId: '42', openedOriginalCount: 5 } });
+    await Promise.all([click, bulk, toggle]);
+    expect(started).toBe(1);
+    expect(changes).toEqual([
+      [{ id: 42, openedOriginalCount: 5 }],
+      [{ id: 42, openedOriginalCount: 6 }],
+      [{ id: 42, openedOriginalCount: 0 }]
+    ]);
+  } finally {
+    window.removeEventListener('offline:state-changed', capture);
+  }
 });

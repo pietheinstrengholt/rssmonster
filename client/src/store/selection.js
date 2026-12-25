@@ -530,14 +530,16 @@ export const useSelectionStore = defineStore('selection', {
         let revision;
         do {
           revision = this.viewModeRevision;
-          await saveViewMode(this.currentSelection.viewMode);
+          try {
+            await saveViewMode(this.currentSelection.viewMode);
+          } catch (error) {
+            if (sessionId !== this.viewModeSessionId) return;
+            if (revision !== this.viewModeRevision) continue;
+            notifyActionError('View changed, but your preference could not be saved.', error);
+            return false;
+          }
           if (sessionId !== this.viewModeSessionId) return;
         } while (revision !== this.viewModeRevision);
-      } catch (error) {
-        if (sessionId === this.viewModeSessionId) {
-          notifyActionError('View changed, but your preference could not be saved.', error);
-        }
-        return false;
       } finally {
         if (sessionId === this.viewModeSessionId) this.viewModeSaving = false;
       }

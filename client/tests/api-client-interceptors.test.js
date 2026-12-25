@@ -265,3 +265,16 @@ describe('shared API response interceptor', () => {
     expect(response.data).toBe('<html>export</html>');
   });
 });
+
+it('ignores a delayed 401 after signing back in, even with the same token', async () => {
+  setAuthToken('session');
+  const dispatch = vi.spyOn(window, 'dispatchEvent');
+  const failure = rejectAxiosError({ status: 401 });
+  const old = api.get('/articles', { adapter: failure });
+  setAuthToken(null);
+  setAuthToken('session');
+  await expect(old).rejects.toMatchObject({ response: { status: 401 } });
+  expect(dispatch).not.toHaveBeenCalled();
+  await expect(api.get('/articles', { adapter: failure })).rejects.toThrow();
+  expect(dispatch.mock.calls.map(([event]) => event.type)).toEqual(['auth:expired']);
+});

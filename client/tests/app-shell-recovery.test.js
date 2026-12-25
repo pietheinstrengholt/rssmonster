@@ -446,3 +446,54 @@ it('recovers an offline collection after successful replay while the browser alr
   AppShell.methods.handleOfflineStateChange.call(context, { detail: {} });
   expect(context.recoverConnectivity).toHaveBeenCalledOnce();
 });
+
+it('starts one manual refresh while synchronization is pending and leaves superseded results alone', async () => {
+  const context = connectRecoveryMethods(createRecoveryContext());
+  context.connectivityStatus = null;
+  context.offlineReadingStore = { synchronize: vi.fn().mockResolvedValue(false) };
+  context.uiStore.fatalError = { type: 'overview' };
+  const refreshArticleIds = vi.fn().mockResolvedValue(false);
+  context.$refs.articleFeed = { refreshArticleIds };
+  const refresh = () => AppShell.methods.forceReload.call(context);
+  await Promise.all([refresh(), refresh()]);
+  expect(context.offlineReadingStore.synchronize).toHaveBeenCalledOnce();
+  expect(refreshArticleIds).toHaveBeenCalledOnce();
+  expect(context.uiStore.clearFatalError).not.toHaveBeenCalled();
+  expect(context.startOverviewPolling).not.toHaveBeenCalled();
+});
+
+it('does not finish recovery or clear an error on a superseded overview', async () => {
+  const context = connectRecoveryMethods(createRecoveryContext());
+  context.overviewStore.fetchOverviewSplit.mockResolvedValue(false);
+  context.uiStore.fatalError = { type: 'overview' };
+  await AppShell.methods.getOverview.call(context, true);
+  expect(context.uiStore.clearFatalError).not.toHaveBeenCalled();
+  expect(await context.recoverConnectivity()).toBe(false);
+  expect(context.startOverviewPolling).not.toHaveBeenCalled();
+});
+
+it('observes both failed requests and reports a single overview failure', async () => {
+  const context = connectRecoveryMethods(createRecoveryContext());
+  context.connectivityStatus = null;
+  context.handleOverviewFailure = vi.fn();
+  const failure = new Error('Overview failed');
+  context.overviewStore.fetchOverviewSplit.mockRejectedValue(failure);
+  context.$refs.articleFeed = { refreshArticleIds: vi.fn().mockRejectedValue(new Error('Article refresh failed')) };
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  await AppShell.methods.forceReload.call(context);
+  expect(context.handleOverviewFailure).toHaveBeenCalledOnce();
+  expect(context.handleOverviewFailure).toHaveBeenCalledWith(failure);
+});
+
+it('restores read-only mode if an offline recovery refresh is superseded', async () => {
+  const context = connectRecoveryMethods(createRecoveryContext());
+  context.offlineReadingStore = {
+    readOnly: true,
+    synchronize: vi.fn(),
+    setReadOnly(value) { this.readOnly = value; }
+  };
+  context.$refs.articleFeed = { refreshArticleIds: vi.fn().mockResolvedValue(false) };
+  expect(await context.recoverConnectivity()).toBe(false);
+  expect(context.offlineReadingStore.readOnly).toBe(true);
+  expect(context.startOverviewPolling).not.toHaveBeenCalled();
+});

@@ -1061,3 +1061,17 @@ describe('data store overview and count behavior', () => {
     expect(store.categories.map(category => category.id)).toEqual([8]);
   });
 });
+
+it.each([
+  ['fetchOverviewSplit', fetchOverviewLite],
+  ['fetchOverview', fetchOverview]
+])('discards a late %s failure after a newer overview succeeds', async (method, request) => {
+  const store = createStore();
+  const old = Promise.withResolvers();
+  request.mockReturnValueOnce(old.promise);
+  const refresh = store[method]();
+  await store[method]();
+  old.reject(new Error('Earlier request failed'));
+  await expect(refresh).resolves.toBe(false);
+  expect(store.overviewStructureStatus).toBe('success');
+});

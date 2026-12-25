@@ -9,36 +9,34 @@ import {
 import { muteFeed } from '../../../api/feeds.js';
 import { notifyActionError, notifyActionSuccess } from '../../../services/actionNotifications.js';
 
+// Keep the component event for embedded Article views. The session action
+// independently updates mounted feeds even if this control has disappeared.
+export async function recordOriginalClick(article, emit, source = 'article') {
+  const { id, openedOriginalCount } = article;
+  try {
+    const response = await markOpenedOriginal(id);
+    const count = Number(response?.data?.openedOriginalCount);
+    emit('update-opened-original', {
+      id,
+      openedOriginalCount: Number.isFinite(count) ? count : (Number(openedOriginalCount) || 0) + 1
+    });
+  } catch (error) {
+    const label = source === 'reader' ? 'reader click for article' : 'click for article';
+    console.error(`Error recording ${label} ${id}:`, error);
+    notifyActionError('Could not record this article click. Please try again.', error);
+  }
+}
+
 // Groups API-backed actions initiated from an article card.
 export const articleActionMethods = {
-  // Marks the article as opened original and updates its parent.
-  async articleOpenedOriginal() {
-    if (this.openedOriginalMutationPending) return;
-
-    this.openedOriginalMutationPending = true;
-    try {
-      const response = await markOpenedOriginal(this.id);
-      const responseOpenedOriginalCount = Number(response?.data?.openedOriginalCount);
-      const currentOpenedOriginalCount = Number(this.openedOriginalCount) || 0;
-      this.$emit('update-opened-original', {
-        id: this.id,
-        openedOriginalCount: Number.isFinite(responseOpenedOriginalCount)
-          ? responseOpenedOriginalCount
-          : currentOpenedOriginalCount + 1
-      });
-    } catch (error) {
-      console.error(`Error recording click for article ${this.id}:`, error);
-      notifyActionError('Could not record this article click. Please try again.', error);
-    } finally {
-      this.openedOriginalMutationPending = false;
-    }
+  articleOpenedOriginal() {
+    return recordOriginalClick(this, this.$emit);
   },
 
   // Toggles whether the article is marked as opened original without recording another outbound click.
   async toggleOpenedOriginal() {
     if (this.openedOriginalMutationPending) return;
 
-    this.openedOriginalMutationPending = true;
     const update = Number(this.openedOriginalCount) > 0 ? 'unmark' : 'mark';
     const requestedOpenedOriginalCount = update === 'mark' ? 1 : 0;
 
@@ -54,8 +52,6 @@ export const articleActionMethods = {
     } catch (error) {
       console.error(`Error updating openedOriginal state for article ${this.id}:`, error);
       notifyActionError('Could not update opened-original status. Please try again.', error);
-    } finally {
-      this.openedOriginalMutationPending = false;
     }
   },
 

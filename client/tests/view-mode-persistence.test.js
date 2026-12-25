@@ -101,3 +101,12 @@ it.each(['expanded', 'headlines'])('restores and saves canonical mode %s', async
   expect(selection.currentSelection.viewMode).toBe(canonical);
   expect(api.patch).toHaveBeenLastCalledWith('/setting/view-mode', { viewMode: canonical });
 });
+
+it('saves the queued choice when the previous preference fails', async () => {
+  api.patch.mockRejectedValueOnce(new Error('Temporary failure')).mockResolvedValue({});
+  const selection = useSelectionStore();
+  const saving = selection.setViewMode('reader');
+  await selection.setViewMode('headlines');
+  await saving;
+  expect(api.patch).toHaveBeenLastCalledWith('/setting/view-mode', { viewMode: 'headlines' });
+});
