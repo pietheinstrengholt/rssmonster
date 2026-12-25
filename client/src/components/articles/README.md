@@ -476,14 +476,41 @@ Article helpers remain grouped by behavior rather than merged back into `Article
 | --- | --- | --- |
 | `feed/clusterInsertion.js` | Pure collection transforms with a thin Options API adapter | The adapter reads and replaces only `articles`; missing-parent reporting is an explicit pure-function input. |
 | `helpers/articleSignals.js` | Pure presentation functions with thin computed adapters | The adapters read article props: quality and recommendation scores, official-source metadata, author, feed, and event. Pure callers pass these explicitly. |
-| `feed/pagination.js` | Options API lifecycle helper | Pagination state, `fetchCount`, selection sorting, `$nextTick`, the component-owned `resetCollectionState` orchestration method, observation methods, and owned document scroll roots. Request generation intentionally remains shared with read-state refreshes. |
-| `feed/visibilityTracking.js` | Options API observer/lifecycle helper | Article and observer collections, selection and effective scroll-read settings, read-state retry collections, `markArticleSeen`, `$nextTick`, layout-provided element and viewport accessors, `IntersectionObserver`, and timing APIs. Its reset method owns only observer and visibility-timing state. |
-| `feed/readState.js` | Options API domain reconciliation helper | Article/container state, request generation, selection and overview stores, read-state collections, pagination refresh, and its own status-update methods. Its reset method owns only pool, pending-read, and seen-retry state. |
+| `feed/collection.js` | Collection state and page preparation | Accepts API data and the relevant arrays and offsets. Legacy responses without first-page details use the existing Article details API. |
+| `feed/pagination.js` | Options API lifecycle adapter | Owns request generations, cursor and legacy requests, selection boundaries, installation, retry and observation after rendering. |
+| `feed/visibilityTracking.js` | Options API observer adapter | Owns layout element lookup, viewport geometry, observer lifetime and monotonic visibility timing. |
+| `feed/observations.js` | Reading eligibility and persistence queues | Takes the selection, timing and retry maps, previous work, a live session check and the write action. |
+| `feed/readState.js` | Options API read actions | Applies manual choices, submits Article actions and reconciles local read state and overview counts. |
+| `feed/reconciliation.js` | External changes and offline replay | The adapter orders account-scoped notifications. Collection transforms take the latest rows, loaded IDs, patches and pending actions or a downloaded snapshot. |
 | `helpers/articleActions.js` | Options API action helper | Article identifiers and props, mutation guards, overview reconciliation, `$emit`, confirmation, and API-backed action methods. |
 | `helpers/articleExpansion.js` | Options API action helper | Article identifier, expansion flags, selection grouping, and `$emit`. |
 | `helpers/mobileSwipe.js` | Options API gesture helper | Component-owned swipe state, portrait eligibility, saved action, reset method, touch events, and the suppression timer. |
 
-The lifecycle helpers deliberately retain Options API instance access for behavior that still coordinates component and store state. Collection replacement is explicit in `ArticleFeed`: pagination requests one orchestration method, which delegates to owner-specific pagination, visibility, and read-tracking resets. A future controller extraction should inject named getters and actions; passing the entire component instance as a generic context would only rename the hidden coupling.
+### Article collection lifetime
+
+`ArticleFeed` holds one reactive collection. The ordered `container` contains loaded
+result IDs. The displayed `articles` can also include related Articles and Reader
+recommendations. Cursor appends preserve separate Reader recommendations while
+replacing supplemental rows that become ordinary results. Legacy pagination
+advances by requested IDs even when a row was already present.
+
+Navigation clears the old selection immediately. Refresh keeps it visible until
+the full replacement page validates. Both use the page size captured at request
+time. Cursor continuations keep that size across layout changes. A superseded
+request cannot start a fallback after a 422 response or reset scroll after
+rendering. `resetCollectionState` clears queued changes and delegates to each
+state owner. An in-flight continuation keeps its lock until it finishes.
+
+Reading work retains its original selection and tracking maps. Ordered writes
+recheck saved seconds before posting and stop when the session changes.
+Exposure alone never marks an Article read. External patches apply to the live
+collection after the pending-action lookup so pages appended during that lookup
+survive. Local pending values take precedence. Discard restores downloaded
+values where available and otherwise uses action base values. Replay leaves
+optimistic count changes to the initiating control.
+
+See `tests/article-feed-collection.test.js` for direct contracts and
+`tests/article-feed-loading-races.test.js` for overlapping requests.
 
 ## Responsive and visual intent
 

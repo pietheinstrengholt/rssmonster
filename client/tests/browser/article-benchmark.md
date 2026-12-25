@@ -464,3 +464,117 @@ The final real API checks repeated 492-Article rapid scrolling on desktop
 and mobile. They ran at 59.8 and 60.0 FPS respectively, with all IDs in
 order, all exposures recorded, zero remaining unread and six additional
 settled count checks. These repeats are excluded from the comparison totals.
+
+## ArticleFeed architecture review, Phase 4
+
+Compared local commit `0b9ef9ac` with the collection, observation and
+reconciliation changes. Both production builds ran sequentially through
+the same Chromium rendering probes. No layout or virtualization settings
+changed. The table shows one run per desktop layout at 5,000 Articles.
+
+| Measure | Expanded before → after | Headlines before → after | Reader before → after |
+| --- | ---: | ---: | ---: |
+| Peak document elements | 1,355 → 1,355 | 1,176 → 1,208 | 869 → 869 |
+| Heap after GC, MiB | 24 → 24 | 23 → 23 | 23 → 23 |
+| Cumulative task time, ms | 9,779 → 9,492 | 5,448 → 5,266 | 8,685 → 9,030 |
+| Backward p95, ms | 33 → 31 | 35 → 41 | 25 → 24 |
+
+All ten 1,000-Article checks across the five desktop and portrait modes
+and all seven 200-Article Reader breakpoint checks reached the last ID.
+At 1,000 Articles both builds peaked at 1,395 elements and 11 MiB after
+GC. Desktop Summary Bullets also measured 41 ms on backward navigation
+in the new build. Maximum drift across all probes was 0.032 px or less.
+The 247-Article continuous Expanded check recovered in 1,353 → 1,253 ms
+with 13 observation batches and 27 synchronization requests in each run.
+The last visible Article remained unread until it was passed.
+
+### Real API and synchronization
+
+The 21-scenario matrix used production Chromium builds and isolated SQLite
+copies of the same 492-Article fixture. Express served Article, Feed,
+overview, Smart Folder and session validation requests. Settings and RSS
+sources were controlled. A separate three-crawl sequence on each build
+added 480, 12 and zero Articles. The matrix exercised desktop Expanded,
+desktop Reader and mobile portrait. It included 246-Article Read and
+category runs, passive Reader scrolling, rapid selection, reloads at
+100, 220 and 400 Articles, two peer tabs and 350 ms delayed writes.
+These measurements include scripted waits. They exclude setup, crawls,
+the separate service worker checks and the long runs.
+
+The primary comparison used five workers per build. Active FPS and
+settling p95 exclude Read and passive Reader list runs. A checkpoint
+compares the database with visible total, Category, Feed, Hot and Smart
+Folder counts, including the capped results. Mobile menus are sampled
+separately after the main count poll.
+
+| Measure | Phase 3 | Phase 4 |
+| --- | ---: | ---: |
+| Matching checkpoints including mobile menus | 410/411 | 411/411 |
+| API requests | 5,274 | 5,168 |
+| Overview and Smart Folder count requests | 1,694 | 1,635 |
+| Observation batch requests | 476 | 462 |
+| Sum of timed traversals, seconds | 1,148.7 | 1,127.9 |
+| Active moving FPS | 58.4 | 59.6 |
+| Peak sampled JS heap, MiB | 37 | 38 |
+| Count settling p95, ms | 4,248 | 4,228 |
+| Continuous recovery, Expanded / portrait / Reader, ms | 4,521 / 4,814 / 2,015 | 4,905 / 5,154 / 1,623 |
+
+Traversal order, read scope and reload prefixes passed on both builds.
+Read and list-only Reader runs made no state writes. All 8,165 observation
+rows on the new build referenced Articles with persisted first exposure.
+No browser HTTP failures occurred. Traffic and traversal time fell 2.0%
+and 1.8% respectively. These small differences are within run variability.
+
+Both builds exceeded the 2,000 ms settling and 3,000 ms worst recovery
+targets. Session validation overlapped optional inference capability
+timeouts. There were 178 → 167 validation requests over two seconds.
+A lighter paired Expanded repeat with assistant discovery disabled
+recorded no such requests and recovered in 2,024 → 1,608 ms at
+59.8 → 59.9 FPS. Both concurrency and discovery changed in that repeat,
+so it does not isolate a single cause. No server settings changed in
+the repository.
+
+Nine separate throttled full-app checks passed, including switching
+Smart Folders during pending reads, delayed original opens, cross-tab
+counts, view preferences and recovery. The offline browser suite covered
+IndexedDB, two-tab coordination and service-worker-controlled cold startup.
+
+An extra run with overlapping browser suites passed all 411 checkpoints
+but missed several performance targets. It took 1,236.5 seconds of summed
+traversal time, averaged 53.9 active FPS and sent 5,814 requests, including
+1,899 count requests. Concurrent browser workload matters when comparing
+results. In a separate pair of concurrent Reader stress tests with assistant
+discovery off, both versions dropped to about 41 FPS and took over four
+seconds to settle.
+
+The mobile refresh probe opens each menu separately. On the baseline,
+the Everything, Heat and Limited badges briefly showed 1 after the
+database and peer tabs reached zero. Sampling again before reloading
+confirmed the same ordering on both builds. All three badges reached
+zero at the next sample, roughly 0.5 seconds later on the baseline and
+0.4 seconds later after the refactor. A baseline diagnostic run lost
+its virtual row after reloading at 220 and was repeated. The original
+matrix and the follow-up both completed that traversal.
+
+### Long collections
+
+The separate three-tab checks used 1,008 Articles, 50 cursor continuations
+and disabled optional assistant discovery. Both builds loaded every ID in
+order, recorded first exposure for all Articles and passed all 48 count
+checkpoints across desktop Expanded and portrait. Both finished with zero
+unread. The paired runs shared CPU with other browser scenarios.
+
+| Measure | Expanded before → after | Portrait before → after |
+| --- | ---: | ---: |
+| Peak document elements | 1,445 → 1,445 | 1,234 → 1,234 |
+| Peak sampled JS heap, MiB | 39 → 51 | 35 → 37 |
+| API requests | 543 → 542 | 542 → 539 |
+| Timed traversal, seconds | 99.0 → 97.5 | 88.6 → 87.7 |
+| Moving FPS | 52.1 → 52.6 | 58.3 → 57.8 |
+| Wait p95, ms | 2,224 → 2,578 | 1,991 → 2,030 |
+
+With no competing browser suites, the new desktop build repeated all
+1,008 Articles at 60.0 FPS in 75.1 seconds with 38 MiB peak sampled heap,
+538 requests and a 1,496 ms wait p95. All 24 checkpoints passed. The
+desktop run cleared the 55 FPS target in isolation. Contended runs
+remained below that target on both builds.

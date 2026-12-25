@@ -1,10 +1,8 @@
+import { queuePassedArticle, queueReadingTime, MAX_SEEN_PERSISTENCE_ATTEMPTS, allowsScrollObservation } from './observations.js';
 import { markRaw } from 'vue';
 import { articleStateActions } from '../../../services/articleStateActions.js';
 
 const ARTICLE_PREFETCH_DISTANCE = 800;
-
-const MAX_SEEN_PERSISTENCE_ATTEMPTS = 3;
-const SEEN_RETRY_BASE_DELAY_MS = 200;
 
 // Reader observes its detail panel and related Articles, independently of the middle pane.
 function observationArticles(feed) {
@@ -62,11 +60,6 @@ export function readingContentArea(content, minimumVisibleHeight = 48) {
   return { top: visibleTop, bottom: visibleBottom, line,
     distance: Math.max(visibleTop - line, line - visibleBottom, 0) };
 }
-
-// Waits with linear backoff before another automatic seen-state attempt.
-const waitBeforeSeenRetry = attempt => new Promise(resolve => {
-  window.setTimeout(resolve, SEEN_RETRY_BASE_DELAY_MS * attempt);
-});
 
 // Creates observer and timing state for rendered feed articles.
 // Capture contract: keep first/last observation timestamps and accumulated duration
@@ -138,46 +131,18 @@ export const articleFeedVisibilityMethods = {
     if (this.offlineReadingStore?.readOnly || navigator.onLine === false) return;
     const durations = this.persistedVisibleDuration;
     const selection = { ...this.selectionStore.currentSelection };
-    const observations = [];
-    const exposures = [];
-    // Snapshot only unsaved seconds. Recheck inside the queue for overlapping flushes.
-    for (const [id, ms] of this.visibleDuration) {
-      if (durations.has(id) && Math.round(ms / 1000) <= Math.round(durations.get(id) / 1000)) continue;
-      const observation = { id, ms, readingWordCount: this.readingWordCounts.get(id) };
-      if (!ms && selection.grouping === 'none' && newExposures?.has(id) && !this.pendingSeenArticleIds?.has(id)) {
-        exposures.push(observation);
-      } else observations.push(observation);
-    }
-    if (!observations.length && !exposures.length) return this.seenPersistenceQueue;
     const sessionId = this.offlineReadingStore?.sessionId;
-    const persist = async batch => {
-      for (const { id, ms, readingWordCount } of batch) {
-        if (durations.has(id) && Math.round(ms / 1000) <= Math.round(durations.get(id) / 1000)) continue;
-        for (let attempt = 1; attempt <= MAX_SEEN_PERSISTENCE_ATTEMPTS; attempt++) {
-          if (sessionId !== this.offlineReadingStore?.sessionId) return;
-          const saved = await this.markArticleSeen(id, Math.round(ms / 1000), { attentionOnly: true, selection, ...(readingWordCount !== undefined ? { readingWordCount } : {}) });
-          if (saved) {
-            durations.set(id, ms);
-            break;
-          }
-          if (attempt < MAX_SEEN_PERSISTENCE_ATTEMPTS) await waitBeforeSeenRetry(attempt);
-        }
-      }
-    };
-    // First exposures of different Articles cannot change read state. Allow two
-    // in flight, then join the ordered queue before any later duration or read.
-    const enqueue = (previous, batch) => previous
-      ? previous.catch(() => {}).then(() => persist(batch))
-      : persist(batch);
-    let queuedPersistence = this.seenPersistenceQueue;
-    if (observations.length) queuedPersistence = enqueue(queuedPersistence, observations);
-    for (const exposure of exposures) {
-      const task = enqueue(this.exposureQueues.shift(), [exposure]);
-      this.exposureQueues.push(task);
-      queuedPersistence = Promise.all([queuedPersistence, task]).then(() => {});
-    }
-    this.seenPersistenceQueue = queuedPersistence;
-    return queuedPersistence;
+    this.seenPersistenceQueue = queueReadingTime({
+      selection, durations, newExposures,
+      visibleDuration: this.visibleDuration,
+      readingWordCounts: this.readingWordCounts,
+      pendingSeenArticleIds: this.pendingSeenArticleIds,
+      previousQueue: this.seenPersistenceQueue,
+      exposureQueues: this.exposureQueues,
+      isCurrentSession: () => sessionId === this.offlineReadingStore?.sessionId,
+      markArticleSeen: (...args) => this.markArticleSeen(...args)
+    });
+    return this.seenPersistenceQueue;
   },
 
   handleReadingVisibility() {
@@ -426,11 +391,8 @@ export const articleFeedVisibilityMethods = {
       const selection = this.selectionStore.currentSelection;
       const effectiveMarkAsReadOnScroll = this.selectionStore.effectiveMarkAsReadOnScroll
         ?? selection.markAsReadOnScroll;
-      const automaticUnreadTransitionDisabled = ['unread', 'briefing'].includes(selection.status)
-        && effectiveMarkAsReadOnScroll === false;
-
       const articlePassedViewport = entry.boundingClientRect.bottom <= this.getReadingViewportTop();
-      if (articlePassedViewport && !automaticUnreadTransitionDisabled) {
+      if (articlePassedViewport && allowsScrollObservation(selection.status, effectiveMarkAsReadOnScroll)) {
         this.addToPool(articleId);
       }
     }
@@ -454,7 +416,7 @@ export const articleFeedVisibilityMethods = {
   async addToPool(articleId) {
     if (this.pool.has(articleId) || this.pendingSeenArticleIds.has(articleId)) return;
 
-    // FINALIZE VISIBILITY IF ARTICLE IS STILL VISIBLE
+    // Include any visible interval still open when the Article passes.
     if (this.visibleSince.has(articleId)) {
       this.finalizeVisibleDuration(articleId);
     }
@@ -466,8 +428,7 @@ export const articleFeedVisibilityMethods = {
     const selection = { ...this.selectionStore.currentSelection };
     const markAsReadOnScroll = this.selectionStore.effectiveMarkAsReadOnScroll === true;
 
-    let attempt = this.seenPersistenceAttempts.get(articleId) || 0;
-    if (attempt >= MAX_SEEN_PERSISTENCE_ATTEMPTS) return;
+    if (this.seenPersistenceAttempts.get(articleId) >= MAX_SEEN_PERSISTENCE_ATTEMPTS) return;
 
     // Navigation can replace the collection before this read or its retries run.
     const article = this.articles?.find(item => String(item.id) === String(articleId));
@@ -478,34 +439,13 @@ export const articleFeedVisibilityMethods = {
     // Automatic viewport callbacks can arrive in one observer batch. Persist them in order so
     // grouped event updates cannot contend with each other for the same article rows.
     const sessionId = this.offlineReadingStore?.sessionId;
-    const persist = async () => {
-      while (attempt < MAX_SEEN_PERSISTENCE_ATTEMPTS) {
-        if (sessionId !== this.offlineReadingStore?.sessionId) return;
-        attempt += 1;
-        seenPersistenceAttempts.set(articleId, attempt);
-
-        const visibleSeconds = Math.round(ms / 1000) > Math.round((durations?.get(articleId) || 0) / 1000) ? Math.round(ms / 1000) : 0;
-        const persisted = await this.markArticleSeen(articleId, visibleSeconds, {
-          article, selection, markAsReadOnScroll,
-          recordObservation: hasObservation && (visibleSeconds > 0 || !durations?.has(articleId)),
-          ...(readingWordCount !== undefined ? { readingWordCount } : {})
-        });
-        if (sessionId !== this.offlineReadingStore?.sessionId) return;
-        if (persisted) {
-          durations?.set(articleId, Math.max(ms, durations.get(articleId) || 0));
-          pool.add(articleId);
-          seenPersistenceAttempts.delete(articleId);
-          return;
-        }
-
-        if (attempt < MAX_SEEN_PERSISTENCE_ATTEMPTS) {
-          await waitBeforeSeenRetry(attempt);
-        }
-      }
-    };
-    const queuedPersistence = this.seenPersistenceQueue
-      ? this.seenPersistenceQueue.catch(() => {}).then(persist)
-      : persist();
+    const queuedPersistence = queuePassedArticle({
+      articleId, article, selection, markAsReadOnScroll, readingWordCount, ms, hasObservation,
+      durations, pool, seenPersistenceAttempts,
+      previousQueue: this.seenPersistenceQueue,
+      isCurrentSession: () => sessionId === this.offlineReadingStore?.sessionId,
+      markArticleSeen: (...args) => this.markArticleSeen(...args)
+    });
     this.seenPersistenceQueue = queuedPersistence;
 
     try {

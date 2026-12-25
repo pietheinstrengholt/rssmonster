@@ -8,8 +8,10 @@ import {
   fetchNewerArticleCount,
   fetchArticlePage
 } from '../../../api/articles.js';
+import {
+  appendLegacyPage, cursorCollection, emptyCollection, finiteCount, MissingArticleDetailsError, prepareLegacyCollection
+} from './collection.js';
 
-class MissingArticleDetailsError extends Error {}
 const COMPUTED_SORT_PATTERN = /(?:^|\s)sort:(?:topStories|recommended|quality)(?:\s|$)/i;
 const RUNTIME_FILTER_PATTERN = /(?:^|\s)(?:quality|freshness):/i;
 
@@ -22,11 +24,6 @@ export const supportsArticleCursorPagination = selection => {
     && !RUNTIME_FILTER_PATTERN.test(search);
 };
 
-const finiteCount = (value, fallback = 0) => {
-  const count = Number(value);
-  return Number.isFinite(count) && count >= 0 ? count : fallback;
-};
-
 // Publishes arrivals separately from the last full unread collection boundary.
 const setNewerArticleCount = (context, count) => {
   context.newerArticleCount = count;
@@ -34,127 +31,25 @@ const setNewerArticleCount = (context, count) => {
   context.overviewStore.setCurrentSelectionNewArticleCount(count);
 };
 
-const uniquePage = (itemIds = [], articles = [], existingIds = []) => {
-  const existing = new Set(existingIds.map(id => String(id)));
-  const articleMap = new Map(articles.map(article => [String(article.id), article]));
-  const ids = [];
-  const pageArticles = [];
-  for (const id of itemIds) {
-    const key = String(id);
-    if (existing.has(key)) continue;
-    const article = articleMap.get(key);
-    if (!article) throw new MissingArticleDetailsError('Missing article details for a requested ID.');
-    existing.add(key);
-    ids.push(id);
-    pageArticles.push(article);
-  }
-  return { ids, articles: pageArticles };
-};
-
 // Creates article request and pagination state for the active feed selection.
 export function createArticleFeedPaginationState() {
   return {
-    distance: 0,
-    articles: [],
-    // container is retained as the ordered set of loaded collection IDs only.
-    container: [],
-    totalCount: 0,
-    hasMore: false,
-    nextCursor: null,
-    cursorPageSize: null,
-    paginationError: null,
-    retryContinuation: false,
+    ...emptyCollection(),
     newerArticlesAvailable: false,
     newerArticleCount: 0,
-    snapshotMaxArticleId: null,
     highestLoadedUnreadArticleId: null,
     showingNewOnly: false,
-    loadedSelection: null,
-    usesCursorPagination: false,
-    legacyItemIds: [],
     hasLoadedContent: false,
     isLoading: false,
     paginationRequestActive: false,
     loadMoreArmed: true,
     loadMoreIntersecting: false,
     loadMoreEntriesAfter: 0,
-    currentViewSourceCount: null,
-    oldestPublishedAt: null,
     activeRequestId: 0,
     activeNewerArticlesRequestId: 0,
     activeReaderRecommendationRequestId: 0
   };
 }
-
-const prepareCursorPage = (response, existingIds = []) => {
-  const page = response.data.page;
-  if (!Array.isArray(page?.itemIds) || !Array.isArray(page.articles)
-    || typeof page.hasMore !== 'boolean' || (page.hasMore && !page.nextCursor)) {
-    throw new Error('Incomplete article page.');
-  }
-  return uniquePage(page.itemIds, page.articles, existingIds);
-};
-
-const installCursorPage = (context, response, unique, replace = false) => {
-  const page = response.data.page;
-  context.container = replace ? unique.ids : [...context.container, ...unique.ids];
-
-  const collectionArticleKeys = new Set(unique.ids.map(id => String(id)));
-  const pageArticles = unique.articles.filter(article => collectionArticleKeys.has(String(article.id)));
-  if (replace) {
-    context.articles = pageArticles;
-  } else {
-    const incoming = new Set(pageArticles.map(article => String(article.id)));
-    const retained = context.articles.filter(article => (
-      !incoming.has(String(article.id))
-      || article.readerRecommendationInd
-    ));
-    context.articles = [...retained, ...pageArticles];
-  }
-
-  context.distance = context.container.length;
-  context.totalCount = finiteCount(response.data.totalCount, context.container.length);
-  context.currentViewSourceCount = Number.isFinite(Number(response.data.sourceCount))
-    ? Number(response.data.sourceCount)
-    : null;
-  if (replace) context.oldestPublishedAt = response.data.oldestPublishedAt ?? null;
-  context.hasMore = Boolean(page.hasMore && page.nextCursor);
-  context.nextCursor = context.hasMore ? page.nextCursor : null;
-  context.paginationError = null;
-  context.snapshotMaxArticleId = finiteCount(
-    response.data.snapshot?.snapshotMaxArticleId
-  );
-  context.usesCursorPagination = true;
-  if (replace) context.legacyItemIds = [];
-};
-
-const prepareLegacyCollection = async (response, fetchCount, sort) => {
-  if (!Array.isArray(response.data.itemIds)) throw new Error('Missing article IDs.');
-  const ids = [...new Map(response.data.itemIds.map(id => [String(id), id])).values()];
-  let articles = Array.isArray(response.data.firstPage) ? response.data.firstPage : null;
-  if (ids.length > 0 && (!articles || articles.length === 0)) {
-    const detailResponse = await fetchArticleDetails(ids.slice(0, fetchCount), sort);
-    articles = detailResponse.data || [];
-  }
-  const loaded = uniquePage(ids.slice(0, fetchCount), articles || []);
-  const distance = Math.min(ids.length, fetchCount);
-  return {
-    container: loaded.ids,
-    articles: loaded.articles,
-    distance,
-    totalCount: ids.length,
-    currentViewSourceCount: Number.isFinite(Number(response.data.sourceCount)) ? Number(response.data.sourceCount) : null,
-    oldestPublishedAt: response.data.oldestPublishedAt ?? null,
-    hasMore: distance < ids.length,
-    legacyItemIds: ids,
-    nextCursor: null,
-    cursorPageSize: null,
-    snapshotMaxArticleId: response.data.snapshot?.snapshotMaxArticleId == null
-      ? null
-      : finiteCount(response.data.snapshot.snapshotMaxArticleId, null),
-    usesCursorPagination: false
-  };
-};
 
 const acceptUnreadCollection = (context, response, selection, newOnly) => {
   context.loadedSelection = { ...selection };
@@ -173,26 +68,79 @@ const acceptUnreadCollection = (context, response, selection, newOnly) => {
   saveUnreadBaseline(context.authStore?.userId, selection, highestId);
 };
 
-const requestInitialCollection = async (data, fetchCount, ageCutoff) => {
+const requestInitialCollection = async (data, pageSize, ageCutoff, isCurrent) => {
   const requestData = data.status === 'unread'
     ? { ...data, includeOldestPublishedAt: true, ageCutoff }
     : data;
   if (!supportsArticleCursorPagination(data)) return fetchArticleIds(requestData);
   try {
-    return await fetchArticlePage(requestData, { pageSize: fetchCount });
+    return await fetchArticlePage(requestData, { pageSize });
   } catch (error) {
-    if (error?.response?.status !== 422) throw error;
+    if (!isCurrent() || error?.response?.status !== 422) throw error;
     return fetchArticleIds(requestData);
   }
 };
 
-const resetUnavailableAgeCutoff = (context, response) => {
+const resetUnavailableAgeCutoff = (selectionStore, response) => {
   if (!Object.hasOwn(response.data, 'oldestPublishedAt')) return false;
   const values = ageCutoffOptionsForOldest(response.data.oldestPublishedAt).map(option => option.value);
-  if (values.includes(context.selectionStore.ageCutoff)) return false;
-  context.selectionStore.setAgeCutoff('all');
+  if (values.includes(selectionStore.ageCutoff)) return false;
+  selectionStore.setAgeCutoff('all');
   return true;
 };
+
+// Navigation clears the old selection immediately. A refresh keeps it until
+// the complete replacement has passed validation, including legacy details.
+async function replaceCollection(data, { newOnly = false } = {}, refresh) {
+  if (this.offlineReadingStore?.readOnly) return this.loadOfflineArticles();
+  const selection = withArticleDateFilters(data, this.selectionStore);
+  const requestId = ++this.activeRequestId;
+  const isCurrent = () => requestId === this.activeRequestId;
+  const stale = refresh ? false : null;
+  try {
+    if (!refresh) {
+      this.showingNewOnly = newOnly;
+      if (!newOnly) this.highestLoadedUnreadArticleId = loadUnreadBaseline(this.authStore?.userId, selection);
+      await this.resetCollectionState();
+      if (!isCurrent()) return stale;
+      this.scrollArticleListToTop();
+      this.hasLoadedContent = false;
+    }
+    this.isLoading = true;
+    const pageSize = this.fetchCount;
+    const sort = selection.sort ?? this.selectionStore.currentSelection.sort;
+    const response = await requestInitialCollection(selection, pageSize, this.selectionStore.ageCutoff, isCurrent);
+    if (!isCurrent() || resetUnavailableAgeCutoff(this.selectionStore, response)) return stale;
+    const prepared = response.data.paginationVersion === 1
+      ? { ...cursorCollection(response.data), cursorPageSize: pageSize }
+      : await prepareLegacyCollection(response.data, pageSize, sort);
+    if (!isCurrent()) return stale;
+    if (refresh) {
+      await this.resetCollectionState();
+      if (!isCurrent()) return stale;
+    }
+    Object.assign(this, prepared);
+    acceptUnreadCollection(this, response, selection, newOnly);
+    this.hasLoadedContent = true;
+    await this.$nextTick();
+    if (!isCurrent()) return stale;
+    this.observeArticles();
+    this.observeLoadMoreSentinel();
+    this.scrollArticleListToTop();
+    return true;
+  } catch (error) {
+    if (!isCurrent()) return stale;
+    if (refresh) {
+      console.error('Error refreshing articles:', error);
+      throw error;
+    }
+    console.warn('Article fetch failed', error?.message);
+    this.paginationError = 'Could not load articles. Please try again.';
+    return false;
+  } finally {
+    if (isCurrent()) this.isLoading = false;
+  }
+}
 
 export const articleFeedPaginationMethods = {
   async loadOfflineArticles() {
@@ -218,92 +166,12 @@ export const articleFeedPaginationMethods = {
       if (requestId === this.activeRequestId) this.isLoading = false;
     }
   },
-  async fetchArticleIds(data, { newOnly = false } = {}) {
-    if (this.offlineReadingStore?.readOnly) return this.loadOfflineArticles();
-    data = withArticleDateFilters(data, this.selectionStore);
-    this.showingNewOnly = newOnly;
-    if (!newOnly) this.highestLoadedUnreadArticleId = loadUnreadBaseline(this.authStore?.userId, data);
-    const requestId = ++this.activeRequestId;
-    try {
-      await this.resetCollectionState();
-      this.scrollArticleListToTop();
-      this.hasLoadedContent = false;
-      this.isLoading = true;
-
-      const pageSize = this.fetchCount;
-      const response = await requestInitialCollection(data, pageSize, this.selectionStore.ageCutoff);
-      if (requestId !== this.activeRequestId) return null;
-      if (resetUnavailableAgeCutoff(this, response)) return null;
-      if (response.data.paginationVersion === 1) {
-        installCursorPage(this, response, prepareCursorPage(response), true);
-        this.cursorPageSize = pageSize;
-      } else {
-        const prepared = await prepareLegacyCollection(response, this.fetchCount, data.sort ?? this.selectionStore.currentSelection.sort);
-        if (requestId !== this.activeRequestId) return null;
-        Object.assign(this, prepared);
-      }
-
-      acceptUnreadCollection(this, response, data, newOnly);
-      this.hasLoadedContent = true;
-      this.$nextTick(() => {
-        this.observeArticles();
-        this.observeLoadMoreSentinel();
-      });
-      await this.$nextTick();
-      if (requestId !== this.activeRequestId) return null;
-      this.scrollArticleListToTop();
-      return true;
-    } catch (error) {
-      if (requestId !== this.activeRequestId) return null;
-      console.warn('Article fetch failed', error?.message);
-      this.paginationError = 'Could not load articles. Please try again.';
-      return false;
-    } finally {
-      if (requestId === this.activeRequestId) this.isLoading = false;
-    }
+  fetchArticleIds(data, options) {
+    return replaceCollection.call(this, data, options, false);
   },
 
-  // Preserves the visible collection until a complete replacement first page is ready.
-  async refreshArticleIds(data, { newOnly = false } = {}) {
-    if (this.offlineReadingStore?.readOnly) return this.loadOfflineArticles();
-    data = withArticleDateFilters(data, this.selectionStore);
-    const requestId = ++this.activeRequestId;
-    this.isLoading = true;
-    try {
-      const pageSize = this.fetchCount;
-      const response = await requestInitialCollection(data, pageSize, this.selectionStore.ageCutoff);
-      if (requestId !== this.activeRequestId) return false;
-      if (resetUnavailableAgeCutoff(this, response)) return false;
-
-      const cursor = response.data.paginationVersion === 1;
-      const prepared = cursor ? prepareCursorPage(response)
-        : await prepareLegacyCollection(response, this.fetchCount, data.sort ?? this.selectionStore.currentSelection.sort);
-      if (requestId !== this.activeRequestId) return false;
-
-      await this.resetCollectionState();
-      if (requestId !== this.activeRequestId) return false;
-      if (cursor) {
-        installCursorPage(this, response, prepared, true);
-        this.cursorPageSize = pageSize;
-      } else Object.assign(this, prepared);
-
-      acceptUnreadCollection(this, response, data, newOnly);
-      this.hasLoadedContent = true;
-      this.$nextTick(() => {
-        this.observeArticles();
-        this.observeLoadMoreSentinel();
-      });
-      await this.$nextTick();
-      if (requestId !== this.activeRequestId) return false;
-      this.scrollArticleListToTop();
-      return true;
-    } catch (error) {
-      if (requestId !== this.activeRequestId) return false;
-      console.error('Error refreshing articles:', error);
-      throw error;
-    } finally {
-      if (requestId === this.activeRequestId) this.isLoading = false;
-    }
+  refreshArticleIds(data, options) {
+    return replaceCollection.call(this, data, options, true);
   },
 
   handleLoadMoreIntersections(entries) {
@@ -342,17 +210,13 @@ export const articleFeedPaginationMethods = {
           cursor: this.nextCursor
         });
         if (requestId !== this.activeRequestId) return;
-        installCursorPage(this, response, prepareCursorPage(response, this.container));
+        Object.assign(this, cursorCollection(response.data, { articles: this.articles, container: this.container }));
       } else {
         const ids = this.legacyItemIds.slice(this.distance, this.distance + this.fetchCount);
         const response = await fetchArticleDetails(ids, this.selectionStore.currentSelection.sort);
         if (requestId !== this.activeRequestId) return;
-        const unique = uniquePage(ids, response.data, this.articles.map(article => article.id));
-        this.distance += ids.length;
-        this.container = [...this.container, ...unique.ids];
-        this.articles = [...this.articles, ...unique.articles];
-        this.hasMore = this.distance < this.legacyItemIds.length;
-        this.paginationError = null;
+        const { articles, container, distance, legacyItemIds } = this;
+        Object.assign(this, appendLegacyPage({ articles, container, distance, legacyItemIds }, ids, response.data));
       }
 
       this.hasLoadedContent = true;
@@ -474,21 +338,7 @@ export const articleFeedPaginationMethods = {
     this.loadMoreObserver?.takeRecords();
     this.activeReaderRecommendationRequestId += 1;
     this.activeNewerArticlesRequestId += 1;
-    this.articles = [];
-    this.container = [];
-    this.distance = 0;
-    this.totalCount = 0;
-    this.hasMore = false;
-    this.nextCursor = null;
-    this.cursorPageSize = null;
-    this.paginationError = null;
-    this.retryContinuation = false;
+    Object.assign(this, emptyCollection());
     setNewerArticleCount(this, 0);
-    this.snapshotMaxArticleId = null;
-    this.loadedSelection = null;
-    this.usesCursorPagination = false;
-    this.legacyItemIds = [];
-    this.currentViewSourceCount = null;
-    this.oldestPublishedAt = null;
   }
 };

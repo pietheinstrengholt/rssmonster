@@ -1,3 +1,4 @@
+import { shouldReadOnScroll } from './observations.js';
 import {
   markAllAsRead,
   markArticlesAsRead,
@@ -108,9 +109,12 @@ export const articleFeedReadStateMethods = {
     const sessionId = this.offlineReadingStore?.sessionId;
     const selection = options.selection || this.selectionStore.currentSelection;
     const { smartFolderId } = selection;
-    const shouldMarkRead = !options.attentionOnly && ['unread', 'briefing'].includes(selection.status)
-      && (options.markAsReadOnScroll ?? this.selectionStore.effectiveMarkAsReadOnScroll) === true
-      && !this.manualUnreadArticleIds.has(Number(articleId));
+    const shouldMarkRead = shouldReadOnScroll({
+      status: selection.status,
+      enabled: options.markAsReadOnScroll ?? this.selectionStore.effectiveMarkAsReadOnScroll,
+      attentionOnly: options.attentionOnly,
+      keptUnread: this.manualUnreadArticleIds.has(Number(articleId))
+    });
 
     const offline = this.offlineReadingStore?.readOnly || navigator.onLine === false;
     if (offline && !shouldMarkRead) return false;

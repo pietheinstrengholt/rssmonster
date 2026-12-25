@@ -132,6 +132,42 @@ describe('ArticleFeed loading races', () => {
     expect(context.articles).toEqual([]);
   });
 
+  it('skips obsolete scroll and network work if another selection wins during reset', async () => {
+    const context = createLoadingContext();
+    fetchArticlePage.mockResolvedValueOnce({ data: { itemIds: [] } });
+    const first = ArticleFeed.methods.fetchArticleIds.call(context, { feedId: '1' });
+    const second = ArticleFeed.methods.fetchArticleIds.call(context, { feedId: '2' });
+    expect(await first).toBeNull();
+    expect(await second).toBe(true);
+    expect(fetchArticlePage).toHaveBeenCalledOnce();
+    expect(context.scrollArticleListToTop).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not request a fallback manifest after a cursor rejection for an obsolete selection', async () => {
+    const context = createLoadingContext();
+    const page = deferred();
+    fetchArticlePage.mockReturnValueOnce(page.promise);
+    const refresh = context.refreshArticleIds(context.selectionStore.currentSelection);
+    context.activeRequestId++;
+    page.reject({ response: { status: 422 } });
+    expect(await refresh).toBe(false);
+    expect(fetchArticleIds).not.toHaveBeenCalled();
+  });
+
+  it('uses the requested legacy page size when the layout changes before refresh completes', async () => {
+    const context = createLoadingContext();
+    context.fetchCount = 1;
+    fetchArticleIds.mockResolvedValueOnce({ data: { itemIds: [1, 2], firstPage: [{ id: 1 }] } });
+    const refresh = context.refreshArticleIds({ status: 'unread', sort: 'recommended' });
+    context.fetchCount = 2;
+    expect(await refresh).toBe(true);
+    expect(context.container).toEqual([1]);
+    expect(context.hasMore).toBe(true);
+    fetchArticleDetails.mockResolvedValueOnce({ data: [{ id: 2 }] });
+    await context.getContent();
+    expect(context.container).toEqual([1, 2]);
+  });
+
   it('ignores an initial load failure from an obsolete selection', async () => {
     const previousRequest = deferred();
     fetchArticlePage.mockReturnValueOnce(previousRequest.promise);
@@ -604,6 +640,7 @@ describe('ArticleFeed loading races', () => {
     const context = createLoadingContext();
 
     const olderLoad = ArticleFeed.methods.fetchArticleIds.call(context, { feedId: '1' });
+    await flushPromises();
     const newerLoad = ArticleFeed.methods.fetchArticleIds.call(context, { feedId: '2' });
 
     newerRequest.resolve({
