@@ -1,10 +1,11 @@
 import api from './client';
+import { requestCounts } from '../services/countRequests.js';
 
 export const fetchSmartFolders = () =>
   api.get('/smartfolders?withCounts=false');
 
-export const fetchSmartFolderCounts = () =>
-  api.get('/smartfolders/counts', { params: { refreshedAt: Date.now() } });
+export const fetchSmartFolderCounts = account =>
+  requestCounts(account, 'folders', () => api.get('/smartfolders/counts', { params: { refreshedAt: Date.now() } }));
 
 /**
  * Save smart folders

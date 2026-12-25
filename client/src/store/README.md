@@ -344,7 +344,7 @@ the tab waits for a 150 ms pause, with a deadline of 1,500 ms from the first
 assignment. This groups writes and avoids refreshing overview and Smart Folder
 counts for each short burst. A manual action can start replay sooner. Peers schedule a fallback
 after two seconds in case the writing tab closes. Session teardown cancels the
-timers. Duplicate resolution, grouped Event reads and online observations keep
+timers. Duplicate resolution and grouped Event reads keep
 their existing server contracts.
 
 An automatic read carries a local queue flag. Replay sends only the existing
@@ -362,6 +362,15 @@ Once those local reads are acknowledged the tab can refresh all counters, even
 while another tab is scrolling. Manual pending status changes and retry backoff
 block partial refreshes. Progress snapshots never complete synchronization.
 Session changes cancel the timer and invalidate outstanding responses.
+
+Background count requests use Web Locks and BroadcastChannel when available.
+The key includes the API origin, user ID and either Smart Folders or the exact
+overview grouping and developing Event filters. The lock holder collects
+participants for 45 ms before sending. Only those participants can accept its
+response. A tab that misses dispatch, sees a failed request or waits 400 ms
+without a response makes its own request. No response cache survives the
+request. The existing account lease still controls queued state assignments.
+Initialization and the writing tab’s final reconciliation fetch directly.
 
 After initialization, overview polls preserve optimistic counters while a status
 assignment awaits acknowledgement. A local transition invalidates an older

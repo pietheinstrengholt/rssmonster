@@ -212,3 +212,30 @@ it('does not queue an attention-only failure or an authorization rejection', asy
   await expect(markArticleSeen(42, { markRead: true, recordObservation: true }, article)).rejects.toThrow('Unauthorized');
   expect(enqueue).not.toHaveBeenCalled();
 });
+
+it('flushes 25 observations or after two seconds, retries transient failures and isolates sessions', async () => {
+  vi.useFakeTimers();
+  try {
+    articleStateActions.setSession({ userId: 1 }, 0);
+    const send = vi.fn(async observations => ({ data: { articles: observations.map(({ articleId }) =>
+      ({ id: articleId, firstSeen: '2026-07-01', attentionBucket: 0 })) } }));
+    const queue = id => articleStateActions.queueObservation({ articleId: id, visibleSeconds: 0 }, send);
+    for (let id = 1; id <= 24; id++) queue(id);
+    expect(send).not.toHaveBeenCalled();
+    queue(25);
+    expect(send.mock.calls[0][0]).toHaveLength(25);
+    send.mockRejectedValueOnce(new Error('network'));
+    queue(26);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(send).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(501);
+    expect(send).toHaveBeenCalledTimes(3);
+    queue(27);
+    await articleStateActions.flushObservations();
+    expect(send).toHaveBeenCalledTimes(4);
+    queue(28);
+    articleStateActions.setSession({ userId: 2 }, 0);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(send).toHaveBeenCalledTimes(4);
+  } finally { vi.useRealTimers(); }
+});

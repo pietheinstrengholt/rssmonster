@@ -14,6 +14,11 @@ const articlesFor = (ids, articles = []) => {
 
 export const createArticleStateActions = (database = offlineDatabase, publish = publishOfflineChange) => {
   let session = null;
+  let batch = null;
+  const clearBatch = () => {
+    clearTimeout(batch?.timer);
+    batch = null;
+  };
   // Online duplicates, Event expansion and observations need server resolution.
   const canQueue = (articles, requiresServer = false) => actions.available() && (
     navigator.onLine === false || actions.offline() || (!requiresServer && !hasDuplicates(articles))
@@ -54,8 +59,8 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
       if (canQueue(articles, grouping === 'event')) return assignMany(targets, 'set-status', 'read');
       return actions.online(send, readFallback(targets, true));
     },
-    setSession(account, epoch, offline = () => false) { session = { account, epoch, offline }; },
-    clearSession() { session = null; },
+    setSession(account, epoch, offline = () => false) { clearBatch(); session = { account, epoch, offline }; },
+    clearSession() { clearBatch(); session = null; },
     offline() { return session?.offline() === true; },
     available() { return Boolean(session && typeof indexedDB !== 'undefined'); },
     async hasPendingStatus() {
@@ -75,9 +80,36 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
       publish(current.account, undefined, { local: true, automatic, articles: updated });
       return { queued: true, data: updated.length === 1 ? updated[0] : { articles: updated } };
     },
-    // Attention does not change read or saved state. It can overlap replay as long
-    // as the full Article returned by the server never replaces those fields.
-    async observe(work, previousFirstSeen) {
+    // Reading observations never block ordered read assignments. Keep a fixed
+    // deadline from the first observation, even under continuous scrolling.
+    queueObservation(observation, send) {
+      if (!session) return false;
+      batch ??= { rows: [], send, timer: setTimeout(() => void actions.flushObservations(), 2000) };
+      batch.rows.push(observation);
+      if (batch.rows.length === 25) void actions.flushObservations();
+      return true;
+    },
+    async flushObservations() {
+      if (!batch) return;
+      const current = session;
+      const { rows, send } = batch;
+      clearBatch();
+      for (let attempt = 1; attempt <= 3 && current === session; attempt++) {
+        try {
+          await actions.observe(() => send(rows), null, true);
+          return;
+        } catch (error) {
+          if (current !== session) return;
+          if (attempt === 3 || (error.response?.status >= 400 && error.response.status < 500)) {
+            console.error('Failed to save reading observations', error);
+            return;
+          }
+          await new Promise(resolve => setTimeout(resolve, 200 * attempt));
+        }
+      }
+    },
+    // Attention can overlap replay. Only observation fields may reach the local cache.
+    async observe(work, previousFirstSeen, multiple = false) {
       const current = session;
       const cached = current && typeof indexedDB !== 'undefined';
       if (cached) {
@@ -86,17 +118,17 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
       }
       const result = await work();
       if (session !== current) throw new Error('The article account changed.');
-      const { id, firstSeen, attentionBucket } = result.data;
-      const data = { id, firstSeen, attentionBucket };
+      const articles = (multiple ? result.data.articles : [result.data])
+        .map(({ id, firstSeen, attentionBucket }) => ({ id, firstSeen, attentionBucket }));
       if (cached) {
-        const applied = await database.reconcileArticles(current.account, current.epoch, [data]);
+        const applied = await database.reconcileArticles(current.account, current.epoch, articles);
         if (!applied || session !== current) throw new Error('The article account changed.');
       }
-      const firstSeenChanged = !previousFirstSeen && Boolean(firstSeen);
+      const firstSeenChanged = !previousFirstSeen && articles.some(article => Boolean(article.firstSeen));
       if (current && (cached || firstSeenChanged)) {
-        publish(current.account, undefined, { articles: [data], firstSeenChanged });
+        publish(current.account, undefined, { articles, firstSeenChanged });
       }
-      return { ...result, data };
+      return { ...result, data: multiple ? { articles } : articles[0] };
     },
     // These server-only changes affect counts without assigning a read or saved state.
     async changeMembership(work) {

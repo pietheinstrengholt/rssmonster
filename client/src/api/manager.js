@@ -1,5 +1,6 @@
 // client/src/api/manager.js
 import api from './client';
+import { requestCounts } from '../services/countRequests.js';
 
 // This function limits overview requests to the filters consumed by manager endpoints.
 const overviewCountFilters = currentSelection => ({
@@ -23,8 +24,10 @@ export const fetchOverviewLite = () =>
 /**
  * Fetch overview counts for current selection.
  */
-export const fetchOverviewCounts = (currentSelection) =>
-  api.post('/manager/overview-counts', overviewCountFilters(currentSelection));
+export const fetchOverviewCounts = (currentSelection, account) => {
+  const filters = overviewCountFilters(currentSelection);
+  return requestCounts(account, filters, () => api.post('/manager/overview-counts', filters));
+};
 
 /**
  * Update category order

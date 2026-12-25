@@ -2,6 +2,7 @@ import {
   markAllAsRead,
   markArticlesAsRead,
   markArticleSeen,
+  queueArticleObservation,
   markArticleUnread
 } from '../../../api/articles.js';
 import { resolveSnapshotSelection } from '../../../services/articleCollectionState.js';
@@ -113,6 +114,9 @@ export const articleFeedReadStateMethods = {
 
     const offline = this.offlineReadingStore?.readOnly || navigator.onLine === false;
     if (offline && !shouldMarkRead) return false;
+    if (options.attentionOnly && this.offlineReadingStore?.account && queueArticleObservation({
+      articleId: Number(articleId), visibleSeconds, readingWordCount: options.readingWordCount
+    })) return true;
     // A previous observation already covered this exit. Complete it without retrying an empty write.
     if (!shouldMarkRead && options.recordObservation === false) return true;
 

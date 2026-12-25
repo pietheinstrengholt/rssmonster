@@ -65,7 +65,9 @@ Articles. A second tab selects the Category to expose its feed. Both tabs check
 Unread, Category and capped Smart Folder counts during scrolling, at completion
 and after the first tab reloads. The peer also checks the feed. The test verifies
 ordered IDs, the exact remaining unread IDs after reload, synchronization batches,
-the Hot end message, empty seen requests and browser errors. It then returns
+the Hot end message, empty seen requests and browser errors. It requires
+observation batches of 1–25 rows and at least 75% fewer observation requests
+than one request per Article. It then returns
 to Unread and scrolls the last card past the viewport, checking zero counts in
 both tabs. Reader revisits the Read collection, first by scrolling the list and
 then by selecting each row. The final recommendation must load while rapid

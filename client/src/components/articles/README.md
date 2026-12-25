@@ -352,15 +352,17 @@ Expanded uses the article nearest the upper-middle reading line, with a small
 stability margin when scrolling between cards, including gaps: another article must
 be more than 24px closer before replacing the current visible article.
 
-Headlines rows record exposure through the existing seen endpoint with zero seconds
+Headlines rows record exposure with zero seconds
 and no read-state change. Opening Headlines content starts timing only when that content
 enters the viewport. Existing firstSeen values are preserved. Exposure is deduplicated
 locally per collection; hidden documents do not generate exposure writes.
 
-For ungrouped Articles, up to two first exposures for different Articles can be
-saved concurrently. These zero-second observations do not mark anything read.
-Later duration summaries and pass-based reads wait for the earlier observations.
-Grouped Articles retain sequential processing.
+Signed-in readers queue online observations separately from read assignments.
+The first observation starts a two-second timer. A batch of 25, collection
+change, backgrounding or unmount flushes the queue. Reader navigation closes
+the previous Article’s timing interval without forcing a network request.
+Event reads still use the ordered read path. Only the observed Article
+receives attention evidence.
 
 Attention is saved when the active article changes, including already-read articles
 and when automatic mark-read-on-scroll is disabled. Read-state settings and the
@@ -374,9 +376,9 @@ past the deadline are excluded, including when a timer callback arrives late.
 
 Intervals are finalized on hiding, article navigation, collection replacement,
 layout changes and unmount. Resuming starts a fresh interval. Duration stays local
-to the collection; attention-only summaries use the existing seen endpoint without
+to the collection; attention-only summaries use `POST /api/articles/observations` without
 requesting a read-state transition. Summaries have bounded retries, but delivery
-on page exit is best effort. Successful summaries are compared in rounded seconds;
+on page exit is best effort. Queued summaries are compared in rounded seconds.
 unchanged summaries are not resent. An ambiguous network failure may still duplicate
 an observation because the endpoint has no request identifier.
 
@@ -384,7 +386,7 @@ The seen endpoint accepts independent `recordObservation` and `markRead` boolean
 When both are false, leaving the viewport completes locally without a request or
 a retry. A first observation can still carry zero seconds. A later increase in
 rounded reading time still sends an attention update.
-Exposure/attention requests set the former; explicit read actions set only the latter
+Single-Article observation requests set the former and explicit read actions set only the latter
 and send zero seconds. Previously accumulated eligible time remains available for its
 own summary. Event siblings receive read-state changes only, never exposure or attention.
 Legacy `selectedStatus` callers remain supported; a zero-second legacy mark-read is

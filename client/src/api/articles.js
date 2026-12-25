@@ -86,6 +86,10 @@ export const fetchStorySourceArticles = articleId =>
 export const fetchDuplicateArticles = articleId =>
   api.get(`/articles/duplicates/${articleId}`);
 
+export const queueArticleObservation = observation =>
+  articleStateActions.queueObservation(observation, observations =>
+    api.post('/articles/observations', { observations }, { suppressGlobalError: true, timeout: 30000 }));
+
 /**
  * Mark article as seen
  */

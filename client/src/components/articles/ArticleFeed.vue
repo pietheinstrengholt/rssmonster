@@ -538,7 +538,9 @@ export default {
     },
 
     handleReadingArticleChange() {
-      this.finishReadingSession();
+      // Snapshot the previous Article without ending the collection's network batch.
+      this.pauseReadingTime();
+      this.flushReadingTime();
       this.$nextTick(() => {
         if (!this.readingTrackingStarted) return;
         this.observeArticles();

@@ -141,6 +141,7 @@ the route names below as the discovery map when building an integration.
 | `POST` | `/api/articles/markasread` | Mark articles as read |
 | `POST` | `/api/articles/markallasread` | Mark the selected article set as read |
 | `POST` | `/api/articles/marktounread/:articleId` | Mark an article unread |
+| `POST` | `/api/articles/observations` | Record 1–25 reading observations |
 | `POST` | `/api/articles/markasseen/:articleId` | Mark an article seen |
 | `POST` | `/api/articles/mark-opened-original` | Record article clicks in bulk |
 | `POST` | `/api/articles/mark-opened-original/:articleId` | Record an article click |
@@ -342,6 +343,29 @@ The web client uses these same routes, so its network requests and the
 corresponding files in `server/routes/` are useful references for exact payload
 shapes not covered on this overview page.
 
+
+## Batched reading observations
+
+Authenticated clients send `POST /api/articles/observations` with a JSON body.
+
+```json
+{"observations":[{"articleId":101,"visibleSeconds":0},{"articleId":102,"visibleSeconds":25,"readingWordCount":130}]}
+```
+
+Supply 1–25 observations. Each requires a positive integer Article ID and
+finite nonnegative seconds. The optional reading word count is an integer
+from 0 to 1,000,000. Invalid rows or extra row fields reject the batch with
+HTTP 400 before writing. The response has an `articles` array with only
+`id`, `firstSeen` and `attentionBucket` for eligible owned Articles. Unavailable
+IDs are omitted. Match by ID, independent of order.
+
+Repeated IDs use the strongest observed bucket. Existing first exposure and
+stronger attention survive weaker samples. A deep read updates the interaction
+clock and schedules personalization as with the single-Article route. No read
+or saved state is assigned, and observations never expand to Event siblings.
+The client retries transient errors up to twice. An ambiguous retry can refresh
+a deep-read clock again. Delivery on page exit is best effort. The original
+single-Article route remains available.
 
 ## Durable article state synchronization
 

@@ -1,5 +1,5 @@
 import { ARTICLE_STATUSES, ARTICLE_VIEW_MODES } from '../utils/articleStateContract.js';
-import htmlToVisibleText from '../services/crawl/content/htmlToVisibleText.js';
+import { observationBucket, recordObservations, validObservations } from '../services/articles/observations.js';
 import { updateArticleBehavior } from '../services/articles/updateArticleBehavior.js';
 import db from '../models/index.js';
 const { Article, BriefingPreference, Feed, Tag, Event } = db;
@@ -1100,30 +1100,16 @@ const updateArticleStatus = async (userId, articleId, status) => {
   }
 };
 
-// Capture contract: visibleSeconds should contain eligible readable-content time,
-// not headline exposure, hidden-tab time or time inferred from a read-state action.
-// The frontend caps eligible intervals at its inactivity deadline and excludes hidden time.
-// Compute the attention estimate from the submitted seconds and content length.
-const attentionBucketFromSeconds = (visibleSeconds, wordCount) => {
-  if (!visibleSeconds || visibleSeconds <= 0 || wordCount <= 0) {
-    return 0; // no sufficient recorded attention; exposure may be unknown
+const observations = async (req, res, next) => {
+  const userId = req.userData?.userId;
+  if (!userId) return res.sendStatus(401);
+  const rows = req.body?.observations;
+  if (!validObservations(rows)) return res.status(400).json({ error: 'Expected 1 to 25 valid reading observations' });
+  try {
+    return res.json({ articles: await recordObservations(userId, rows) });
+  } catch (error) {
+    return next(error);
   }
-
-  // Expected reading time (seconds)
-  // 200 wpm average, clamped
-  const expectedSeconds = Math.max(
-    15,
-    Math.min(300, (wordCount / 200) * 60)
-  );
-
-  const ratio = visibleSeconds / expectedSeconds;
-
-  // Map ratio → bucket (0–4)
-  if (ratio < 0.05) return 0; // passed
-  if (ratio < 0.25) return 1; // skimmed
-  if (ratio < 0.75) return 2; // read
-  if (ratio < 1.25) return 3; // deep read
-  return 4; // highly engaged
 };
 
 // Mark article as seen
@@ -1180,13 +1166,7 @@ const articleMarkAsSeen = async (req, res, _next) => {
       return res.status(404).json({ error: 'Error: article not found' });
     }
 
-    // Modern clients count normalized rendered text, including previews and summaries.
-    // Older clients use the canonical body text or the existing HTML-to-text normalizer.
-    const normalizedText = recordObservation && visibleSeconds > 0 && readingWordCount === undefined
-      ? String(article.contentText || htmlToVisibleText(article.contentHtml || article.content || article.descriptionHtml || '') || article.description || '').trim()
-      : '';
-    const wordCount = readingWordCount ?? (normalizedText ? normalizedText.split(/\s+/u).length : 0);
-    const attentionBucket = recordObservation ? attentionBucketFromSeconds(visibleSeconds, wordCount) : 0;
+    const attentionBucket = recordObservation ? observationBucket(article, visibleSeconds, readingWordCount) : 0;
 
     // Start with empty payload
     const payload = {};
@@ -1449,6 +1429,7 @@ export default {
   markMoreLikeThis,
   deleteArticle,
   articleDetails,
+  observations,
   articleMarkAsSeen,
   articleMarkToUnread,
   articleMarkAsSaved,

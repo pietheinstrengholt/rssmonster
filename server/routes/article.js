@@ -22,6 +22,7 @@ router.post('/marknotinterested/:articleId', userMiddleware.isLoggedIn, articleC
 router.delete('/:articleId', userMiddleware.isLoggedIn, articleController.deleteArticle);
 router.post('/markmorelikethis/:articleId', userMiddleware.isLoggedIn, articleController.markMoreLikeThis);
 router.post('/details', userMiddleware.isLoggedIn, articleController.articleDetails);
+router.post('/observations', userMiddleware.isLoggedIn, articleController.observations);
 router.post('/markasseen/:articleId', userMiddleware.isLoggedIn, articleController.articleMarkAsSeen);
 router.post('/marktounread/:articleId', userMiddleware.isLoggedIn, articleController.articleMarkToUnread);
 router.post('/mark-saved', userMiddleware.isLoggedIn, articleController.articleMarkAsSaved);

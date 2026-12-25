@@ -310,3 +310,32 @@ describe('observed Article attention evidence', () => {
     expect(event.representativeArticleId).toBe(article.id);
   });
 });
+
+it('batches owned observations without changing read state, weakening attention or exposing another account', async () => {
+  const { article: foreign } = await fixture();
+  const { article, user, post } = await fixture();
+  await article.update({ firstSeen: old });
+  const other = await db.Article.create({ userId: user.id, feedId: article.feedId, title: 'Second', publishedAt: old });
+  const send = observations => post('observations', { observations }, null);
+  const exposure = { articleId: other.id, visibleSeconds: 0 };
+  for (const observations of [[], Array(26).fill(exposure), [{ ...exposure, visibleSeconds: -1 }], [{ ...exposure, markRead: true }]]) {
+    expect((await send(observations)).status).toBe(400);
+  }
+  expect((await other.reload()).firstSeen).toBeNull();
+  const result = await send([exposure, { articleId: foreign.id, visibleSeconds: 12 },
+    { articleId: article.id, visibleSeconds: 30, readingWordCount: 20 }]);
+  expect(result.status).toBe(200);
+  expect(result.body.articles.map(row => row.id).sort()).toEqual([article.id, other.id].sort());
+  expect((await foreign.reload()).firstSeen).toBeNull();
+  fresh((await other.reload()).firstSeen);
+  await article.reload();
+  fresh(article.lastMeaningfulReadAt);
+  expect(article.status).toBe('unread');
+  const bucket = article.attentionBucket;
+  expect(bucket).toBeGreaterThanOrEqual(3);
+  await send([{ articleId: article.id, visibleSeconds: 0 }]);
+  await article.reload();
+  expect(article.firstSeen).toEqual(old);
+  expect(article.attentionBucket).toBe(bucket);
+  expect(await db.ProcessingJob.count({ where: { userId: user.id, type: 'personalization_refresh' } })).toBe(1);
+});

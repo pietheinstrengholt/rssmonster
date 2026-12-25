@@ -536,7 +536,7 @@ export const useOverviewStore = defineStore('overview', {
     },
 
     // This action refreshes Smart Folder counts without hiding cached folders.
-    async fetchSmartFolderCounts({ progress = false } = {}) {
+    async fetchSmartFolderCounts({ progress = false, background = false } = {}) {
       const runtime = getSmartFolderCountRefreshRuntime(this);
       this.cancelScheduledSmartFolderCountsRefresh();
       const requestId = ++this.smartFolderCountsRequestId;
@@ -552,7 +552,8 @@ export const useOverviewStore = defineStore('overview', {
         }
         if (requestId !== this.smartFolderCountsRequestId) return false;
         getSmartFolderCountRefreshRuntime(this).lastCountRequest = Date.now();
-        const { data } = await fetchSmartFolderCountsAPI();
+        const account = (progress || background) && useOfflineReadingStore().account;
+        const { data } = await (account ? fetchSmartFolderCountsAPI(account) : fetchSmartFolderCountsAPI());
         if (requestId !== this.smartFolderCountsRequestId) return false;
 
         const countMap = new Map((data.smartFolders || []).map(folder => [folder.id, folder.ArticleCount]));
@@ -646,7 +647,7 @@ export const useOverviewStore = defineStore('overview', {
       clearTimeout(runtime.timer);
       runtime.timer = setTimeout(() => {
         runtime.timer = null;
-        void this.fetchSmartFolderCounts();
+        void this.fetchSmartFolderCounts({ background: true });
       }, SMART_FOLDER_COUNT_REFRESH_DELAY_MS);
     },
 
@@ -708,7 +709,9 @@ export const useOverviewStore = defineStore('overview', {
           return false;
         }
         if (requestId !== this.overviewCountsRequestId) return false;
-        const { data } = await fetchOverviewCountsAPI(selectionStore.currentSelection);
+        const account = background && useOfflineReadingStore().account;
+        const { data } = await (account ? fetchOverviewCountsAPI(selectionStore.currentSelection, account)
+          : fetchOverviewCountsAPI(selectionStore.currentSelection));
         if (requestId !== this.overviewCountsRequestId) return false;
 
         if (!progress) getSmartFolderCountRefreshRuntime(this).localReads.clear();

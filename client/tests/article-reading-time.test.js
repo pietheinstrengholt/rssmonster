@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { articleFeedVisibilityMethods, createArticleFeedVisibilityState, readingContentArea, resolveReadingIdleGraceMs } from '../src/components/articles/feed/visibilityTracking.js';
+import { articleStateActions } from '../src/services/articleStateActions.js';
 import ArticleFeed from '../src/components/articles/ArticleFeed.vue';
 
 let context;
@@ -332,6 +333,8 @@ describe('eligible reading time', () => {
     context.teardownObservers();
   });
   it('finalizes before navigation and resumes only after the new layout is available', async () => {
+    const flush = vi.spyOn(articleStateActions, 'flushObservations');
+    context.offlineReadingStore = { account: { userId: 1 } };
     article(1); article(2);
     let selected = 1;
     context.getSelectedReadingArticleId = () => selected;
@@ -345,6 +348,9 @@ describe('eligible reading time', () => {
     selected = 2; now = 25000; render(); now = 35000;
     expect(total(2)).toBe(10000);
     await context.seenPersistenceQueue;
+    expect(flush).not.toHaveBeenCalled();
+    await context.finishReadingSession();
+    expect(flush).toHaveBeenCalledOnce();
   });
   it('snapshots collection duration even while an earlier save is pending', async () => {
     article(1); refreshAt(0); now = 10000;

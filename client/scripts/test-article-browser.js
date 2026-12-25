@@ -71,6 +71,15 @@ async function respond(route) {
         snapshot: { snapshotMaxArticleId: available ? total : 0, highestUnreadArticleId: available ? total : 0 },
         page: { itemIds: rows.map(row => row.id), articles: rows, hasMore, nextCursor: hasMore ? String(end) : null } };
   }
+  if (path === 'articles/observations') {
+    const { observations } = request.postDataJSON();
+    assert.ok(observations.length > 0 && observations.length <= 25);
+    json = { articles: observations.map(({ articleId }) => {
+      const row = articles[total - articleId];
+      row.firstSeen ||= new Date().toISOString();
+      return row;
+    }) };
+  }
   if (key === 'articles/markasseen') {
     const article = articles[total - Number(path.split('/').at(-1))];
     const { markRead, recordObservation } = request.postDataJSON();
@@ -237,6 +246,9 @@ try {
   assert.ok(recommended.length < total / 2);
   assert.equal(unread().length, 0);
   assert.equal(emptySeenRequests, 0);
+  assert.ok(requests['articles/observations'] > 0);
+  assert.ok(requests['articles/observations'] + (requests['articles/markasseen'] || 0) <= total / 4,
+    'Observation traffic must fall by at least 75% versus one request per Article');
   assert.ok(batches.some(size => size > 1));
   assert.deepEqual(errors, []);
   console.log({ total, continuous, maxGap, recoveryMs, remaining, recommendations: recommended.length, batches: batches.length, requests, durationMs: metrics.duration,

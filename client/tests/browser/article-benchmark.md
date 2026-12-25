@@ -230,3 +230,87 @@ The isolated 492-Article mixed repeat finished in 63.4 seconds versus
 API requests rose from 812 to 815, count requests from 165 to 170, and
 sync batches fell from 32 to 28. All 28 checkpoints passed, for 487 across
 the latest matrix, long lists and isolated mixed repeat.
+
+## Network workstream acceptance run
+
+Compared the archived run of the workspace committed as `13f50389` with
+the batched observation and shared count implementation. The 21 scenarios
+used the same Chromium harness, production builds, real Express Article,
+Feed, overview and Smart Folder routes, six controlled RSS sources and
+isolated SQLite databases. Settings and auth bootstrap were controlled.
+Each of the three fresh crawl sequences yielded 480, 12 and zero new Articles.
+The totals below exclude crawl setup and the separate long runs. Traffic
+measures HTTP request counts across three tabs. Times include scripted
+delays and polls. Other validation jobs shared the host during some runs.
+
+| Measure | Before | After | Acceptance |
+| --- | ---: | ---: | ---: |
+| API requests | 13,422 | 5,164 | ≤9,400 |
+| Overview and Smart Folder count requests | 2,417 | 1,627 | ≤1,850 |
+| Observation-only requests | 8,073 | 475 | ≥75% reduction |
+| Settling wait p95 | 1,652 ms | 1,832 ms | ≤2,000 ms |
+| Slowest continuous recovery | 2,287 ms | 1,984 ms | ≤3,000 ms |
+| Moving FPS across active runs | 58.8 | 58.5 | ≥55 |
+| Peak sampled JS heap | 84 MiB | 89 MiB | No material regression |
+| Sum of timed traversals | 1,008.3 s | 1,042.0 s | ≤10% increase |
+
+Of the 8,100 single-Article seen calls before batching, 27 also assigned
+read state. Those 27 remained separate in the new run. All 8,164 submitted
+batch rows referenced Articles with persisted firstSeen values. Repeated
+observations are allowed. The benchmark checks the IDs in successful
+requests, while the interaction tests cover duration and attention upgrades.
+
+All 411 checkpoints agreed after settling. Read and passive Reader runs
+preserved the unread IDs. Category runs cleared only their three feeds.
+The nine reloads after 100, 220 and 400 Articles returned the expected first
+20 IDs. The largest sampled Unread gap between tabs was 59 Articles, previously
+57. The synchronization batch count rose from 625 to 664 and recorded long
+tasks from 91 to 131. The median wait rose from 1,112 to 1,291 ms. The
+request savings came with a modest increase in ordinary settling time.
+
+Each pair below shows before → after. A single number indicates no change.
+
+| Workload | Seconds | Moving FPS | API requests | Count requests | Sync batches |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Expanded Read | 19.3 | 59.4 → 59.5 | 304 → 68 | 8 | 0 |
+| Expanded Category | 34.5 → 36.8 | 59.4 | 439 → 174 | 92 → 70 | 17 |
+| Expanded Unread | 67.1 → 70.4 | 59.3 → 58.7 | 829 → 278 | 178 → 116 | 32 → 30 |
+| Expanded mixed | 67.4 → 70.1 | 59.1 → 58.8 | 830 → 287 | 174 → 121 | 34 → 33 |
+| Expanded reloads | 75.4 → 79.1 | 58.9 → 58.7 | 860 → 349 | 178 → 132 | 32 → 40 |
+| Expanded continuous | 31.0 → 30.1 | 57.9 → 57.5 | 774 → 241 | 114 → 55 | 43 → 41 |
+| Expanded continuous without delay | 27.0 → 26.9 | 59.3 → 59.6 | 789 → 251 | 111 → 48 | 59 → 52 |
+| Portrait Read | 20.1 | 59.5 → 59.2 | 309 → 72 | 9 | 0 |
+| Portrait Category | 35.3 → 38.4 | 59.5 → 59.3 | 443 → 177 | 95 → 69 | 17 |
+| Portrait Unread | 69.9 → 74.8 | 59.1 → 58.4 | 824 → 307 | 176 → 129 | 31 → 30 |
+| Portrait mixed | 67.7 → 70.9 | 59.1 → 58.8 | 838 → 293 | 170 → 120 | 35 → 29 |
+| Portrait reloads | 76.7 → 80.8 | 59.3 → 58.7 | 845 → 350 | 172 → 134 | 31 → 37 |
+| Portrait continuous | 29.8 → 29.0 | 58.4 → 57.7 | 769 → 266 | 110 → 55 | 41 → 62 |
+| Reader Read | 23.8 → 23.3 | 59.2 | 309 → 76 | 8 | 0 |
+| Reader Category | 40.4 → 42.8 | 59.6 → 59.3 | 469 → 245 | 97 → 68 | 18 → 30 |
+| Reader Unread list only | 25.7 → 25.8 | 60.0 → 59.9 | 69 → 71 | 8 | 0 |
+| Reader mixed list only | 25.8 → 25.7 | 59.9 | 72 → 74 | 8 | 0 |
+| Reader reloads | 78.7 → 81.2 | 59.9 → 59.8 | 897 → 418 | 177 → 138 | 40 → 48 |
+| Reader continuous | 37.8 → 37.3 | 58.0 → 57.9 | 837 → 316 | 134 → 74 | 70 → 80 |
+| Reader Unread | 75.8 → 78.3 | 57.9 → 58.1 | 949 → 420 | 194 → 126 | 61 → 59 |
+| Reader mixed | 79.1 → 80.9 | 56.7 → 55.5 | 967 → 431 | 204 → 131 | 64 → 59 |
+
+### Long lists after network changes
+
+The same 1,008-Article fixtures produced 24 passing checkpoints per layout.
+All IDs were traversed in order with first exposure persisted, no out-of-scope
+writes, and zero remaining after the last scroll and reload. These 48 checks
+bring the total to 459. The desktop and mobile runs each used 46 observation
+requests. The comparisons use the isolated long runs above.
+
+| Metric | Expanded | Portrait |
+| --- | ---: | ---: |
+| API requests | 1,601 → 551 | 1,615 → 534 |
+| Count requests | 244 → 160 | 249 → 152 |
+| Seconds | 80.1 → 78.0 | 78.7 → 79.5 |
+| Moving FPS | 59.0 → 59.0 | 58.8 → 58.5 |
+| Wait p95 ms | 1,533 → 1,481 | 1,321 → 1,320 |
+| Peak JS heap MiB | 138 → 129 | 135 → 131 |
+| Peak attached elements | 36,038 | 35,827 |
+
+The agreed traffic and responsiveness thresholds passed. Further reductions
+in cross-tab traffic and rendering changes are outside this workstream.

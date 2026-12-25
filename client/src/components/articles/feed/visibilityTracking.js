@@ -1,4 +1,5 @@
 import { markRaw } from 'vue';
+import { articleStateActions } from '../../../services/articleStateActions.js';
 
 const ARTICLE_PREFETCH_MARGIN = '0px 0px 800px 0px';
 
@@ -108,10 +109,12 @@ export const articleFeedVisibilityMethods = {
   // Snapshot before the DOM/collection changes. Attention saves never change read state.
   finishReadingSession() {
     this.pauseReadingTime();
-    return this.flushReadingTime();
+    const pending = this.flushReadingTime();
+    if (!this.offlineReadingStore?.account) return pending;
+    return pending.then(() => articleStateActions.flushObservations());
   },
 
-  // Exposure shares the existing seen endpoint, with zero seconds and no read transition.
+  // Exposure shares the reading observation batch, with zero seconds and no read transition.
   // A zero local duration also deduplicates repeated observer callbacks in this collection.
   recordArticleExposure(articleId) {
     if (this.offlineReadingStore?.readOnly || navigator.onLine === false) return false;
