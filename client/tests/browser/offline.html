@@ -100,6 +100,11 @@ window.testOfflineDatabase = async () => {
   assert(lease && !await offlineDatabase.renewLease(account, firstLease), 'expired tab cannot renew or write');
   assert(!await offlineDatabase.acknowledgeActions(account, firstLease, sent, { results: [], articles: [] }), 'stale acknowledgement fenced');
   assert(await offlineDatabase.acknowledgeActions(account, lease, sent, { results: sent.map(action => ({ actionId: action.actionId, outcome: 'duplicate' })), articles: [{ id: 2, status: 'unread', savedInd: 1 }] }), 'durable replay acknowledged');
+  const status = await offlineDatabase.getSynchronizationStatus(account);
+  assert(status.actions.length === 1 && status.actions[0].value === 'read', 'status includes only the newer local action');
+  assert(status.state.needsReconciliation && status.profile.activeGeneration === 'replacement', 'queue, receipts and profile share one snapshot');
+  const empty = await offlineDatabase.getSynchronizationStatus({ ...account, userId: 9999 });
+  assert(!empty.actions.length && !empty.profile && empty.state.lastSync === null, 'status is isolated for a new account');
   assert((await offlineDatabase.loadSnapshot(account)).find(row => row.id === 2).status === 'read', 'new intent survives older acknowledgement');
   await offlineDatabase.releaseLease(account, lease);
   await install(account, 'refreshed', articles);

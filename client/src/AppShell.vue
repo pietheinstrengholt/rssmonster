@@ -1094,7 +1094,13 @@ export default {
     },
     // Shows the article feed only when application data is available for reading.
     showArticleFeed() {
-      return this.overviewLoaded
+      // Briefing needs the overview filters. Unconfirmed onboarding needs the category list.
+      const ready = this.overviewLoaded || (
+        this.selectionStore.settingsStatus === 'success' &&
+        this.selectionStore.onboardingCompleted &&
+        this.selectionStore.currentSelection.status !== 'briefing'
+      );
+      return ready
         && !this.assistantOpen
         && !this.uiStore.fatalError
         && !this.showOnboarding;

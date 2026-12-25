@@ -41,6 +41,43 @@ describe('article synchronization coordinator', () => {
     service.stop();
   });
 
+  it.each([400, 900])('counts %i ms spent awaiting acknowledgement toward the next automatic batch', async latency => {
+    vi.useFakeTimers();
+    const { service, database, send, reconcile } = fixture();
+    const first = { ...action, automatic: true };
+    const next = { ...first, actionId: 'next', articleId: 43, createdAt: Date.now() };
+    let queue = [first];
+    database.getActions.mockImplementation(async () => queue);
+    database.dispatchActions.mockImplementation(async () => queue);
+    send.mockImplementation(async ([{ actionId }]) => {
+      if (actionId === first.actionId) {
+        queue = [next];
+        service.schedule();
+        await new Promise(resolve => setTimeout(resolve, latency));
+      } else queue = [];
+      return { data: { articles: [], results: [{ actionId, outcome: 'applied' }] } };
+    });
+    const running = service.request();
+    await vi.advanceTimersByTimeAsync(Math.max(600, latency) - 1);
+    expect(send).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    await running;
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(reconcile).toHaveBeenCalledOnce();
+    service.stop();
+  });
+
+  it('does not requeue acknowledged reads if inspecting the following batch fails', async () => {
+    vi.useFakeTimers();
+    const { service, database } = fixture();
+    database.dispatchActions.mockResolvedValueOnce([{ ...action, automatic: true }]);
+    database.getActions.mockResolvedValueOnce([action]).mockRejectedValueOnce(new Error('Storage unavailable'));
+    expect(await service.request()).toBe(false);
+    expect(database.acknowledgeActions).toHaveBeenCalledOnce();
+    expect(database.retryActions).not.toHaveBeenCalled();
+    service.stop();
+  });
+
   it('sends a manual unread arriving during automatic replay without waiting for another window', async () => {
     vi.useFakeTimers();
     const { service, database, send, reconcile } = fixture();

@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { flushPromises } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { fetchSettings } from '../src/api/settings';
+import { fetchSettings, fetchReadingCapabilities } from '../src/api/settings';
 import {
   fetchOverviewCounts,
   fetchOverviewLite
@@ -16,6 +16,7 @@ import { useOverviewStore } from '../src/store/overview.js';
 import { useSelectionStore } from '../src/store/selection.js';
 
 vi.mock('../src/api/settings', () => ({
+  fetchReadingCapabilities: vi.fn(),
   fetchSettings: vi.fn()
 }));
 
@@ -64,6 +65,51 @@ beforeEach(() => {
 });
 
 describe('focused store resource state', () => {
+  it.each([false, true])('restores the selection before discovery and fences session reset %s', async reset => {
+    const store = useSelectionStore();
+    const discovery = deferred();
+    fetchReadingCapabilities.mockReturnValueOnce(discovery.promise);
+    fetchSettings.mockResolvedValueOnce({ data: {
+      capabilitiesPending: true, sort: 'recommended', grouping: 'event', onboardingCompleted: true
+    } });
+    await store.fetchSettings();
+    expect(store.currentSelection).toMatchObject({ sort: 'recommended', grouping: 'event' });
+    expect(store.settingsStatus).toBe('success');
+    if (reset) store.resetSessionState();
+    else store.setCurrentSelection({ status: 'saved' });
+    discovery.resolve({ data: { AIEnabled: true, AssistantEnabled: true } });
+    await flushPromises();
+    expect(store.currentSelection).toMatchObject({
+      status: reset ? 'unread' : 'saved', AIEnabled: !reset, AssistantEnabled: !reset
+    });
+  });
+
+  it('uses the saved account settings once and retries a mismatched preload', async () => {
+    const store = useSelectionStore();
+    store.provideStartupSettings(Promise.resolve({ userId: 7, viewMode: 'headlines' }), 7);
+    await store.fetchSettings();
+    expect(store.currentSelection.viewMode).toBe('headlines');
+    expect(fetchSettings).not.toHaveBeenCalled();
+    store.resetSessionState();
+    store.provideStartupSettings(Promise.resolve({ userId: 8, viewMode: 'reader' }), 7);
+    fetchSettings.mockResolvedValueOnce({ data: { userId: 7, viewMode: 'expanded' } });
+    await store.fetchSettings();
+    expect(store.currentSelection.viewMode).toBe('expanded');
+    expect(fetchSettings).toHaveBeenCalledOnce();
+  });
+
+  it('drops pending startup preferences on logout without retrying under another session', async () => {
+    const store = useSelectionStore();
+    const settings = deferred();
+    store.provideStartupSettings(settings.promise, 7);
+    const loading = store.fetchSettings();
+    store.resetSessionState();
+    settings.resolve({ userId: 7, viewMode: 'headlines' });
+    expect(await loading).toBe(false);
+    expect(store.currentSelection.viewMode).toBe('expanded');
+    expect(fetchSettings).not.toHaveBeenCalled();
+  });
+
   // Verifies settings failures preserve selection and retries clear the owned error.
   it('records settings failure and retry success', async () => {
     const store = useSelectionStore();

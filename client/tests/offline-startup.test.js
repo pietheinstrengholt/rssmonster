@@ -11,6 +11,7 @@ import { useOfflineReadingStore } from '../src/store/offlineReading.js';
 import { offlineReading, offlineAccount } from '../src/services/offlineReading.js';
 import { rememberOfflineIdentity, loadOfflineIdentity } from '../src/services/offlineIdentity.js';
 
+vi.mock('../src/api/settings.js', () => ({ preloadSettings: vi.fn().mockResolvedValue(null) }));
 vi.mock('../src/services/appShellLoader.js', () => ({ loadAppShell: vi.fn().mockResolvedValue({ template: '<div />' }) }));
 const profile = { enabled: true, activeGeneration: 'ready', preparedArticleCount: 1, articleLimit: 100 };
 const context = () => {

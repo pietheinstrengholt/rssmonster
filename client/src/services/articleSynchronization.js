@@ -6,6 +6,10 @@ import { validateSession } from '../api/auth.js';
 const BATCH_WINDOW_MS = 600;
 const SCROLL_PAUSE_MS = 150;
 const MAX_BATCH_WINDOW_MS = 1500;
+const batchDelay = ({ createdAt }) => {
+  const elapsed = createdAt == null ? 0 : Math.max(0, Date.now() - createdAt);
+  return Math.max(0, BATCH_WINDOW_MS - elapsed);
+};
 
 export const createArticleSynchronization = ({ database = offlineDatabase, send = (...args) => syncArticleActions(...args),
   validate = token => validateSession(token, { identityOnly: true }), coordinate = (account, work) => withOfflineAccountLease(account, work, database),
@@ -53,7 +57,9 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
         const result = await coordinate(captured.account, async lease => {
           let retry = false;
           let changed = false;
+          let remaining;
           while (current(captured)) {
+            remaining = undefined;
             const actions = await database.dispatchActions(captured.account, lease, force);
             if (!actions.length) break;
             if (!current(captured)) return false;
@@ -73,14 +79,6 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
                 retry = true;
                 break;
               }
-              // A short automatic batch exhausted the ready queue at dispatch.
-              // Let new scroll reads accumulate instead of chasing each one under the lease.
-              if (!force && actions.length < ACTION_BATCH_LIMIT && actions.every(action => action.automatic)) {
-                if (!requestedDuringRun) break;
-                // A concurrent poll or peer takeover must not turn every new scroll read into a request.
-                const queued = await database.getActions(captured.account);
-                if (!queued.some(action => !action.automatic && action.state !== 'failed')) break;
-              }
             } catch (error) {
               if (!current(captured)) return false;
               const guidance = Number(error.response?.headers?.['retry-after']);
@@ -91,14 +89,21 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
               later(Math.max(1000, delay));
               return false;
             }
+            // Reads queued during the write have already spent part (or all) of their batching window waiting.
+            if (!force && actions.length < ACTION_BATCH_LIMIT && actions.every(action => action.automatic)) {
+              remaining = await database.getActions(captured.account);
+              const next = remaining.find(action => action.state !== 'failed');
+              if (next?.automatic && !next.nextAttemptAt && batchDelay(next) === 0) continue;
+              if (!requestedDuringRun || !remaining.some(action => !action.automatic && action.state !== 'failed')) break;
+            }
           }
           if (!current(captured)) return false;
-          const remaining = await database.getActions(captured.account);
+          remaining ??= await database.getActions(captured.account);
           // A retryable assignment still overrides the server snapshot.
           const next = remaining.find(action => action.state !== 'failed');
           if (next) {
             if (!retry) later(changed && next.automatic && !next.nextAttemptAt
-              ? BATCH_WINDOW_MS : Math.max(1000, next.nextAttemptAt - Date.now()));
+              ? batchDelay(next) : Math.max(1000, next.nextAttemptAt - Date.now()));
             return false;
           }
           // Validation can overlap another tab draining the queue. Only the lease owner

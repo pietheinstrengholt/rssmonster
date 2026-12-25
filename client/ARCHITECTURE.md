@@ -77,12 +77,14 @@ before changing response assumptions.
    or decrement every folder. Hot and unread-in-Hot are different queries.
 4. **Replay and notify.** An account lease coordinates writers. Replay
    validates the account using the [identity-only option](../docs/rssmonster-api.md)
-   on `POST /api/auth/validate`. Reconnect uses that same check. Startup
-   still requests the full session including assistant capabilities.
+   on `POST /api/auth/validate`. Reconnect and saved-session
+   startup use the same check. See the [startup sequence](src/store/README.md)
+   for the account check and the independent capability request.
    Replay sends up to 50 actions through
    `/api/articles/sync-actions`, acknowledges receipts and refreshes counts.
-   A short automatic batch yields to the next batching window even if
-   a peer or poll requested replay during the write. A pending manual
+   After a short automatic batch, reads waiting for 600 ms can continue
+   under the same lease. Younger reads wait out the remaining window
+   even if a peer or poll requested replay during the write. A pending manual
    action can continue immediately. Explicit forced replay drains the queue.
    Retryable actions retain precedence. A failed count reconciliation can
    remain pending even after all writes were accepted. Peers apply account

@@ -268,6 +268,18 @@ export const completeOnboarding = async (req, res) => {
   }
 };
 
+const readingCapabilities = async () => {
+  const available = await getAvailableInferenceCapabilities();
+  return {
+    AIEnabled: available.embeddings || available.generation || available.classification,
+    AssistantEnabled: isAssistantEnabled(await getInferenceEnvironment()) && available.assistant
+  };
+};
+
+export const getReadingCapabilities = async (_req, res) => {
+  res.json(await readingCapabilities());
+};
+
 export const getSettings = async (req, res, _next) => {
   try {
     const userId = req.userData.userId;
@@ -276,8 +288,11 @@ export const getSettings = async (req, res, _next) => {
       return res.status(401).json({ error: 'Unauthorized: missing userId' });
     }
 
-    const available = await getAvailableInferenceCapabilities();
-    const aiEnabled = available.embeddings || available.generation || available.classification;
+    const settings = await Setting.findOne({ where: { userId }, raw: true });
+    // Only a restored selection has its own sort, layout and grouping defaults.
+    const deferCapabilities = req.query.startup === 'true' && settings?.startupViewMode === 'last-used';
+    const capabilities = deferCapabilities ? { capabilitiesPending: true } : await readingCapabilities();
+    const aiEnabled = capabilities.AIEnabled;
 
     // Set first-load defaults based on whether AI features are available.
     let categoryId = "%";
@@ -296,8 +311,6 @@ export const getSettings = async (req, res, _next) => {
     let startupViewMode = 'last-used';
     let markAsReadOnScroll = true;
     let openArticleLinksInNewTab = false;
-
-    const settings = await Setting.findOne({ where: { userId: userId }, raw: true });
 
     // Always restore durable preferences, regardless of the startup selection behavior.
     if (settings) {
@@ -347,8 +360,7 @@ export const getSettings = async (req, res, _next) => {
       openArticleLinksInNewTab,
       markAsReadOnScroll,
       ...(process.env.RSSMONSTER_MODE === 'desktop' ? { DesktopEnabled: true } : {}),
-      AIEnabled: aiEnabled,
-      AssistantEnabled: isAssistantEnabled(await getInferenceEnvironment()) && available.assistant
+      ...capabilities
     });
   } catch (err) {
     console.error('Error in getSettings:', err);
@@ -1026,6 +1038,7 @@ export default {
   getOfficialSources,
   setOfficialSources,
   getSettings,
+  getReadingCapabilities,
   completeOnboarding,
   setSettings,
   setIncludeDevelopingEvents,

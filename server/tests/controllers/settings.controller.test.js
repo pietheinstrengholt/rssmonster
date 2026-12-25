@@ -138,6 +138,30 @@ describe('settings controller', () => {
     expect(response.status).toBe(401);
   });
 
+  it('defers discovery only for a saved last-used selection and exposes authenticated capability flags', async () => {
+    const user = await createUser();
+    const auth = authHeaderFor(user);
+    vi.stubEnv('INFERENCE_AI_ENABLED', 'true');
+    vi.stubEnv('INFERENCE_ASSISTANT_ENABLED', 'true');
+    try {
+      const startup = () => request(app).get('/api/setting?startup=true').set('Authorization', auth);
+      expect((await startup()).body).toMatchObject({ sort: 'recommended', grouping: 'event', AIEnabled: true });
+      const row = await Setting.create({ userId: user.id, status: 'saved', sort: 'desc', viewMode: 'headlines' });
+      const response = await startup();
+      expect(response.body).toMatchObject({ status: 'saved', sort: 'desc', viewMode: 'headlines', capabilitiesPending: true });
+      expect(response.body).not.toHaveProperty('AIEnabled');
+      expect((await request(app).get('/api/setting/capabilities')).status).toBe(401);
+      expect((await request(app).get('/api/setting/capabilities').set('Authorization', auth)).body)
+        .toEqual({ AIEnabled: true, AssistantEnabled: true });
+      expect((await request(app).get('/api/setting').set('Authorization', auth)).body)
+        .toMatchObject({ status: 'saved', AIEnabled: true });
+      await row.update({ startupViewMode: 'default' });
+      expect((await startup()).body).toMatchObject({ sort: 'recommended', status: 'unread', AIEnabled: true });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('returns the standard defaults when AI is disabled', async () => {
     const originalAIEnabled = process.env.INFERENCE_AI_ENABLED;
     delete process.env.INFERENCE_AI_ENABLED;

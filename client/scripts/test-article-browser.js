@@ -43,7 +43,8 @@ async function respond(route) {
   let json = {};
   if (path === 'auth/configuration') json = { localAuthEnabled: true };
   if (path === 'auth/validate') json = { user: { id: 1, role: 'user' } };
-  if (path === 'setting') json = { onboardingCompleted: true, status: 'unread', viewMode,
+  if (path === 'setting/capabilities') json = { AIEnabled: true, AssistantEnabled: false };
+  if (path === 'setting') json = { userId: 1, capabilitiesPending: true, onboardingCompleted: true, status: 'unread', viewMode,
     sort: 'desc', grouping: 'none', markAsReadOnScroll: scale < 0 };
   if (path === 'feeds/refresh') json = { jobId: 'test' };
   if (path === 'feeds/refresh/test/events') {
@@ -60,18 +61,18 @@ async function respond(route) {
       limitCount: 500, ArticleCount: unreadCount }] };
   }
   if (path === 'articles') {
-    const start = Number(searchParams.get('cursor') || 0);
-    const end = start + Number(searchParams.get('pageSize'));
-    // The cursor keeps the original order while read acknowledgements shrink a fresh list.
+    // Fixture IDs descend. Resume below the last ID even when reads leave gaps after reload.
+    const cursor = Number(searchParams.get('cursor') || Infinity);
     const status = searchParams.get('status');
-    const collection = !available ? [] : status === 'hot' ? hot : status === 'read' || start ? articles : unread();
-    const rows = collection.slice(start, end);
-    const hasMore = end < collection.length;
+    const collection = !available ? [] : status === 'hot' ? hot : status === 'read' ? articles : unread();
+    const remaining = collection.filter(row => row.id < cursor);
+    const rows = remaining.slice(0, Number(searchParams.get('pageSize')));
+    const hasMore = rows.length < remaining.length;
     json = searchParams.has('newerThanArticleId')
       ? { newerArticleCount: available && Number(searchParams.get('newerThanArticleId')) === 0 ? total : 0 }
       : { paginationVersion: 1, totalCount: collection.length, sourceCount: available ? 1 : 0,
         snapshot: { snapshotMaxArticleId: available ? total : 0, highestUnreadArticleId: available ? total : 0 },
-        page: { itemIds: rows.map(row => row.id), articles: rows, hasMore, nextCursor: hasMore ? String(end) : null } };
+        page: { itemIds: rows.map(row => row.id), articles: rows, hasMore, nextCursor: hasMore ? String(rows.at(-1).id) : null } };
   }
   if (path === 'articles/observations') {
     const { observations } = request.postDataJSON();
@@ -104,6 +105,40 @@ async function respond(route) {
   await route.fulfill({ json });
 }
 
+async function testMobileRefresh() {
+  available = true;
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: 'block' });
+  await context.addCookies([{ name: 'token', value: 'test', url }]);
+  await context.route('**/api/**', respond);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.setDefaultTimeout(10000);
+  await page.goto(url);
+  await page.locator('.article-card').first().waitFor();
+  // Another tab passed most of the first 220 Articles, leaving two earlier Articles unread.
+  for (const [index, article] of articles.entries()) {
+    if (index < 219 && index !== 98 && index !== 99) article.status = 'read';
+  }
+  const expected = unread().map(article => 'article-' + article.id);
+  await page.reload();
+  const cards = page.locator('.article-card');
+  await cards.nth(19).waitFor({ state: 'attached' });
+  assert.deepEqual(await cards.evaluateAll(rows => rows.map(row => row.id)), expected.slice(0, 20));
+  // The old collection position is invalid. Visit the retained prefix and cross the cursor boundary.
+  for (const [index, id] of expected.entries()) {
+    const row = page.locator('.article-card[data-index="' + index + '"]');
+    assert.equal(await row.getAttribute('id'), id);
+    await row.evaluate(element => element.scrollIntoView({ block: 'start', behavior: 'instant' }));
+    await sleep(100);
+  }
+  await page.waitForFunction(() => document.querySelector('.article-end-state'));
+  for (let i = 0; i < 100 && unread().length > 1; i++) await sleep(100);
+  assert.deepEqual(unread().map(article => 'article-' + article.id), expected.slice(-1));
+  assert.deepEqual(errors, []);
+  console.log({ mobileRefresh: expected.length, remaining: unread().length });
+}
+
 async function testReading() {
   const context = await browser.newContext({ viewport: { width: 1366, height: 850 }, serviceWorkers: 'block' });
   await context.addCookies([{ name: 'token', value: 'test', url }]);
@@ -121,8 +156,26 @@ async function testReading() {
   const peer = await context.newPage();
   peer.on('pageerror', error => errors.push(error.message));
   peer.setDefaultTimeout(15000);
-  await peer.goto(url);
-  await peer.locator('.article-card').first().waitFor();
+  // A restored collection can render while navigation and optional features are still pending.
+  const navigation = Promise.withResolvers();
+  const firstPages = [];
+  peer.on('request', request => {
+    const target = new URL(request.url());
+    if (target.pathname === '/api/articles' && !target.searchParams.has('cursor') &&
+      !target.searchParams.has('newerThanArticleId')) firstPages.push(target);
+  });
+  await peer.route(/\/api\/(manager\/overview-lite|setting\/capabilities)(\?|$)/, async route => {
+    await navigation.promise;
+    await route.fallback();
+  });
+  try {
+    await peer.goto(url);
+    await peer.locator('.article-card').first().waitFor();
+  } finally {
+    navigation.resolve();
+  }
+  await peer.locator('.sidebar-scroll').getByText('News', { exact: true }).waitFor();
+  assert.equal(firstPages.length, 1);
   await peer.locator('.sidebar-scroll').getByText('News', { exact: true }).click();
   await peer.locator('.sidebar-scroll').getByText('Benchmark', { exact: true }).first().waitFor();
   await page.bringToFront();
@@ -267,7 +320,8 @@ async function testReading() {
 }
 
 try {
-  if (scale < 0) await testReading();
+  if (process.argv.includes('--mobile-refresh')) await testMobileRefresh();
+  else if (scale < 0) await testReading();
   else {
     assert.ok([200, 1000, 5000].includes(total));
     available = true;

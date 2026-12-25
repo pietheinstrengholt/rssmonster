@@ -316,6 +316,15 @@ export const offlineDatabase = {
     tx.objectStore('profiles').delete(accountKey(account));
     deleteArticles(tx, account);
   }, 'clearSnapshot'),
+  // Read the queue and its reconciliation state in the same transaction in every tab.
+  getSynchronizationStatus: account => transaction('readonly', (tx, done) => {
+    const actions = accountActions(tx, account);
+    const state = accountState(tx, account);
+    const profile = tx.objectStore('profiles').get(accountKey(account));
+    profile.onsuccess = () => done({
+      actions: actions.result, state: state.result || { lastSync: null }, profile: profile.result || null
+    });
+  }, 'getSynchronizationStatus'),
   getSyncState: account => transaction('readonly', (tx, done) => {
     const request = accountState(tx, account);
     request.onsuccess = () => done(request.result || { ...account, epoch: 0, lastSync: null });
@@ -353,13 +362,16 @@ export const offlineDatabase = {
       };
     };
   }, 'enqueueActions'),
-  acquireLease: (account, owner, duration = 60000) => transaction('readwrite', (tx, done) => {
+  acquireLease: (account, owner, duration = 60000, hasWebLock = false) => transaction('readwrite', (tx, done) => {
     const request = accountState(tx, account);
     request.onsuccess = () => {
       const state = request.result || { ...account, epoch: 0, lastSync: null };
-      if (state.leaseOwner && state.leaseUntil > Date.now()) { done(null); return; }
+      // Only a new exclusive holder may reclaim a lease created under the same Web Lock.
+      // An older client can replace leaseOwner without clearing unknown fields.
+      const abandoned = hasWebLock && state.webLockOwner === state.leaseOwner;
+      if (state.leaseOwner && !abandoned && state.leaseUntil > Date.now()) { done(null); return; }
       const lease = { owner, epoch: state.epoch };
-      tx.objectStore('syncAccounts').put({ ...state, leaseOwner: owner, leaseUntil: Date.now() + duration });
+      tx.objectStore('syncAccounts').put({ ...state, leaseOwner: owner, webLockOwner: hasWebLock ? owner : null, leaseUntil: Date.now() + duration });
       done(lease);
     };
   }, 'acquireLease'),

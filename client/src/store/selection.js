@@ -1,12 +1,15 @@
 import { defineStore } from 'pinia';
 import { articleAgeCutoffOptions } from '../services/articleAgeCutoff.js';
 import { articleDateRangeOptions, resolveArticleDateRange } from '../services/articleDateRange.js';
-import { fetchSettings as fetchSettingsAPI, saveViewMode, completeOnboarding } from '../api/settings';
+import { fetchSettings as fetchSettingsAPI, fetchReadingCapabilities, saveViewMode, completeOnboarding } from '../api/settings';
 import { useOverviewStore } from './overview.js';
 import { normalizeResourceError } from './resourceState.js';
 import { notifyActionError } from '../services/actionNotifications.js';
 import { useUiStore } from './ui.js';
 import { completeSmartFolderQuery, detachSmartFolderQuery, smartFolderPresentation } from '../services/smartFolderPresentation.js';
+
+// Only a validated session can supply the one-use settings response to its first shell.
+const startupSettings = new WeakMap();
 
 const DEFAULT_BRIEFING_SELECTION_PERIOD = '7d';
 // This selection subset defines the canonical unfiltered article collection.
@@ -192,11 +195,16 @@ export const useSelectionStore = defineStore('selection', {
 
     // Invalidate pending settings and preference writes in the same reset.
     resetSessionState() {
+      startupSettings.delete(this.$state);
       this.$patch({
         ...initialSelectionState(),
         settingsRequestId: this.settingsRequestId + 1,
         viewModeSessionId: this.viewModeSessionId + 1
       });
+    },
+
+    provideStartupSettings(request, userId) {
+      startupSettings.set(this.$state, request.then(data => data?.userId === userId ? data : null));
     },
 
     // This action applies persisted selection settings and delegates theme ownership to the UI store.
@@ -208,11 +216,16 @@ export const useSelectionStore = defineStore('selection', {
       const themeRevision = uiStore.themeRevision;
       const sidebarSettingsRevision = uiStore.sidebarSettingsRevision;
       const hadPendingTheme = uiStore.pendingThemeMode !== null;
+      const startup = this.settingsStatus === 'idle';
       this.settingsStatus = 'loading';
       this.settingsError = null;
 
       try {
-        const { data } = await fetchSettingsAPI();
+        const preload = startupSettings.get(this.$state);
+        startupSettings.delete(this.$state);
+        const saved = preload && await preload;
+        if (requestId !== this.settingsRequestId) return false;
+        const data = saved || (await fetchSettingsAPI({ startup })).data;
         if (requestId !== this.settingsRequestId) return false;
 
         // A settings response must not undo a local choice made while it was loading.
@@ -234,6 +247,7 @@ export const useSelectionStore = defineStore('selection', {
         } : data);
         this.onboardingCompleted = this.onboardingCompleted || Boolean(data.onboardingCompleted);
         this.settingsStatus = 'success';
+        if (data.capabilitiesPending) void this.loadReadingCapabilities(requestId);
         return true;
       } catch (error) {
         if (requestId === this.settingsRequestId) {
@@ -241,6 +255,18 @@ export const useSelectionStore = defineStore('selection', {
           this.settingsError = normalizeResourceError(error);
         }
         throw error;
+      }
+    },
+
+    async loadReadingCapabilities(requestId) {
+      try {
+        const { data } = await fetchReadingCapabilities();
+        if (requestId !== this.settingsRequestId) return;
+        // A late capability response must never restore a previous selection.
+        this.currentSelection.AIEnabled = data.AIEnabled;
+        this.currentSelection.AssistantEnabled = data.AssistantEnabled;
+      } catch {
+        // Optional features stay disabled until the next settings refresh.
       }
     },
 

@@ -12,7 +12,7 @@ export const useOfflineReadingStore = defineStore('offlineReading', {
     async refreshSynchronizationState() {
       if (!this.account || typeof indexedDB === 'undefined') return;
       const sessionId = this.sessionId;
-      const [actions, state, profile] = await Promise.all([offlineDatabase.getActions(this.account), offlineDatabase.getSyncState(this.account), offlineReading.getProfile(this.account)]);
+      const { actions, state, profile } = await offlineDatabase.getSynchronizationStatus(this.account);
       if (this.sessionId !== sessionId) return;
       this.pendingCount = actions.filter(action => action.state !== 'failed').length;
       this.failedCount = actions.filter(action => action.state === 'failed').length;

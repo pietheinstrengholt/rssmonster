@@ -176,6 +176,8 @@ import * as authApi from './api/auth';
 import AppShellLoadError from './components/shared/AppShellLoadError.vue';
 import InstallPrompt from './components/shared/InstallPrompt.vue';
 import { loadAppShell } from './services/appShellLoader.js';
+import { preloadSettings } from './api/settings';
+import { useSelectionStore } from './store/selection.js';
 import { useAuthStore } from './store/auth.js';
 
 // This function retries one transient shell failure before exposing the recoverable application error.
@@ -241,8 +243,12 @@ export default {
 
     await this.confirmEmailFromLocation?.();
     this.loadPasswordResetFromLocation?.();
-    await this.loadAuthConfiguration?.();
+    const configuration = this.loadAuthConfiguration?.();
+    // Saved sessions need no login options. Preserve configuration ordering for provider callbacks.
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    if (!Cookies.get('token') || hash.has('oidc-code') || hash.has('oidc-error')) await configuration;
     if (!await this.completeOidcFromLocation?.()) await this.checkSession();
+    if (!this.isAuthenticated) await configuration;
     this.isLoading = false;
   },
   beforeUnmount() {
@@ -382,12 +388,16 @@ export default {
 
       const requestId = this.authStore.beginSessionRequest();
 
+      const settings = preloadSettings(token);
       try {
-        const data = await authApi.validateSession(token);
+        const data = await authApi.validateSession(token, { identityOnly: true });
         if (!this.authStore.isSessionRequestCurrent(requestId)) return;
 
         const ready = await activateSession(this.authStore, { token, role: data.user.role, userId: data.user.id });
-        if (ready) this.isAuthenticated = true;
+        if (ready) {
+          useSelectionStore().provideStartupSettings(settings, data.user.id);
+          this.isAuthenticated = true;
+        }
       } catch (error) {
         if (!this.authStore.isSessionRequestCurrent(requestId)) return;
         console.error('Session validation error:', error);

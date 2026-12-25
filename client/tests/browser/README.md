@@ -52,7 +52,16 @@ With the existing Playwright setup described above, run from `client/`:
 npm run build
 npm run test:article-browser
 npm run test:article-browser -- --continuous
+npm run test:article-browser -- --mobile-refresh
 ```
+
+The mobile refresh regression leaves two earlier Articles unread among
+the first 219 positions, reloads at 390 × 844 and visits all 30 remaining
+Articles across a cursor boundary. Only the last visible Article stays
+unread. For real API traversals, find the next target by ID in the fresh
+unread list and visit the retained prefix in order. Never derive a new
+row index by subtracting positions in the original list. Skipped Articles
+can be separated by any number of read Articles.
 
 The script starts a Vite preview of the production build and launches an isolated
 Chromium profile. It uses `PLAYWRIGHT_MODULE` and `READING_BROWSER_EXECUTABLE`
@@ -104,6 +113,10 @@ uses a different address.
 ```sh
 READING_TEST_BASE_URL=http://localhost:8080 OFFLINE_BENCHMARK=1 npm run test:offline-browser
 ```
+
+The two-tab check keeps a writer active, verifies exclusion, reloads its
+tab and verifies immediate takeover. An unexpired lease from an older
+client must still block takeover.
 
 The optional benchmark uses disposable IndexedDB snapshots of 1,000 and 5,000
 synthetic Articles. It measures a changed observation, an unchanged repeat,

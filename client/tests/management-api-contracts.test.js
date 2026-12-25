@@ -36,6 +36,8 @@ import {
   fetchProcessingFailureGroups,
   fetchProcessingFailureOccurrences,
   fetchSettings,
+  preloadSettings,
+  fetchReadingCapabilities,
   fetchEventsOverview,
   saveIncludeDevelopingEvents,
   saveMarkAsReadOnScroll,
@@ -195,6 +197,18 @@ describe('Generated Feed API contracts', () => {
 });
 
 describe('settings API contracts', () => {
+  it('scopes saved credentials to the startup request and allows optional discovery to fail locally', async () => {
+    get.mockResolvedValueOnce({ data: { userId: 7 } });
+    await expect(preloadSettings('saved')).resolves.toEqual({ userId: 7 });
+    expect(get).toHaveBeenCalledWith('/setting', {
+      params: { startup: true }, headers: { Authorization: 'Bearer saved' }, suppressGlobalError: true
+    });
+    get.mockRejectedValueOnce(new Error('offline'));
+    await expect(preloadSettings('expired')).resolves.toBeNull();
+    fetchReadingCapabilities();
+    expect(get).toHaveBeenLastCalledWith('/setting/capabilities', { suppressGlobalError: true });
+  });
+
   // Verifies general settings fetch and save calls preserve the settings document.
   it('builds general settings requests', () => {
     const settings = { viewMode: 'reader', grouping: 'event' };

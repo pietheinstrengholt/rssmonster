@@ -37,6 +37,18 @@ describe('connectivity status presentation', () => {
     expect(wrapper.get('button').text()).toBe('Retrying…');
   });
 
+  it.each([
+    ['unread', true, 'success', true],
+    ['unread', false, 'success', false],
+    ['unread', true, 'loading', false],
+    ['briefing', true, 'success', false]
+  ])('gates early %s results on onboarding %s and settings %s', (status, onboardingCompleted, settingsStatus, visible) => {
+    expect(AppShell.computed.showArticleFeed.call({
+      overviewLoaded: false, showOnboarding: false, uiStore: {},
+      selectionStore: { currentSelection: { status }, onboardingCompleted, settingsStatus }
+    })).toBe(visible);
+  });
+
   it('keeps an already loaded article feed visible during degraded connectivity', () => {
     const showArticleFeed = AppShell.computed.showArticleFeed.call({
       connectivityStatus: 'backend-unreachable',

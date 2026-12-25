@@ -59,6 +59,28 @@ try {
     return offlineDatabase.acknowledgeActions(account, lease, [], { results: [], articles: [] });
   }, { account, lease: leases.find(Boolean) }), false, 'remote invalidation fences suspended owners');
   await page.evaluate(async account => { const { offlineDatabase } = await import('/src/services/offlineDatabase.js'); await offlineDatabase.discardActions(account); }, account);
+  // Reload destroys the document before its finally block can release the durable lease.
+  await secondTab.evaluate(async account => {
+    const { withOfflineAccountLease } = await import('/src/services/offlineCoordination.js');
+    void withOfflineAccountLease(account, lease => {
+      window.activeLease = lease;
+      return new Promise(() => {});
+    });
+  }, account);
+  await secondTab.waitForFunction(() => window.activeLease);
+  const tryReplay = () => page.evaluate(async account => {
+    const { withOfflineAccountLease } = await import('/src/services/offlineCoordination.js');
+    return withOfflineAccountLease(account, () => true);
+  }, account);
+  assert.equal(await tryReplay(), false, 'a live tab keeps exclusive access');
+  await secondTab.reload();
+  assert.equal(await tryReplay(), true, 'reload releases an abandoned writer without waiting for expiry');
+  const legacyLease = await page.evaluate(async account => {
+    const { offlineDatabase } = await import('/src/services/offlineDatabase.js');
+    return offlineDatabase.acquireLease(account, 'legacy');
+  }, account);
+  assert.ok(legacyLease);
+  assert.equal(await tryReplay(), false, 'a legacy lease still requires release or expiry');
   await secondTab.close();
   console.log('PASS: live two-tab lease contention, shared queue, BroadcastChannel notification and session fencing');
   const pwaBaseUrl = process.env.OFFLINE_PWA_BASE_URL || process.argv[4];
@@ -96,7 +118,7 @@ try {
         data = { results, articles: [dto], serverTime: new Date().toISOString() };
       }
       if (url.pathname === '/api/auth/configuration') data = { localAuthEnabled: true };
-      if (url.pathname === '/api/setting') data = { status: '%', viewMode: 'expanded', sort: 'desc', grouping: 'none', markAsReadOnScroll: false, onboardingCompleted: true };
+      if (url.pathname === '/api/setting') data = { userId: 1, status: '%', viewMode: 'expanded', sort: 'desc', grouping: 'none', markAsReadOnScroll: false, onboardingCompleted: true };
       if (url.pathname.startsWith('/api/manager/overview')) data = { categories: [{ id: 1, name: 'News', feeds: [{ id: 2, name: 'Browser feed' }] }], unreadCount: 1 };
       if (url.pathname === '/api/smartfolders' || url.pathname === '/api/tags/top') data = [];
       if (url.pathname === '/api/articles') {

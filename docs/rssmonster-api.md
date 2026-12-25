@@ -61,7 +61,7 @@ Use `POST /api/auth/validate` with the same header to check whether a token is
 still valid. Its successful response includes the authenticated user, the
 decoded token data, and whether agentic features are enabled.
 
-For background synchronization, send the JSON body `{"identityOnly":true}`
+For saved-session startup or background synchronization, send the JSON body `{"identityOnly":true}`
 with the same authorization header. This returns only `user.id` and
 `user.role` inside the `user` object and skips assistant discovery.
 Token expiry, account existence and password-change checks still apply.
@@ -264,6 +264,13 @@ Maintenance routes can be expensive and should not be polled unnecessarily.
 
 ### Settings, actions, and administration
 
+`GET /api/setting?startup=true` allows a saved `last-used` selection to
+return immediately with `capabilitiesPending: true`. In that case only,
+`AIEnabled` and `AssistantEnabled` are omitted. Fetch those flags separately
+from `GET /api/setting/capabilities` using the same bearer token. A missing
+settings record or default startup view still resolves availability before
+choosing defaults. Plain `GET /api/setting` keeps both flags inline.
+
 `PATCH /api/setting/view-mode` accepts `{ "viewMode": "expanded" }` with canonical
 values `reader`, `expanded`, `summarized`, `summaryBullets`, and `headlines`.
 Unsupported values return HTTP 400. Responses and persisted settings use the
@@ -273,6 +280,7 @@ See [Reading-mode migration]({% link reading-mode-migration.md %}) for upgrade d
 | Method | Endpoint | Purpose |
 | --- | --- | --- |
 | `GET`, `POST` | `/api/setting` | Get or update user settings |
+| `GET` | `/api/setting/capabilities` | Get `AIEnabled` and `AssistantEnabled` for the authenticated session |
 | `GET` | `/api/setting/crawl-statistics` | Get crawl statistics |
 | `GET` | `/api/setting/processing-jobs` | Get the current user's AI processing queue and worker health status |
 | `DELETE` | `/api/setting/processing-jobs` | Delete the current user's succeeded and dead processing-job history |

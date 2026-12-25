@@ -67,6 +67,22 @@ opens only after reading initialization settles for the current authentication
 generation. A storage failure leaves online reading available. Replay runs
 in the background and validates the account before sending pending changes.
 
+For a saved token, the root starts login configuration, identity validation
+and a startup settings request in parallel with loading the shell. Guests
+and OIDC callbacks still wait for login configuration. The settings request
+uses its own bearer header. Only a validated session can hand the response
+to the selection store, once, for the matching user ID. Failure or a
+different ID falls back to the active session's settings request. Session
+reset discards the handoff and invalidates outstanding responses.
+
+A restored last-used selection can arrive before inference availability.
+The optional capability request updates only AI and Assistant availability
+for the current settings request. It cannot change the collection. New
+accounts and the default startup view still get capability-dependent defaults.
+After onboarding, successful settings allow the first Article page to load
+alongside the overview. Briefing waits for overview filters. Unconfirmed
+onboarding waits for Category data.
+
 The shell owns browser listeners, polling and visible recovery state.
 Recovery validates the active identity before synchronizing and loading
 the overview. A notification from another account cannot initiate recovery.
@@ -408,8 +424,11 @@ their existing server contracts.
 
 An automatic read carries a local queue flag. Replay sends only the existing
 action ID, Article ID, kind and value. After acknowledging a short automatic
-batch, replay releases the lease and gives new reads 600 ms to accumulate.
-Full batches can continue draining the backlog. Explicit replay and retry
+batch, replay counts time already spent waiting during the write toward
+the next 600 ms window. If the oldest eligible automatic read has waited
+that long, replay continues under the current lease. Otherwise the writer
+releases the lease and schedules the remaining delay. Full batches can
+continue draining the backlog. Explicit replay and retry
 deadlines keep their existing behavior.
 
 During continuous scrolling, each tab schedules a progress refresh one second after
@@ -450,12 +469,22 @@ reconciliation with no remaining retryable actions advances `lastSync`. Ambiguou
 retain their UUID and payload with exponential backoff/jitter (up to five minutes)
 and server Retry-After guidance. Startup, local actions, reconnect/recovery,
 foreground, existing polling and manual refresh trigger replay. An IndexedDB lease
-and epoch fence serialize replay and snapshot activation across tabs; BroadcastChannel
-notifies account-local collections and session invalidation. No Background Sync is
+and epoch fence serialize replay and snapshot activation across tabs.
+Where Web Locks are available, the writer holds an exclusive lock for
+the API origin and account during the lease. Reload or tab closure
+releases that lock even if IndexedDB cleanup never ran. The next holder
+can reclaim a lease only when its saved Web Lock owner matches the current
+lease owner. Older clients and contexts without Web Locks retain the
+60-second lease with renewal every 15 seconds. BroadcastChannel notifies
+account-local collections and session invalidation. No Background Sync is
 required. Terminal rejections remain visible for review or discard. They neither
 contribute overlays nor trigger repeated reconciliation on their own. If another
 tab holds the lease after the last acknowledgement, the durable reconciliation
 flag keeps the count refresh eligible for retry even with an empty queue.
+
+Each tab reads pending actions, reconciliation state and the download
+profile in a single IndexedDB transaction when refreshing synchronization
+status. Counts and the last sync time therefore refer to one queue snapshot.
 
 The identity marker binds the validated account to the existing cookie's SHA-256
 fingerprint. Network failure can unlock a prepared snapshot; invalid authentication

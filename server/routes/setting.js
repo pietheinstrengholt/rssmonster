@@ -42,6 +42,7 @@ router.delete('/inference', deleteInferenceSettings);
 router.post('/inference/test', testInferenceSettings);
 
 // GET /api/setting
+router.get('/capabilities', userMiddleware.isLoggedIn, settingController.getReadingCapabilities);
 router.get('/', userMiddleware.isLoggedIn, settingController.getSettings);
 router.patch('/onboarding', userMiddleware.isLoggedIn, settingController.completeOnboarding);
 router.get('/observability/health', userMiddleware.isLoggedIn, getServicesHealth);

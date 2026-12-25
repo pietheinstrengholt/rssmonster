@@ -816,3 +816,171 @@ before refreshing. All 48 checkpoints matched, including the first
 bottom sample on each run. Four sequential runs recovered in 1.62–2.16 s.
 Four concurrent portrait runs recovered in 2.60–3.17 s. Preserve the
 first menu sample alongside later samples when investigating this race.
+
+## Saved-session startup, Phases 1–3
+
+Local production builds used Chromium and the real Express authentication,
+settings, overview and Article routes with an isolated 492-Article SQLite
+fixture, completed onboarding and a last-used selection. Measure navigation
+to the first animation frame with a nonempty Article card or accessible
+Reader selection. Use a new context per pair, then navigate again. Desktop
+used 1440 × 910 without a service worker. Mobile used 390 × 844 with the
+PWA enabled, 220 ms latency and 1.5 MB/s down, 0.5 MB/s up. The delayed
+inference run used a local endpoint that stalled during discovery.
+
+| Median of three pairs per condition | a0eccfa2 | Phases 1–3 | Target |
+| --- | ---: | ---: | ---: |
+| Expanded first visit | 1,376 ms | 599 ms | ≤750 ms |
+| Expanded repeat | 643 ms | 384 ms | ≤400 ms |
+| Mobile first visit | 2,213 ms | 2,019 ms | ≤1,500 ms (missed) |
+| Mobile repeat | 1,271 ms | 674 ms | ≤800 ms |
+| Expanded first visit with stalled inference | 4,109 ms | 583 ms | ≤1,000 ms and ≤100 ms added |
+
+Each of the 24 navigations per build recorded one settings request and one
+initial Article page. Capability discovery can finish after the measurement.
+Single first-visit checks for Reader, Headlines and 820 px tablet changed
+from 1,496 / 1,453 / 1,228 ms to 478 / 607 / 608 ms. The small samples
+show local performance and cannot establish a production percentile.
+
+Cold mobile still spent a median 1,435 ms before requesting Articles,
+479 ms fetching them and 103 ms rendering them (independent medians).
+The shell assets and session requests overlapped. Investigate initial
+asset delivery separately. The continuous browser regression holds
+overview and capabilities until the first Article appears and checks for
+a duplicate initial page when navigation becomes available.
+
+### Startup regression workload
+
+All 19 throttled full-application checks passed, including switching Smart
+Folders with a pending write, cross-tab reconciliation, logout, reconnect
+and failure recovery. The offline checks covered service-worker cold start,
+reload and replay. The controlled 247-Article run recovered in 1,728 ms
+with the final visible Article unread. All 20 rendering probes reached
+the last ID. At 5,000 Articles, peak list elements were 1,378 / 1,231 /
+963 in Expanded / Headlines / Reader. Backward p95 was 36 / 70 / 33 ms.
+Headlines exceeded both the 40 ms goal and the prior 39–45 ms range.
+
+Three crawl passes added 480 / 12 / 0 Articles and ended at 246 Hot.
+The embedding endpoint returned HTTP 503 during the crawl, so these checks
+establish ingestion and counts only. The two 1,008-Article runs passed
+48/48 checkpoints, with 53.8 / 58.5 moving FPS and 2,190 / 2,242 ms
+settling p95 for Expanded / portrait.
+
+The 21-scenario scrolling matrix used controlled account settings and real
+Article, identity, overview and Smart Folder routes. It measures continued
+reading separately from the full application's capability requests. A
+busy-host run passed 411/411 checkpoints with no unrelated writes, 50.8
+active FPS, 6,154 requests, 1,231.5 s of timed traversal, 2,426 ms active
+settling p95 and 6,943 / 3,557 / 3,442 ms continuous recovery for
+Expanded / portrait / Reader. These timings missed the reading budgets.
+
+The repeat matrix reached 411/411 after rerunning mobile refresh. On two
+attempts, immediately following the 220-Article reload checkpoint, the
+driver could not find a row to scroll into view. The 20 reloaded IDs
+matched on both attempts. A diagnostic run logged all three correct
+prefixes, never needed its extra row retry and finished at zero unread.
+The transient missing row remains unexplained. The repeat measured 46.9
+active FPS, 6,332 requests, 1,301.0 s, 2,486 ms active settling p95 and
+5,561 / 3,421 / 10,530 ms recovery. The host remained busy throughout.
+Three more 5,000-Article Headlines probes measured 65 / 71 / 66 ms
+backward p95. Six real API Headlines scenarios passed 127/127 checkpoints
+with 2,129 ms active settling p95 and 6,055 ms rapid recovery.
+
+A final side-by-side rapid run paired the previous and updated production
+clients on the same host, with separate databases. Each passed 9/9 checks.
+Total traversal changed from 108.9 to 110.8 s, API requests from 716 to
+687 and moving FPS from 52.2 to 51.9. Recovery increased from 2,262 to
+3,603 ms in Expanded, 2,017 to 2,769 ms in portrait and 1,688 to 1,764 ms
+in Reader. Expanded exceeded 3 s. One pair per layout cannot establish
+causality or rule out a regression.
+
+## Reload and rapid scrolling follow-up
+
+### Reproducing the mobile failure
+
+Both failed traces had 275 unread Articles after the second reload. Original
+positions 98 and 99 (zero based) were still unread, followed by 219, 220
+and onward. The driver subtracted 98 from 220 and requested virtual row
+122. The correct row for that Article was 3. All 20 returned IDs agreed
+with the database. The revised traversal locates the next target by ID in
+the current unread list and visits the retained prefix. The
+[mobile regression](README.md#large-unread-collection-benchmark) recreates
+the gap and checks every ID through the next page. Three final runs passed.
+
+The browser also exposed an abandoned IndexedDB lease on reload. Automatic
+actions stayed pending with zero attempts while the toolbar showed the
+optimistic count. The two-tab regression failed before the change and
+passed with the [account lock](../../src/store/README.md). It checks
+live exclusion, immediate recovery on reload and legacy lease protection.
+
+### Paired rapid traversal
+
+The comparison used the uncommitted startup implementation as the before
+build. Each pair ran the same 492-Article layout concurrently on isolated
+databases. The last 60 reads had 350 ms added latency. Recovery includes
+the bottom interaction and agreement with both peer tabs.
+
+| Layout | Recovery before | Recovery after | Unread in database when movement stopped, before → after |
+| --- | ---: | ---: | ---: |
+| Expanded | 3,325 ms | 3,122 ms | 58 → 30 |
+| Portrait | 3,034 ms | 1,786 ms | 37 → 19 |
+| Reader | 3,174 ms | 2,167 ms | 31 → 9 |
+
+Both builds passed all nine settled checks. Total traversal changed from
+115.6 to 113.9 seconds and moving FPS from 50.3 to 50.2. The faster queue
+drain used 111 sync requests versus 62. Total traffic rose from 686 to
+764 requests (+11.4%). That exceeds 10% in this small comparison.
+Expanded exceeded the three-second target by 122 ms. One pair per layout
+cannot establish a percentile.
+
+The final startup rerun used the same conditions as the startup table.
+Expanded measured 858 / 494 ms and portrait 2,180 / 770 ms on first /
+repeat visits. Stalled inference measured 882 ms. Only repeat portrait
+and stalled inference met their targets in this run. Each of 24 navigations
+had one settings request and one first page. A subsequent Headlines
+arrival check used `newerThanArticleId`. The real API host shared CPU with
+other processes, so the timings should be compared alongside functional
+checks and repeated under controlled load.
+
+### Full regression matrix
+
+| Five concurrent browser workers | Startup implementation, two runs | Final build |
+| --- | ---: | ---: |
+| Settled checkpoints | 411 / 411 each, repeat needed a mobile rerun | 411 / 411 first attempt |
+| Active settling p95 | 2,426 / 2,486 ms | 2,229 ms |
+| Continuous recovery, Expanded | 6,943 / 5,561 ms | 7,187 ms |
+| Continuous recovery, portrait | 3,557 / 3,421 ms | 3,865 ms |
+| Continuous recovery, Reader | 3,442 / 10,530 ms | 5,223 ms |
+| Timed traversals | 1,231.5 / 1,301.0 s | 1,287.8 s |
+| Requests | 6,154 / 6,332 | 6,502 |
+| Moving FPS across active runs | 50.8 / 46.9 | 46.2 |
+
+Time and traffic stayed within 10% of the two busy startup runs. Both
+exceeded the older low-contention reference of 1,039.5 s and 4,885 requests.
+The two-second settling and three-second rapid targets remain open under
+load. In Expanded, 93 Articles were still shown as unread locally when
+motion stopped. The batching change only accelerates work after durable
+enqueue. These measurements do not establish a uniform speedup.
+
+All three refresh scenarios matched the database after 100, 220 and 400
+Articles. Read and passive Reader views made no read assignments.
+A new crawl with optional inference disabled added 480 / 12 / 0 Articles,
+ending at 246 Hot. Headlines passed 127/127 checks with 1,944 ms active
+settling p95. The Headlines rapid run took 7,379 ms including two fixed
+waits totaling 4 s and explicit completion of 12 visible Articles.
+
+All 20 rendering probes reached the last ID. At 5,000 Articles, Expanded /
+Headlines / Reader measured 64 / 42 / 25 ms backward p95, at most 1,378
+list elements, 24 MiB heap and 0.04 px drift. Expanded measured 70 ms on
+repeat. The 247-Article controlled runs recovered in 1,321 ms (paced) and
+1,738 ms (continuous). Each preserved the final visible Article. All 19
+throttled scenarios passed, including folder switching with pending writes.
+
+Running one rapid scenario at a time with the same two peer tabs and
+delayed writes gave 1,594 ms Expanded, 2,342 ms portrait and 1,760 ms
+Reader recovery. All nine checkpoints passed. The two 1,008-Article final
+traversals passed 48/48 checks, persisted every read and first exposure,
+and ended at zero unread. Expanded / portrait measured 56.9 / 59.0 FPS,
+38 / 37 MiB peak heap and 1,988 / 1,979 ms settling p95. An interim
+portrait run overlapping client coverage recorded all reads but missed
+one first exposure. That discrepancy did not recur in the final run.

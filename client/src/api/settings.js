@@ -1,7 +1,18 @@
 import api from './client';
 
-export const fetchSettings = () =>
-  api.get('/setting');
+export const fetchSettings = ({ startup = false } = {}) =>
+  startup ? api.get('/setting', { params: { startup: true } }) : api.get('/setting');
+
+// The validation request owns login failures. Never install a bootstrap token on shared defaults.
+export const preloadSettings = token =>
+  api.get('/setting', {
+    params: { startup: true },
+    headers: { Authorization: `Bearer ${token}` },
+    suppressGlobalError: true
+  }).then(response => response.data).catch(() => null);
+
+export const fetchReadingCapabilities = () =>
+  api.get('/setting/capabilities', { suppressGlobalError: true });
 
 export const fetchArchivingSettings = () => api.get('/setting/archiving');
 export const saveArchivingSettings = settings => api.put('/setting/archiving', settings);

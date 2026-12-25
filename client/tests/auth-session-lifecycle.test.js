@@ -6,11 +6,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { deferred } from './helpers/deferred.js';
 import App from '../src/App.vue';
 import api, { setAuthToken } from '../src/api/client.js';
+import { preloadSettings } from '../src/api/settings.js';
 import * as authApi from '../src/api/auth';
 import { loadAppShell } from '../src/services/appShellLoader.js';
 import { useAuthStore } from '../src/store/auth.js';
 
+vi.mock('../src/api/settings.js', () => ({ preloadSettings: vi.fn().mockResolvedValue(null) }));
+
 vi.mock('../src/api/auth', () => ({
+  getAuthConfiguration: vi.fn().mockResolvedValue({}),
   developmentLogin: vi.fn(),
   login: vi.fn(),
   register: vi.fn(),
@@ -83,7 +87,7 @@ describe('authentication lifecycle', () => {
 
     await App.methods.checkSession.call(context);
 
-    expect(authApi.validateSession).toHaveBeenCalledWith('saved-token');
+    expect(authApi.validateSession).toHaveBeenCalledWith('saved-token', { identityOnly: true });
     expect(context.authStore.token).toBe('saved-token');
     expect(context.authStore.role).toBe('admin');
     expect(context.authStore.userId).toBe(7);
@@ -140,7 +144,8 @@ describe('authentication lifecycle', () => {
     const sessionCheck = App.methods.checkSession.call(context);
 
     expect(loadAppShell).toHaveBeenCalledOnce();
-    expect(authApi.validateSession).toHaveBeenCalledWith('saved-token');
+    expect(preloadSettings).toHaveBeenCalledExactlyOnceWith('saved-token');
+    expect(authApi.validateSession).toHaveBeenCalledWith('saved-token', { identityOnly: true });
     expect(context.isAuthenticated).toBe(false);
 
     validation.resolve({ user: { role: 'user' } });
@@ -149,7 +154,9 @@ describe('authentication lifecycle', () => {
     expect(context.isAuthenticated).toBe(true);
   });
 
-  it('mounts the preloaded shell only after validation succeeds', async () => {
+  it('mounts the shell after validation without waiting for login configuration', async () => {
+    const configuration = deferred();
+    authApi.getAuthConfiguration.mockReturnValueOnce(configuration.promise);
     const validation = deferred();
     const shell = deferred();
     vi.spyOn(Cookies, 'get').mockReturnValue('saved-token');
@@ -173,6 +180,8 @@ describe('authentication lifecycle', () => {
     await flushPromises();
 
     expect(wrapper.get('[data-test="app-shell"]').text()).toBe('Reader');
+    configuration.resolve({});
+    await flushPromises();
     expect(loadAppShell.mock.results[0].value).toBe(shell.promise);
     expect(loadAppShell.mock.results.at(-1).value).toBe(shell.promise);
 
