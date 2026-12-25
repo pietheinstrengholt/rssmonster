@@ -442,12 +442,29 @@ describe('article_enrichment processing-job handler', () => {
     expect(JSON.stringify(logger.log.mock.calls)).not.toContain('private article body');
   });
 
+  it.each(['INFERENCE_UNAVAILABLE', 'INFERENCE_CIRCUIT_OPEN'])(
+    'preserves the final attempt while %s blocks inference', async code => {
+      const { article, job } = await createTarget({ jobOverrides: { attempts: 3, maxAttempts: 3 } });
+      mocked.analyzeArticleContent.mockRejectedValue(Object.assign(new Error('offline'), {
+        code, retryAfterMs: 90000
+      }));
+      const start = Date.now();
+      const result = await executeClaimedProcessingJob(job);
+      expect(result.status).toBe('pending');
+      expect(result.lifecycle.deferred).toBe(true);
+      expect((await job.reload()).attempts).toBe(2);
+      expect(job.availableAt.getTime()).toBeGreaterThanOrEqual(start + 89000);
+      expect(job.leaseOwner).toBeNull();
+      expect((await article.reload()).aiAnalysisStatus).not.toBe('failed');
+    }
+  );
+
   it('dead-letters an exhausted attempt and marks only the guarded article version failed', async () => {
     const { article, job } = await createTarget({
       jobOverrides: { attempts: 3, maxAttempts: 3 }
     });
-    mocked.analyzeArticleContent.mockRejectedValue(Object.assign(new Error('provider unavailable'), {
-      code: 'INFERENCE_UNAVAILABLE'
+    mocked.analyzeArticleContent.mockRejectedValue(Object.assign(new Error('execution timed out'), {
+      code: 'INFERENCE_TIMEOUT'
     }));
 
     await expect(executeClaimedProcessingJob(job)).resolves.toMatchObject({ status: 'dead' });

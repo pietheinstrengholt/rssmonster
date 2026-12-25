@@ -56,6 +56,53 @@ Within the same explicit priority, claims prefer the newest job first. This make
 articles visible with completed analysis before an older backlog is drained. A database-visible
 crawl lease pauses new AI-worker claims while embedding and semantic graph work is active.
 
+## Inference outages and recovery
+
+When an Article enrichment or semantic label job receives
+`INFERENCE_UNAVAILABLE` (including queue saturation) or
+`INFERENCE_CIRCUIT_OPEN`, the worker defers that job type. Under the live
+owner's lease the queue returns the job to pending, releases the lease,
+refunds only that claim and sets `availableAt` at least 30 seconds ahead.
+A longer provider or circuit retry delay takes precedence. The failure
+remains visible in diagnostics. Execution timeouts, malformed output,
+persistence errors and expired leases retain their existing handling.
+
+Each worker tracks its own pause by job type. Other types can still run.
+After the cooldown the worker refreshes the existing inference status
+(health, readiness and capability probes). If the dependency remains down
+the worker waits another 30 seconds before probing again. Once ready, it
+tries one job of the affected type before allowing normal concurrency.
+Disabled or removed configurations can reach the existing obsolete-job
+checks. The health file includes `inferencePausedUntil` keyed by job type
+with Unix timestamps in milliseconds. An empty map means no active cooldown.
+A pause is distinct from a stale worker heartbeat.
+
+Restarting a worker clears its local pause. Database retry times and attempt
+counts survive restarts. Multiple workers can each observe an initial failure
+and probe independently. Work already in flight can finish under its lease.
+
+### Inspecting and retrying an outage
+
+Check readiness and capacity first. From `server/`, inspect the affected
+owner's jobs before selecting exact IDs. These examples use shell variables
+for the intended owner and job.
+
+```bash
+npm run jobs:operator -- list-dead --user-id "$OWNER_ID" --type article_enrichment --error-code ARTICLE_ENRICHMENT_UNAVAILABLE --limit 20
+```
+
+Only after reviewing the targets and authorizing recovery, run the following
+write operation. Repeat `--job-id` for up to 100 reviewed jobs per request.
+
+```bash
+npm run jobs:operator -- requeue-dead --user-id "$OWNER_ID" --job-id "$JOB_ID" --error-code ARTICLE_ENRICHMENT_UNAVAILABLE
+```
+
+The optional error filter is checked again under the transaction lock along
+with ownership and dead status. Existing Article revision guards still apply.
+Compare requested and requeued totals and monitor the backlog before another
+batch. The worker does not automatically reopen historical dead jobs.
+
 ## Behavior-driven personalization refresh
 
 Normal Article actions and Fever/GReader saved mutations use

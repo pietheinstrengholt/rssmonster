@@ -216,8 +216,11 @@ export const executeClaimedProcessingJob = async (job, {
           cause: caughtError
         });
     const retryable = error.retryable !== false;
+    const dependencyError = ['article_enrichment', 'semantic_label'].includes(rowValue(job, 'type'))
+      && ['INFERENCE_CIRCUIT_OPEN', 'INFERENCE_UNAVAILABLE'].includes(error.cause?.code);
+    const deferMs = dependencyError ? Math.max(30_000, error.cause.retryAfterMs || 0) : 0;
     const lifecycle = retryable
-      ? await retryProcessingJob(identity, error)
+      ? await retryProcessingJob(identity, error, { deferMs })
       : {
           updated: await deadLetterProcessingJob(identity, error),
           status: 'dead'

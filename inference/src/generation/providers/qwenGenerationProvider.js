@@ -103,6 +103,7 @@ export const createQwenGenerationProvider = ({
       () => runGeneration(input),
       {
         priority: LOCAL_INFERENCE_PRIORITIES.generation,
+        signal,
         requestId,
         operation
       }

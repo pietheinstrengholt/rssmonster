@@ -81,6 +81,18 @@ describe('processing job operational services', () => {
     expect(snapshot.oldestPendingJobAgeMs).toBeGreaterThanOrEqual(0);
   });
 
+  it('applies the operator error filter at inspection and again under lock', async () => {
+    const errorCode = 'ARTICLE_ENRICHMENT_UNAVAILABLE';
+    const job = await createJob({ status: 'dead', lastErrorCode: errorCode });
+    await createJob({ status: 'dead', lastErrorCode: 'ARTICLE_ENRICHMENT_INVALID_RESULT' });
+    await createJob({ userId: otherUser.id, status: 'dead', lastErrorCode: errorCode });
+    expect(await listDeadProcessingJobs({ userId: user.id, errorCode })).toMatchObject([{ id: job.id }]);
+    await job.update({ lastErrorCode: 'ARTICLE_ENRICHMENT_INVALID_RESULT' });
+    expect(await requeueDeadProcessingJobs({ userId: user.id, jobIds: [job.id], errorCode }))
+      .toMatchObject({ requeuedCount: 0 });
+    expect((await job.reload()).status).toBe('dead');
+  });
+
   it('lists one owned bounded dead-job set without returning payloads', async () => {
     const owned = await createJob({
       status: 'dead',

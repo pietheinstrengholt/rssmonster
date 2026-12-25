@@ -99,6 +99,7 @@ export const createEmbeddingService = ({
       return config.provider === 'local'
         ? runLocalInference(providerOperation, {
             priority: LOCAL_INFERENCE_PRIORITIES.embedding,
+            signal,
             requestId,
             operation: 'embeddings'
           })

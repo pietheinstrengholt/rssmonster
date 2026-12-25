@@ -124,6 +124,7 @@ export const createModernBertArticleScoringProvider = ({
         () => runScoring(input),
         {
           priority: LOCAL_INFERENCE_PRIORITIES.scoring,
+          signal,
           requestId,
           operation
         }

@@ -53,6 +53,40 @@ describe('AI worker', () => {
     });
   });
 
+  it('blocks enrichment for a 30-minute outage, keeps unrelated jobs eligible and probes one job', async () => {
+    const type = 'article_enrichment';
+    let now = 0;
+    const snapshots = [];
+    const claims = [];
+    const dependencies = dependenciesFor({
+      inferenceReady: vi.fn(async () => now >= 1_800_000),
+      claimProcessingJobs: async options => {
+        claims.push(options);
+        if (claims.length === 1) return [{ type }];
+        if (now < 1_800_000) {
+          now += 30000;
+          return [];
+        }
+        if (claims.length > 62) void worker.shutdown();
+        return claims.length === 62 ? [{ type }] : [];
+      },
+      executeProcessingJob: vi.fn()
+        .mockResolvedValueOnce({ status: 'pending', lifecycle: { deferred: true, availableAt: new Date(30000) } })
+        .mockResolvedValue({ status: 'succeeded' })
+    });
+    const worker = createAiWorker({
+      now: () => now, config: config({ concurrency: 1 }), loadDependencies: async () => dependencies,
+      logger: { error: vi.fn(), log: vi.fn() }, registerProcessHandlers: false,
+      healthReporter: state => snapshots.push(state)
+    });
+    await worker.start();
+    expect(claims.slice(1, 61).every(o => o.excludeTypes?.includes(type))).toBe(true);
+    expect(dependencies.inferenceReady).toHaveBeenCalledTimes(60);
+    expect(claims[61]).toEqual({ limit: 1, probeType: type });
+    expect(snapshots.some(state => state.inferencePausedUntil?.[type])).toBe(true);
+    expect(snapshots.at(-1).inferencePausedUntil).toEqual({});
+  });
+
   it('pauses claims during the database-visible crawl lease and resumes afterward', async () => {
     const job = { id: 'job-after-crawl' };
     const dependencies = dependenciesFor({

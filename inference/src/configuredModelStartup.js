@@ -18,9 +18,19 @@ export const initializeConfiguredModels = async ({
   const { EMBEDDING: embeddingConfig, CLASSIFICATION: articleScoringConfig, GENERATION: generationConfig } =
     validateProviderConfiguration(environment, logger);
   const loadedModels = [];
+  const initialize = async (capability, provider) => {
+    const started = performance.now();
+    const rss = process.memoryUsage.rss();
+    await provider.initialize();
+    logger.log('[INFERENCE] model initialization', {
+      capability,
+      durationMs: Math.round(performance.now() - started),
+      rssDelta: process.memoryUsage.rss() - rss
+    });
+  };
 
   if (embeddingConfig.provider === 'local') {
-    await embeddingService.initialize();
+    await initialize('embedding', embeddingService);
     const info = embeddingService.getInfo();
     requireLoadedModel(info.loaded, 'embedding');
     loadedModels.push({ provider: 'qwen', model: info.model, loaded: info.loaded });
@@ -30,7 +40,7 @@ export const initializeConfiguredModels = async ({
   }
 
   if (generationConfig.provider === 'local') {
-    await generationProvider.initialize();
+    await initialize('generation', generationProvider);
     const metadata = generationProvider.getMetadata();
     const loaded = generationProvider.isLoaded();
     requireLoadedModel(loaded, 'generation');
@@ -41,7 +51,7 @@ export const initializeConfiguredModels = async ({
   }
 
   if (articleScoringConfig.provider === 'local') {
-    await articleScoringProvider.initialize();
+    await initialize('scoring', articleScoringProvider);
     const metadata = articleScoringProvider.getMetadata();
     const loaded = articleScoringProvider.isLoaded();
     requireLoadedModel(loaded, 'article scoring');

@@ -19,6 +19,13 @@ describe('processing job operator command', () => {
     });
   });
 
+  it('accepts a failure code without relaxing explicit retry targets', () => {
+    const args = ['requeue-dead', '--user-id', '4', '--error-code', 'ARTICLE_ENRICHMENT_UNAVAILABLE'];
+    expect(() => parseProcessingJobOperatorArguments(args)).toThrow(/explicit --job-id/);
+    expect(parseProcessingJobOperatorArguments([...args, '--job-id', 'job-a']))
+      .toMatchObject({ errorCode: 'ARTICLE_ENRICHMENT_UNAVAILABLE' });
+  });
+
   it('supports bounded dead-job inspection filters', () => {
     expect(parseProcessingJobOperatorArguments([
       'list-dead', '--user-id', '7', '--type', 'semantic_label', '--limit', '10'

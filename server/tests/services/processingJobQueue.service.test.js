@@ -124,6 +124,19 @@ describe('processing job queue', () => {
     })).toBe(0);
   });
 
+  it('leaves paused jobs unclaimed and admits only one matching recovery probe', async () => {
+    const type = 'article_enrichment';
+    const blocked = (await enqueue('blocked', { priority: 10 })).job;
+    await enqueue('label', { type: 'semantic_label' });
+    const options = { userId: user.id, now: NOW, limit: 1 };
+    const [label] = await claimProcessingJobs({ ...options, excludeTypes: [type] });
+    expect(label.type).toBe('semantic_label');
+    expect((await blocked.reload()).attempts).toBe(0);
+    await enqueue('other', { type: 'semantic_label', priority: 100 });
+    const [probe] = await claimProcessingJobs({ ...options, probeType: type });
+    expect(probe.id).toBe(blocked.id);
+  });
+
   it('claims only available work in priority order and increments attempts', async () => {
     const low = (await enqueue('low', { priority: 1 })).job;
     const high = (await enqueue('high', { priority: 10 })).job;

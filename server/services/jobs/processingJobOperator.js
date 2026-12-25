@@ -58,6 +58,7 @@ export const listDeadProcessingJobs = async ({
   userId,
   jobIds = null,
   type = null,
+  errorCode = null,
   limit = 20
 }) => {
   const normalizedUserId = positiveId(userId, 'userId');
@@ -67,6 +68,7 @@ export const listDeadProcessingJobs = async ({
       userId: normalizedUserId,
       status: 'dead',
       ...(normalizedJobIds ? { id: { [Op.in]: normalizedJobIds } } : {}),
+      ...(errorCode ? { lastErrorCode: errorCode } : {}),
       ...(type ? { type: String(type) } : {})
     },
     order: [['completedAt', 'DESC'], ['id', 'ASC']],
@@ -79,6 +81,7 @@ export const listDeadProcessingJobs = async ({
 export const requeueDeadProcessingJobs = async ({
   userId,
   jobIds,
+  errorCode = null,
   availableAt = new Date()
 }) => sequelize.transaction(async transaction => {
   const normalizedUserId = positiveId(userId, 'userId');
@@ -87,6 +90,7 @@ export const requeueDeadProcessingJobs = async ({
     where: {
       id: { [Op.in]: normalizedJobIds },
       userId: normalizedUserId,
+      ...(errorCode ? { lastErrorCode: errorCode } : {}),
       status: 'dead'
     },
     order: [['id', 'ASC']],

@@ -1,3 +1,4 @@
+import { startResourceMonitor } from './resourceMonitor.js';
 import dotenv from 'dotenv';
 import { pathToFileURL } from 'node:url';
 import { getConfig } from './config/config.js';
@@ -61,6 +62,7 @@ export const startServer = async (options = {}) => {
   console.log(`[INFERENCE] Listening on http://${host}:${server.address?.()?.port ?? port}`);
   options.onListening?.(server);
   server.removeListener?.('error', rejectListening);
+  server.once('close', startResourceMonitor());
   app.locals.readiness.announce();
   void checkGenerationHandshake();
   void checkAssistantHandshake();

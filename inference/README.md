@@ -19,7 +19,9 @@ The server and inference service now use an explicit reliability contract:
 - Client cancellation is propagated to Qwen embeddings and generation and to
   ModernBERT scoring. Pending work is removed before it starts; already-running
   native work remains accounted for until it settles because Transformers.js
-  execution cannot be interrupted safely.
+  execution cannot be interrupted safely. This includes requests already
+  admitted by a provider but still waiting at the shared local model gate.
+  Cancelling those requests removes them before native work begins.
 - Local Qwen embeddings and generation and ModernBERT scoring use
   concurrency-one bounded FIFO queues. Saturated queues reject immediately with HTTP `503`,
   `Retry-After: 5`, and `{"error":"inference_queue_full"}`.
@@ -42,6 +44,32 @@ The server and inference service now use an explicit reliability contract:
 
 Production startup loads `inference/.env` before provider singletons are
 created, ensuring model, dtype, provider, and queue settings take effect.
+
+## Resource diagnostics
+
+Local model startup logs the capability, elapsed milliseconds and change
+in process RSS in bytes for each initialization. Other allocations and
+garbage collection can affect that delta.
+
+The inference listener emits an aggregate resource record every minute.
+The timer is unreferenced and stops when the listener closes. The record
+contains no request IDs, Article data, prompts, model output or credentials.
+
+- `elapsedMs` is the actual sample duration. `cpuCores` divides process user
+  and system CPU time by elapsed time, including work on native threads.
+- `rss`, `heapUsed` and `external` are process memory samples in bytes.
+  They overlap and must not be summed.
+- `loopUtilization` is a fraction. `loopDelayP95Ms` and `loopDelayMaxMs`
+  measure event-loop delay at 20 ms resolution.
+- `local` groups operations that settled during the interval by embedding,
+  scoring or generation. `executions` includes failed work that started.
+  Divide by elapsed time for throughput. `waitMs` and `executionMs` are
+  accumulated time waiting at the shared gate and running the local task,
+  respectively. A task crossing a sample boundary reports its whole time
+  when it settles. Provider FIFO wait is separate in the debug queue logs.
+
+Use these measurements alongside worker queue depth and job completion
+rates. A single Article may require multiple local model operations.
 
 ## Providers and configuration
 

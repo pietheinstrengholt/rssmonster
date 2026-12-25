@@ -70,6 +70,7 @@ export class InferenceQueueAbortError extends Error {
 export const createInferenceWorkQueue = ({
   concurrency = 1,
   maximumPending,
+  cancelPendingOnly = false,
   onEvent = () => {},
   now = Date.now
 } = {}) => {
@@ -138,6 +139,8 @@ export const createInferenceWorkQueue = ({
   };
 
   const startJob = job => {
+    // The outer provider queue owns caller cancellation once native execution starts.
+    if (cancelPendingOnly) removeAbortListener(job);
     job.state = 'running';
     running += 1;
     job.startedAt = now();

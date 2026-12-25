@@ -69,14 +69,16 @@ const loadAiWorkerDependencies = async () => {
     processingHandlers,
     processingObservability,
     crawlPriority,
-    personalizationScheduler
+    personalizationScheduler,
+    inferenceStatus
   ] = await Promise.all([
     import('../../models/index.js'),
     import('../../services/jobs/processingJobQueue.js'),
     import('../../services/jobs/processingJobHandlers.js'),
     import('../../services/jobs/processingJobObservability.js'),
     import('../../services/jobs/crawlPriorityLease.js'),
-    import('../../services/jobs/personalizationRefreshScheduler.js')
+    import('../../services/jobs/personalizationRefreshScheduler.js'),
+    import('../../services/inference/status.js')
   ]);
 
   try {
@@ -89,6 +91,11 @@ const loadAiWorkerDependencies = async () => {
   }
 
   return {
+    inferenceReady: async () => {
+      const status = await inferenceStatus.getInferenceStatus({ refresh: true });
+      // Disabled features must still reach the handlers' obsolete-job checks.
+      return status.ready || ['disabled', 'not_configured'].includes(status.state);
+    },
     claimProcessingJobs: processingQueue.claimProcessingJobs,
     closeDatabase: () => db.sequelize.close(),
     databaseDialect: db.sequelize.getDialect(),
@@ -109,6 +116,7 @@ export const createAiWorker = ({
   loadDependencies = loadAiWorkerDependencies,
   logger = console,
   registerProcessHandlers = true,
+  now = Date.now,
   healthReporter
 } = {}) => {
   let dependencies;
@@ -123,6 +131,8 @@ export const createAiWorker = ({
   let healthReportPromise = Promise.resolve();
   const inFlightJobs = new Set();
   const abortController = new AbortController();
+  const pausedUntil = new Map();
+  const recovering = new Set();
   const health = {
     status: 'starting',
     consecutiveFailures: 0,
@@ -136,7 +146,11 @@ export const createAiWorker = ({
 
   const reportHealth = async explicitStatus => {
     if (!healthReporter) return;
-    const snapshot = { ...health, ...(explicitStatus ? { status: explicitStatus } : {}) };
+    const snapshot = {
+      ...health,
+      inferencePausedUntil: Object.fromEntries(pausedUntil),
+      ...(explicitStatus ? { status: explicitStatus } : {})
+    };
     healthReportPromise = healthReportPromise
       .catch(() => {})
       .then(() => healthReporter(snapshot));
@@ -152,6 +166,34 @@ export const createAiWorker = ({
   }).finally(() => {
     wakeSleep = undefined;
   });
+
+  // Check readiness once per cooldown. Only the affected job types stop competing for leases.
+  const claimAvailableJobs = async () => {
+    const due = [...pausedUntil].filter(([, until]) => until <= now());
+    if (due.length) {
+      const ready = await dependencies.inferenceReady().catch(() => false);
+      for (const [type, until] of due) {
+        if (stopping) return [];
+        if (pausedUntil.get(type) !== until) continue;
+        if (!ready) {
+          pausedUntil.set(type, now() + 30_000);
+          continue;
+        }
+        // Admit one trial for this capability, even if unrelated work has higher priority.
+        const jobs = await dependencies.claimProcessingJobs({ limit: 1, probeType: type });
+        if (pausedUntil.get(type) === until) pausedUntil.delete(type);
+        if (jobs.length) {
+          recovering.add(type);
+          return jobs;
+        }
+      }
+    }
+    const excludeTypes = [...pausedUntil.keys(), ...recovering];
+    return dependencies.claimProcessingJobs({
+      limit: effectiveConcurrency - inFlightJobs.size,
+      ...(excludeTypes.length ? { excludeTypes } : {})
+    });
+  };
 
   const interruptSleep = () => {
     wakeSleep?.();
@@ -195,12 +237,19 @@ export const createAiWorker = ({
   };
 
   const trackJob = job => {
+    const trial = recovering.has(job.type);
     const task = Promise.resolve()
       .then(() => dependencies.executeProcessingJob(job, {
         signal: abortController.signal,
         logger
       }))
       .then(result => {
+        if (result?.lifecycle?.deferred) {
+          const until = result.lifecycle.availableAt.getTime();
+          pausedUntil.set(job.type, Math.max(until, pausedUntil.get(job.type) || 0));
+          health.status = 'paused';
+          return;
+        }
         health.consecutiveFailures = result?.status === 'succeeded'
           ? 0
           : health.consecutiveFailures + 1;
@@ -219,6 +268,7 @@ export const createAiWorker = ({
           `status="abnormal" errorCode=${JSON.stringify(errorCode)}`);
       })
       .finally(() => {
+        if (trial) recovering.delete(job.type);
         inFlightJobs.delete(task);
         health.inFlight = inFlightJobs.size;
         interruptSleep();
@@ -338,9 +388,7 @@ export const createAiWorker = ({
           health.status = 'running';
           health.lastAttemptAt = new Date().toISOString();
           await reportHealth();
-          const jobs = await dependencies.claimProcessingJobs({
-            limit: effectiveConcurrency - inFlightJobs.size
-          });
+          const jobs = await claimAvailableJobs();
           if (stopping) break;
           if (jobs.length) {
             health.consecutiveFailures = 0;
@@ -348,7 +396,7 @@ export const createAiWorker = ({
             jobs.forEach(trackJob);
             continue;
           }
-          health.status = 'healthy';
+          health.status = pausedUntil.size ? 'paused' : 'healthy';
           health.consecutiveFailures = 0;
           health.lastSuccessAt = new Date().toISOString();
         } catch (error) {

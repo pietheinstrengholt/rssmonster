@@ -19,6 +19,7 @@ const optionValues = argv => {
     index++;
     if (option === '--user-id') options.userId = value;
     else if (option === '--job-id') options.jobIds.push(value);
+    else if (option === '--error-code') options.errorCode = value;
     else if (option === '--type') options.type = value;
     else if (option === '--limit') options.limit = value;
     else throw new Error(`Unknown option: ${option}`);
@@ -37,13 +38,13 @@ export const parseProcessingJobOperatorArguments = argv => {
     throw new Error('requeue-dead requires at least one explicit --job-id');
   }
   if (command === 'requeue-dead' && (options.type || options.limit)) {
-    throw new Error('requeue-dead accepts only --user-id and explicit --job-id targets');
+    throw new Error('requeue-dead does not support --type or --limit');
   }
   return { command, ...options };
 };
 
 export const runProcessingJobOperator = async (argv = process.argv.slice(2)) => {
-  const { command, userId, jobIds, type, limit } = parseProcessingJobOperatorArguments(argv);
+  const { command, userId, jobIds, type, limit, errorCode } = parseProcessingJobOperatorArguments(argv);
   await db.sequelize.authenticate();
   try {
     return command === 'list-dead'
@@ -51,9 +52,10 @@ export const runProcessingJobOperator = async (argv = process.argv.slice(2)) => 
           userId,
           jobIds,
           type,
+          errorCode,
           limit: limit || 20
         })
-      : await requeueDeadProcessingJobs({ userId, jobIds });
+      : await requeueDeadProcessingJobs({ userId, jobIds, errorCode });
   } finally {
     await db.sequelize.close();
   }

@@ -178,6 +178,8 @@ export const enqueueProcessingJob = async ({
 
 // Atomically locks and leases one stable, bounded batch of available jobs.
 export const claimProcessingJobs = async ({
+  probeType = null,
+  excludeTypes = [],
   userId = null,
   limit = 10,
   now = new Date(),
@@ -196,7 +198,11 @@ export const claimProcessingJobs = async ({
         isolationLevel: Sequelize.Transaction.ISOLATION_LEVELS.READ_COMMITTED
       }, async transaction => {
         const jobs = await ProcessingJob.findAll({
-          where: buildClaimableProcessingJobWhere({ userId, now: normalizedNow }),
+          where: {
+            ...buildClaimableProcessingJobWhere({ userId, now: normalizedNow }),
+            ...(probeType ? { type: probeType } : {}),
+            ...(excludeTypes.length ? { type: { [Op.notIn]: excludeTypes } } : {})
+          },
           // Newer work wins within a priority band so freshly ingested articles are
           // enriched before an older backlog. availableAt remains an eligibility gate.
           order: [['priority', 'DESC'], ['createdAt', 'DESC'], ['id', 'DESC']],
@@ -325,12 +331,15 @@ export const retryProcessingJob = async ({ jobId, userId, leaseOwner }, error, o
     });
     if (!job) return { updated: false };
 
-    const terminal = Number(job.attempts) >= Number(job.maxAttempts);
+    // A dependency outage prevented execution. Refund only this live lease's claim.
+    const deferred = options.deferMs > 0;
+    const terminal = !deferred && Number(job.attempts) >= Number(job.maxAttempts);
     const availableAt = terminal
       ? null
-      : new Date(normalizedNow.getTime() + processingJobRetryDelayMs(job.attempts, options));
+      : new Date(normalizedNow.getTime() + (options.deferMs || processingJobRetryDelayMs(job.attempts, options)));
     const updates = {
       status: terminal ? 'dead' : 'pending',
+      ...(deferred ? { attempts: Math.max(0, job.attempts - 1) } : {}),
       leaseOwner: null,
       leaseUntil: null,
       ...errorDetails(error),
@@ -342,6 +351,7 @@ export const retryProcessingJob = async ({ jobId, userId, leaseOwner }, error, o
     return {
       updated: true,
       status: updates.status,
+      ...(deferred ? { deferred: true } : {}),
       availableAt,
       attempts: Number(job.attempts)
     };
