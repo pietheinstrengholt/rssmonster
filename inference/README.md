@@ -248,6 +248,16 @@ Start normally:
 npm start
 ```
 
+Local embedding, Article scoring and generation sessions accept an optional
+`INFERENCE_CPU_THREADS` setting. Use a whole number from 1 through the available
+parallelism reported by Node. Unset or empty keeps ONNX Runtime's automatic
+selection. Restart inference after changing it. This controls threads within an
+operation in each session. Tokenization, other native threads and concurrent
+processes can still consume additional CPU. Remote providers are unaffected.
+
+Measure with `npm run benchmark -- inference` from the repository root before
+choosing a value. See [benchmark isolation](../docs/contributing.md#isolate-performance-benchmarks).
+
 By default the service listens at `http://127.0.0.1:3001`. Configure the listener with `INFERENCE_HOST` and `INFERENCE_PORT`. Configure model storage with `INFERENCE_MODEL_CACHE_DIR`, the maximum embedding batch size with `EMBEDDING_MAX_BATCH_SIZE`, and the local embedding pending-work bound with `EMBEDDING_QUEUE_MAX_PENDING`.
 
 ## Endpoints

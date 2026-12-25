@@ -3,6 +3,7 @@ import {
   getArticleScoringConfig,
   getAssistantConfig,
   getConfig,
+  getLocalSessionOptions,
   getGenerationConfig,
   getEmbeddingConfig,
   getCompatibleClientOptions,
@@ -10,6 +11,16 @@ import {
 } from '../src/config/config.js';
 
 describe('inference config', () => {
+  it('preserves automatic model threading unless configured', () => {
+    expect(getLocalSessionOptions({})).toEqual({});
+    expect(getLocalSessionOptions({ INFERENCE_CPU_THREADS: '6' }, 8))
+      .toEqual({ session_options: { intraOpNumThreads: 6 } });
+  });
+
+  it.each(['0', '-1', '1.5', 'many', '99999999999'])('rejects invalid thread count %s', value => {
+    expect(() => getLocalSessionOptions({ INFERENCE_CPU_THREADS: value })).toThrow(/INFERENCE_CPU_THREADS/);
+  });
+
   it('uses loopback defaults', () => {
     expect(getConfig({})).toEqual({ host: '127.0.0.1', port: 3001 });
   });

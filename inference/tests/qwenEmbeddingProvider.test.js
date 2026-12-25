@@ -85,4 +85,10 @@ describe('Qwen3 embedding provider', () => {
       { dtype: 'fp32', device: 'cpu' }
     );
   });
+
+  it('passes the configured thread budget to the local ONNX session', async () => {
+    const provider = createQwenEmbeddingProvider({ environment: { INFERENCE_CPU_THREADS: '1' } });
+    await provider.initialize();
+    expect(pipelineMock.mock.calls.at(-1).at(-1).session_options).toEqual({ intraOpNumThreads: 1 });
+  });
 });

@@ -1,5 +1,5 @@
 import { pipeline } from '@huggingface/transformers';
-import { getArticleScoringConfig } from '../../config/config.js';
+import { getLocalSessionOptions, getArticleScoringConfig } from '../../config/config.js';
 import { configureModelCache } from '../../embeddings/modelCache.js';
 import { logInferenceDebug } from '../../debug.js';
 import { createInferenceWorkQueue } from '../../queue/inferenceWorkQueue.js';
@@ -50,18 +50,19 @@ const scoreResult = (result, dimension) => {
   return bucketScore(weightedScore);
 };
 
-const defaultDependencies = {
+const defaultDependencies = environment => ({
   configureCache: configureModelCache,
   loadClassifier: (modelId, dtype) => pipeline('zero-shot-classification', modelId, {
     dtype,
-    device: MODEL_DEVICE
+    device: MODEL_DEVICE,
+    ...getLocalSessionOptions(environment)
   }),
   logger: console
-};
+});
 
 export const createModernBertArticleScoringProvider = ({
   environment = process.env,
-  dependencies = defaultDependencies
+  dependencies = defaultDependencies(environment)
 } = {}) => {
   const config = getArticleScoringConfig({
     ...environment,

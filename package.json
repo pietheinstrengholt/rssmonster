@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "benchmark": "node scripts/benchmark.mjs",
+    "test:benchmark": "node --test scripts/benchmark.test.mjs",
     "dev": "npx concurrently --kill-others --names server,client,inference,worker,ai-worker,webhook-worker \"npm --prefix server run dev\" \"npm --prefix client run dev\" \"npm --prefix inference run dev\" \"npm --prefix server run start:worker\" \"npm --prefix server run start:ai-worker\" \"npm --prefix server run start:webhook-worker\""
   }
 }

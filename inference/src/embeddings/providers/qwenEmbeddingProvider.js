@@ -1,23 +1,24 @@
 import { pipeline } from '@huggingface/transformers';
-import { getEmbeddingConfig } from '../../config/config.js';
+import { getLocalSessionOptions, getEmbeddingConfig } from '../../config/config.js';
 import { configureModelCache } from '../modelCache.js';
 
 const MODEL_DTYPE = 'fp32';
 const MODEL_DEVICE = 'cpu';
 const MAX_INPUT_TOKENS = 32_768;
 
-const defaultDependencies = {
+const defaultDependencies = environment => ({
   configureCache: configureModelCache,
   loadExtractor: modelId => pipeline('feature-extraction', modelId, {
     dtype: MODEL_DTYPE,
-    device: MODEL_DEVICE
+    device: MODEL_DEVICE,
+    ...getLocalSessionOptions(environment)
   }),
   logger: console
-};
+});
 
 export const createQwenEmbeddingProvider = ({
   environment = process.env,
-  dependencies = defaultDependencies
+  dependencies = defaultDependencies(environment)
 } = {}) => {
   const config = getEmbeddingConfig({ ...environment, EMBEDDING_PROVIDER: 'local' });
   const metadata = Object.freeze({

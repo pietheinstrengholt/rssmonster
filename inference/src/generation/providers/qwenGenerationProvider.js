@@ -2,7 +2,7 @@ import {
   AutoProcessor,
   Qwen3_5ForConditionalGeneration
 } from '@huggingface/transformers';
-import { getGenerationConfig } from '../../config/config.js';
+import { getLocalSessionOptions, getGenerationConfig } from '../../config/config.js';
 import { configureModelCache } from '../../embeddings/modelCache.js';
 import { logInferenceDebug } from '../../debug.js';
 import { createInferenceWorkQueue } from '../../queue/inferenceWorkQueue.js';
@@ -22,7 +22,7 @@ const QUEUE_EVENT_STAGES = Object.freeze({
   rejected_full: 'overload_rejected'
 });
 
-const defaultDependencies = {
+const defaultDependencies = environment => ({
   configureCache: configureModelCache,
   loadProcessor: modelId => AutoProcessor.from_pretrained(modelId),
   loadModel: (modelId, dtype) => Qwen3_5ForConditionalGeneration.from_pretrained(modelId, {
@@ -31,14 +31,15 @@ const defaultDependencies = {
       vision_encoder: dtype,
       decoder_model_merged: dtype
     },
-    device: MODEL_DEVICE
+    device: MODEL_DEVICE,
+    ...getLocalSessionOptions(environment)
   }),
   logger: console
-};
+});
 
 export const createQwenGenerationProvider = ({
   environment = process.env,
-  dependencies = defaultDependencies
+  dependencies = defaultDependencies(environment)
 } = {}) => {
   const config = getGenerationConfig({ ...environment, GENERATION_PROVIDER: 'local' });
   let processor;

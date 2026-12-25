@@ -1,3 +1,5 @@
+import { availableParallelism } from 'node:os';
+
 const DEFAULT_HOST = '127.0.0.1';
 const DEFAULT_PORT = 3001;
 const DEFAULT_OPENAI_EMBEDDING_MODEL = 'text-embedding-3-small';
@@ -16,6 +18,17 @@ const DEFAULT_MODERNBERT_QUEUE_MAX_PENDING = 4;
 const DEFAULT_GENERATION_MODEL = 'onnx-community/Qwen3.5-0.8B-ONNX';
 const DEFAULT_GENERATION_DTYPE = 'q4';
 const DEFAULT_GENERATION_QUEUE_MAX_PENDING = 4;
+
+// Preserve ONNX Runtime's default thread selection when no CPU budget is configured.
+export const getLocalSessionOptions = (environment, capacity = availableParallelism()) => {
+  const value = environment.INFERENCE_CPU_THREADS;
+  if (value === undefined || value === '') return {};
+  const threads = Number(value);
+  if (!Number.isInteger(threads) || threads < 1 || threads > capacity) {
+    throw new Error(`INFERENCE_CPU_THREADS must be an integer between 1 and ${capacity}`);
+  }
+  return { session_options: { intraOpNumThreads: threads } };
+};
 
 const parsePort = value => {
   const port = Number(value ?? DEFAULT_PORT);

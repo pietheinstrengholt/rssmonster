@@ -85,6 +85,39 @@ image. Documentation uses the Jekyll build in
 dependencies installed, run `bundle exec jekyll build` from `docs`. Check relative
 links, images, and heading anchors when changing Markdown.
 
+## Isolate performance benchmarks
+
+Run one suite at a time from the repository root on an otherwise idle machine.
+Finish coverage, database tests, crawling and backlog recovery first. Record host
+capacity, swap use, service activity and the client build or model versions with
+the results. Run `npm run test:benchmark` to test the runner without loading models
+or opening browsers.
+
+- `npm run benchmark -- browser` uses two Chromium workers. Use
+  `npm run benchmark -- browser 1` for repeatable latency comparisons. Build the
+  client first with `npm run build --prefix client` and provide Playwright and
+  Chromium as described in the client browser tests (`PLAYWRIGHT_MODULE` and
+  `READING_BROWSER_EXECUTABLE` can point at existing installations). The 23
+  cases cover paced and continuous reading, mobile refresh, long lists and
+  Reader breakpoints. API responses use fixtures. These timings include browser
+  work and test instrumentation and cannot measure database or API latency.
+- `npm run benchmark -- inference` runs cached local models in separate, serial
+  processes without downloading weights. Export `INFERENCE_MODEL_CACHE_DIR`
+  if needed. The script reads the shell environment directly. It compares
+  automatic threading with 4, 6 and 8 threads where supported. Each run reports
+  load time, three timed calls after warm-up, average CPU cores during those
+  calls and peak process RSS so far. It checks repeatability within the run
+  without saving generated content or vectors. Measure live service RSS and
+  health separately under representative load before changing deployment defaults.
+
+The runner requires 20% available memory plus a starting allowance of 1 GiB per
+browser worker or 3 GiB for inference. It checks headroom before each case and
+every 500 ms during execution. Linux full memory stall pressure of 1% or higher
+over the 10-second window also stops the run where available. A failed probe
+cancels its siblings. These are sampled safeguards. They cannot prevent sudden
+allocation spikes or coordinate separately launched commands. Investigate
+resource contention before retrying an interrupted run.
+
 ## Submit a pull request
 
 Review `git diff` and `git status`, commit the intended files, push your branch

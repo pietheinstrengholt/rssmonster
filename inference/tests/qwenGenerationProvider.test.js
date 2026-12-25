@@ -297,4 +297,10 @@ describe('Qwen generation provider', () => {
       }
     );
   });
+
+  it('passes the configured thread budget to the local ONNX session', async () => {
+    const provider = createQwenGenerationProvider({ environment: { INFERENCE_CPU_THREADS: '1' } });
+    await provider.initialize();
+    expect(fromModel.mock.calls.at(-1).at(-1).session_options).toEqual({ intraOpNumThreads: 1 });
+  });
 });

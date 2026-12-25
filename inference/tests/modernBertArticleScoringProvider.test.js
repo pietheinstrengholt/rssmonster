@@ -254,4 +254,10 @@ describe('ModernBERT article scoring provider', () => {
       { dtype: 'q8', device: 'cpu' }
     );
   });
+
+  it('passes the configured thread budget to the local ONNX session', async () => {
+    const provider = createModernBertArticleScoringProvider({ environment: { INFERENCE_CPU_THREADS: '1' } });
+    await provider.initialize();
+    expect(pipelineMock.mock.calls.at(-1).at(-1).session_options).toEqual({ intraOpNumThreads: 1 });
+  });
 });
