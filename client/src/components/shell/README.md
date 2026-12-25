@@ -61,6 +61,8 @@ The connectivity notice is positioned by `.app-shell__overlay-host` inside `.app
 
 At the top of an active mobile or compact touch-tablet article collection, a resisted downward pull reloads the current database-backed article query and overview counts. The indicator says **Pull to reload articles** or **Release to reload articles**; no publisher feeds are fetched. The gesture preserves rendered articles while the request is active, keeps the toolbar visible, and never starts the longer feed-crawl workflow. Its indicator keeps zero flow height while visually translating the article collection by the revealed distance, preventing scroll-geometry changes while letting the articles follow the gesture.
 
+Only a successful pull shows **Articles reloaded**. A failed request shows **Could not reload articles**. Cancelled or superseded requests dismiss the indicator silently. Background reloads block new pulls without triggering gesture feedback.
+
 ## Structural naming and layers
 
 Shell and article layout selectors describe ownership rather than historical page positions:
@@ -138,7 +140,7 @@ Other areas of the application can request search focus through the shared focus
 
 ### Chat
 
-Chat is shown only when the server reports a configured assistant provider. Opening or closing it swaps the article area with the assistant through shared application state. Desktop clears the search draft when chat is toggled so a hidden article query does not compete with the assistant context.
+Chat is shown only when the server reports a configured assistant provider. Opening or closing it swaps the article area with the assistant through shared application state. Desktop clears the search draft when chat is toggled so a hidden article query does not compete with the assistant context. Each streamed snapshot updates the reactive message in place, so the latest text appears while the request is still open.
 
 ### Theme
 

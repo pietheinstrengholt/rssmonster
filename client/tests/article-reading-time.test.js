@@ -145,6 +145,28 @@ describe('eligible reading time', () => {
     expect(context.persistedVisibleDuration.has(1)).toBe(false);
   });
 
+  it('allows two independent first exposures while keeping a passed Article behind its own observation', async () => {
+    context.pool = new Set(); context.seenPersistenceAttempts = new Map();
+    context.selectionStore.effectiveMarkAsReadOnScroll = true;
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    context.selectionStore.currentSelection.grouping = 'none';
+    context.markArticleSeen.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    for (const id of [1, 2, 3]) {
+      const { root, content } = article(id, 0, 100);
+      root.getBoundingClientRect = content.getBoundingClientRect;
+      refreshAt(0);
+    }
+    const passed = context.addToPool(3);
+    expect(context.markArticleSeen.mock.calls.map(([id]) => id)).toEqual([1, 2]);
+    expect(context.markArticleSeen.mock.calls.every(([, , options]) => options.attentionOnly)).toBe(true);
+    first.resolve(true);
+    second.resolve(true);
+    await passed;
+    expect(context.markArticleSeen.mock.calls.map(([id]) => id)).toEqual([1, 2, 3, 3]);
+    expect(context.markArticleSeen).toHaveBeenLastCalledWith(3, 0, expect.objectContaining({ recordObservation: false }));
+  });
+
   it('records Headlines headline exposure once with zero reading seconds', async () => {
     const { root, content } = article(1, 0, 100, false);
     root.getBoundingClientRect = content.getBoundingClientRect;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { tokenizeSmartFolderQuery, hasExplicitUnreadFilter } from '../src/services/smartFolderPresentation.js';
 import {
   buildSmartFolderQuery,
   createEmptySmartFolderConfig,
@@ -6,10 +7,8 @@ import {
   parseSmartFolderQuery,
   parseSmartFolderScoreToken,
   quoteSmartFolderValue,
-  smartFolderQueryRequiresUnread,
-  stripSmartFolderQuotes,
-  tokenizeSmartFolderQuery
-} from '../src/components/settings/smartFolders/smartFolderQuery.js';
+  stripSmartFolderQuotes
+} from '../src/services/smartFolderQuery.js';
 
 describe('Smart Folder query domain', () => {
   it('round-trips a complete multiword tag name', () => {
@@ -65,7 +64,7 @@ describe('Smart Folder query domain', () => {
     ['unread:false unread:true', true],
     ['"unread:true"', false]
   ])('identifies the effective unread filter in %j', (query, expected) => {
-    expect(smartFolderQueryRequiresUnread(query)).toBe(expected);
+    expect(hasExplicitUnreadFilter(query)).toBe(expected);
   });
 
   it.each([
@@ -76,7 +75,7 @@ describe('Smart Folder query domain', () => {
     expect(parseSmartFolderScoreToken(token)).toBe(expected);
   });
 
-  it('parses every supported editor domain and preserves unknown tokens as free text', () => {
+  it('parses every supported editor domain and keeps structured rules separate from free text', () => {
     const config = parseSmartFolderQuery(
       'read:true saved:true openedOriginal:true hot:true firstSeen:12h '
       + 'tag:"machine learning" title:"Daily Brief" author:Jane language:nl '
@@ -103,7 +102,7 @@ describe('Smart Folder query domain', () => {
         title: 'Daily Brief',
         author: 'Jane',
         language: 'nl',
-        text: 'unknown:value free phrase'
+        text: 'free phrase'
       },
       scores: {
         quality: 0.8,

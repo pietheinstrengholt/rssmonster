@@ -128,9 +128,13 @@
 
         </fieldset>
 
-        <InlineActionError v-if="saveError" :message="saveError" :busy="saving" @retry="save" />
+        <div v-if="conflict" class="smart-folders-load-state smart-folders-load-state--error" role="alert">
+            <span>{{ saveError }}</span>
+            <button type="button" class="app-button app-button--secondary" @click="fetchSmartFolders">Discard draft and reload</button>
+        </div>
+        <InlineActionError v-else-if="saveError" :message="saveError" :busy="saving" @retry="save" />
     <div v-if="loaded" class="settings-action-footer">
-            <button class="app-button app-button--primary smart-folders-save" type="button" @click="save" :disabled="hasInvalidSmartFolders || saving" :aria-busy="saving ? 'true' : 'false'">{{ saving ? 'Saving…' : 'Save Changes' }}</button>
+            <button class="app-button app-button--primary smart-folders-save" type="button" @click="save" :disabled="hasInvalidSmartFolders || saving || conflict" :aria-busy="saving ? 'true' : 'false'">{{ saving ? 'Saving…' : 'Save Changes' }}</button>
         </div>
     </div>
 </template>
@@ -457,15 +461,14 @@ import InlineActionError from '../shared/InlineActionError.vue';
 import { mapStores } from 'pinia';
 import { useSelectionStore } from '../../store/selection.js';
 import { useOverviewStore } from '../../store/overview.js';
-import { saveSmartFolders } from '../../api/smartfolders';
 import { validateSmartFolderQuery } from '../../services/queryValidation';
 import { notifyActionError, notifyActionSuccess } from '../../services/actionNotifications.js';
 import SmartFolderEditor from './smartFolders/SmartFolderEditor.vue';
 import SmartFolderInsights from './smartFolders/SmartFolderInsights.vue';
-import { smartFolderQueryRequiresUnread } from './smartFolders/smartFolderQuery.js';
+import { hasExplicitUnreadFilter } from '../../services/smartFolderPresentation.js';
 
 const effectiveSmartFolderMarkAsReadOnScroll = smartFolder =>
-    smartFolderQueryRequiresUnread(smartFolder?.query) &&
+    hasExplicitUnreadFilter(smartFolder?.query) &&
     Boolean(smartFolder?.markAsReadOnScroll);
 
 export default {
@@ -480,6 +483,8 @@ export default {
     data() {
         return {
             saveError: '',
+            revision: null,
+            conflict: false,
             savedSmartFolders: '',
             smartFolders: [],
             selectedSmartFolderId: null,
@@ -531,6 +536,10 @@ export default {
                     throw new Error('Invalid Smart Folders response');
                 }
 
+                this.revision = this.overviewStore.smartFoldersRevision;
+                this.conflict = false;
+                this.saveError = '';
+                this.cancelSmartFolderConfig();
                 this.smartFolders = this.overviewStore.smartFolders.map((smartFolder, index) => ({
                     localId: smartFolder.id || `local-${index}-${Date.now()}`,
                     id: smartFolder.id,
@@ -662,7 +671,7 @@ export default {
         },
         // This function persists the valid local collection and refreshes authoritative store state.
         async save() {
-            if (!this.loaded || this.loading || this.loadError || this.saving) return;
+            if (!this.loaded || this.loading || this.loadError || this.saving || this.conflict) return;
             if (this.editorQueryInvalid) return;
 
             this.saving = true;
@@ -670,24 +679,15 @@ export default {
                 this.commitOpenEditor();
 
                 const filteredSmartFolders = this.smartFolders
-                    .filter(
-                        smartFolder => smartFolder && smartFolder.name &&
-                            smartFolder.name.trim() !== ''
-                    )
+                    // Existing unnamed folders must survive unrelated edits. Only Delete removes them.
+                    .filter(folder => folder?.id != null || folder?.name?.trim())
                     .map(smartFolder => ({
                         ...smartFolder,
                         markAsReadOnScroll:
                             effectiveSmartFolderMarkAsReadOnScroll(smartFolder)
                     }));
-                const activeFolderId = this.selectionStore.currentSelection.smartFolderId;
-                const activeFolderIndex = filteredSmartFolders.findIndex(folder => folder.id === activeFolderId);
-                const response = await saveSmartFolders(filteredSmartFolders);
-                if (activeFolderId != null && this.selectionStore.currentSelection.smartFolderId === activeFolderId) {
-                    this.selectionStore.setSmartFolder(response.data.smartFolders[activeFolderIndex] ?? null);
-                }
-
-                // The bulk API can assign new IDs even to existing folders.
-                this.smartFolders = response.data.smartFolders.map(folder => ({ ...folder, localId: folder.id }));
+                const saved = await this.overviewStore.saveSmartFolders(filteredSmartFolders, this.revision);
+                this.smartFolders = saved.map(folder => ({ ...folder, localId: folder.id }));
                 this.savedSmartFolders = JSON.stringify(this.smartFolders);
                 try {
                     await this.overviewStore.fetchSmartFolders();
@@ -701,8 +701,11 @@ export default {
                 this.$emit('saved');
                 this.$emit('close');
             } catch (err) {
-                console.error('Error saving smart folders:', err);
-                this.saveError = 'Smart Folders weren’t saved. Your changes are still here. Try again.';
+                this.conflict = err.response?.status === 409;
+                if (!this.conflict) console.error('Error saving smart folders:', err);
+                this.saveError = this.conflict
+                    ? 'Smart Folders changed in another tab. Your draft is still here. Copy any changes you want to keep before reloading.'
+                    : 'Smart Folders weren’t saved. Your changes are still here. Try again.';
             } finally {
                 this.saving = false;
             }

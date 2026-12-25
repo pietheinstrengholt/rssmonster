@@ -1,3 +1,4 @@
+import { articleStateActions } from '../services/articleStateActions.js';
 import api from './client';
 
 /**
@@ -19,4 +20,4 @@ export const updateCategory = (categoryId, name, iconName, clusteringBehavior, p
  * Delete a category
  */
 export const deleteCategory = (categoryId) =>
-  api.delete(`/categories/${categoryId}`);
+  articleStateActions.changeMembership(() => api.delete(`/categories/${categoryId}`));

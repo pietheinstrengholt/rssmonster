@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { articleStateActions } from '../src/services/articleStateActions.js';
 import { offlineDatabase } from '../src/services/offlineDatabase.js';
-import { markAllAsRead, markArticleSeen, markArticleUnread, markAsSaved, markArticlesAsRead } from '../src/api/articles.js';
+import { markOpenedOriginal, deleteArticle, markAllAsRead, markArticleSeen, markArticleUnread, markAsSaved, markArticlesAsRead } from '../src/api/articles.js';
+import { deleteFeed } from '../src/api/feeds.js';
+import { deleteCategory } from '../src/api/categories.js';
 import api from '../src/api/client.js';
-vi.mock('../src/api/client.js', () => ({ default: { post: vi.fn() }, API_BASE_URL: 'https://reader.example/api' }));
+vi.mock('../src/api/client.js', () => ({ default: { post: vi.fn(), delete: vi.fn() }, API_BASE_URL: 'https://reader.example/api' }));
 const article = { id: 42, status: 'unread', savedInd: 0, feedId: 2, feed: { categoryId: 1 } };
 afterEach(() => { articleStateActions.clearSession(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 const offline = () => {
@@ -25,6 +27,16 @@ describe('offline interaction API integration', () => {
     ]);
     expect(enqueue.mock.calls[0][1][0]).not.toHaveProperty('visibleSeconds');
   });
+  it('marks only queued scroll reads as automatic for replay and count refreshes', async () => {
+    vi.stubGlobal('indexedDB', {});
+    articleStateActions.setSession({ apiOrigin: 'https://reader.example/api', userId: 1 }, 0);
+    const enqueue = vi.spyOn(offlineDatabase, 'enqueueActions').mockResolvedValue([]);
+    await markArticleSeen(42, { markRead: true, recordObservation: false }, article, true);
+    await markArticleUnread(42, article);
+    expect(enqueue.mock.calls[0][1][0]).toMatchObject({ automatic: true, value: 'read' });
+    expect(enqueue.mock.calls[1][1][0]).not.toHaveProperty('automatic');
+  });
+
   it('identifies queued status changes even when the browser is online', async () => {
     vi.stubGlobal('indexedDB', {});
     articleStateActions.setSession({ apiOrigin: 'https://reader.example/api', userId: 1 }, 0);
@@ -105,6 +117,30 @@ it('never transfers a failed online read to a newly authenticated account', asyn
   expect(enqueue).not.toHaveBeenCalled();
 });
 
+it('invalidates counts after opened-original and deletion succeed, never after rejection', async () => {
+  const account = { apiOrigin: 'https://reader.example/api', userId: 1 };
+  articleStateActions.setSession(account, 0);
+  const changes = [];
+  const capture = event => changes.push(event.detail);
+  window.addEventListener('offline:state-changed', capture);
+  try {
+    api.post.mockResolvedValueOnce({ data: { openedOriginalCount: 1 } });
+    api.delete.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+    await markOpenedOriginal(42);
+    await expect(deleteArticle(42)).rejects.toThrow('offline');
+    expect(changes).toHaveLength(1);
+    await deleteArticle(42);
+    for (const remove of [deleteFeed, deleteCategory]) {
+      api.delete.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({});
+      await expect(remove(42)).rejects.toThrow('offline');
+      await remove(42);
+    }
+    expect(changes).toEqual(Array(4).fill(expect.objectContaining({ account, countsChanged: true })));
+  } finally {
+    window.removeEventListener('offline:state-changed', capture);
+  }
+});
+
 it('records attention during replay without restoring stale read or saved state', async () => {
   vi.useFakeTimers();
   try {
@@ -123,6 +159,24 @@ it('records attention during replay without restoring stale read or saved state'
     expect(reconcile).toHaveBeenCalledWith(account, 0, [observation]);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it('announces only the first seen transition without requiring IndexedDB', async () => {
+  vi.stubGlobal('indexedDB', undefined);
+  const account = { apiOrigin: 'https://reader.example/api', userId: 1 };
+  articleStateActions.setSession(account, 0);
+  const changes = [];
+  const capture = event => changes.push(event.detail);
+  window.addEventListener('offline:state-changed', capture);
+  try {
+    const seen = { ...article, firstSeen: '2026-07-01T10:00:00Z' };
+    api.post.mockResolvedValueOnce({ data: seen }).mockResolvedValueOnce({ data: seen });
+    await markArticleSeen(42, { markRead: false }, article);
+    await markArticleSeen(42, { markRead: false }, seen);
+    expect(changes.filter(change => change.firstSeenChanged)).toEqual([expect.objectContaining({ account })]);
+  } finally {
+    window.removeEventListener('offline:state-changed', capture);
   }
 });
 

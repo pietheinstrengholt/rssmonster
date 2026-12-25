@@ -11,8 +11,13 @@ const app = express();
 app.use(express.json());
 app.use('/api/smartfolders', smartFolderRoutes);
 let owner;
-const replace = body => request(app).post('/api/smartfolders')
-  .set('Authorization', `Bearer ${jwt.sign({ userId: owner.id }, getJwtSecret())}`).send(body);
+const authorization = () => `Bearer ${jwt.sign({ userId: owner.id }, getJwtSecret())}`;
+const load = async () => (await request(app).get('/api/smartfolders?withCounts=false')
+  .set('Authorization', authorization()).expect(200)).body;
+const replace = async body => {
+  const revision = 'revision' in body ? body.revision : (await load()).revision;
+  return request(app).post('/api/smartfolders').set('Authorization', authorization()).send({ ...body, revision });
+};
 
 describe('Smart Folder replacement', () => {
   beforeAll(async () => {
@@ -29,21 +34,46 @@ describe('Smart Folder replacement', () => {
     const original = await SmartFolder.create({ userId: owner.id, name: 'Original', query: 'unread:true' });
     SmartFolder.addHook('beforeBulkCreate', 'failReplacement', () => { throw new Error('Insertion failed'); });
     try {
-      await replace({ smartFolders: [{ name: 'New', query: 'saved:true' }] }).expect(500);
+      expect((await replace({ smartFolders: [{ name: 'New', query: 'saved:true' }] })).status).toBe(500);
     } finally {
       SmartFolder.removeHook('beforeBulkCreate', 'failReplacement');
     }
     expect(await SmartFolder.findByPk(original.id)).toMatchObject({ name: 'Original' });
   });
 
+  it('serializes competing saves, preserves IDs and rejects stale deletions', async () => {
+    expect((await replace({ smartFolders: [{ name: 'First', query: 'saved:true' }] })).status).toBe(201);
+    const { revision, smartFolders } = await load();
+    const [folder] = smartFolders;
+    const responses = await Promise.all(['One', 'Two'].map(name =>
+      replace({ revision, smartFolders: [{ ...folder, name }, { name: 'Added', query: 'saved:true' }] })));
+    expect(responses.map(response => response.status).sort()).toEqual([201, 409]);
+    const current = await load();
+    expect(current.smartFolders).toHaveLength(2);
+    expect(current.smartFolders.find(item => item.id === folder.id).name).toMatch(/^(One|Two)$/);
+    expect((await replace({ revision, smartFolders: [] })).status).toBe(409);
+    expect((await replace({ revision: null, smartFolders: [] })).status).toBe(409);
+    expect((await replace({ smartFolders: [{ ...folder, id: 99999999 }] })).status).toBe(409);
+    expect((await load()).revision).toBe(current.revision);
+  });
+
+  it('rejects an incomplete existing row instead of deleting it during another edit', async () => {
+    const initial = [{ name: 'Keep', query: 'saved:true' }, { name: 'Rename', query: 'unread:true' }];
+    expect((await replace({ smartFolders: initial })).status).toBe(201);
+    const { revision, smartFolders: [keep, rename] } = await load();
+    const response = await replace({ revision, smartFolders: [{ id: keep.id }, { ...rename, name: 'Edited' }] });
+    expect(response.status).toBe(400);
+    expect((await load()).revision).toBe(revision);
+  });
+
   it('only clears the collection for an explicit empty array', async () => {
-    await replace({ smartFolders: [{ name: 'Keep', query: 'unread:true' }] }).expect(201);
-    await replace({}).expect(400);
-    await replace({ smartFolders: 'invalid' }).expect(400);
-    await replace({ smartFolders: [null] }).expect(400);
+    expect((await replace({ smartFolders: [{ name: 'Keep', query: 'unread:true' }] })).status).toBe(201);
+    expect((await replace({})).status).toBe(400);
+    expect((await replace({ smartFolders: 'invalid' })).status).toBe(400);
+    expect((await replace({ smartFolders: [null] })).status).toBe(400);
     const where = { userId: owner.id };
     expect(await SmartFolder.count({ where })).toBe(1);
-    await replace({ smartFolders: [] }).expect(201);
+    expect((await replace({ smartFolders: [] })).status).toBe(201);
     expect(await SmartFolder.count({ where })).toBe(0);
   });
 });

@@ -9,13 +9,14 @@ export const PRECACHE_GLOB_PATTERNS = Object.freeze([
   'assets/vue-vendor-*.js',
   'assets/axios-vendor-*.js',
   'assets/settings-api-*.js',
-  'assets/actionNotifications-*.js',
   'assets/tags-*.js',
   'assets/AppShell-*.js',
   'assets/AppShell-*.css',
   'assets/authenticatedShell-*.js',
   'assets/Sidebar-*.js',
   'assets/Sidebar-*.css',
+  'assets/FeedRefreshProgress-*.js',
+  'assets/FeedRefreshProgress-*.css',
   'assets/DesktopToolbar-*.js',
   'assets/DesktopToolbar-*.css',
   'assets/MobileToolbar-*.js',
@@ -167,5 +168,5 @@ export const OPTIONAL_ASSET_RUNTIME_CACHE = Object.freeze({
 // These budgets leave modest headroom above the focused application-shell baseline.
 export const PRECACHE_BUDGETS = Object.freeze({
   maxEntries: 44,
-  maxRawBytes: 1_150_000
+  maxRawBytes: 1_420_000
 });

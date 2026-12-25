@@ -48,7 +48,7 @@
     </h2>
 
     <p class="article-empty-state-text">
-      <template v-if="!noFeeds && hasTagSelection && !hasSearch && !showingNewOnly">
+      <template v-if="!hasArrivals && !noFeeds && hasTagSelection && !hasSearch && !showingNewOnly">
         The selected tag remains active so you can choose another article state or clear it.
       </template>
       <template v-else>
@@ -127,6 +127,7 @@ export default {
     'view-tag-status'
   ],
   props: {
+    newerArticleCount: { type: Number, default: 0 },
     noFeeds: { type: Boolean, default: false },
     selectedTag: {
       type: String,
@@ -159,12 +160,16 @@ export default {
     hasTagSelection() {
       return Boolean(this.selectedTag);
     },
+    hasArrivals() {
+      return !this.noFeeds && this.currentStatus === 'unread' && this.newerArticleCount > 0;
+    },
     hasSearch() {
       return !this.showingNewOnly && this.currentStatus !== 'briefing' && Boolean(this.searchQuery?.trim());
     },
     // This describes the empty tag-state intersection without clearing either selection.
     emptyTitle() {
       if (this.noFeeds) return 'No feeds yet';
+      if (this.hasArrivals) return 'New articles are available';
       if (this.showingNewOnly) return 'No new unread articles';
       if (this.hasSearch) return `No articles match “${this.searchQuery.trim()}”`;
       if (!this.hasTagSelection) {
@@ -193,6 +198,7 @@ export default {
     // This gives each empty reading state concise, actionable guidance.
     emptyDescription() {
       if (this.noFeeds) return 'Add a website you follow or import your existing subscriptions.';
+      if (this.hasArrivals) return 'Open the unread list to see the articles that arrived since this view loaded.';
       if (this.showingNewOnly) return 'View the full unread list to keep reading.';
       if (this.hasSearch) return 'Try another search or clear the current filters.';
       const statusDescriptions = {
@@ -216,7 +222,7 @@ export default {
     },
     primaryActionLabel() {
       if (this.noFeeds) return 'Add a feed';
-      if (this.showingNewOnly) return 'View unread articles';
+      if (this.showingNewOnly || this.hasArrivals) return 'View unread articles';
       if (this.hasSearch) return 'Clear search';
       if (this.hasTagSelection) return 'Clear tag';
       if (this.viewUnreadIsPrimaryAction) return 'View unread articles';
@@ -224,7 +230,7 @@ export default {
     },
     primaryActionIcon() {
       if (this.noFeeds) return 'plus-lg';
-      if (this.showingNewOnly) return 'arrow-left-right';
+      if (this.showingNewOnly || this.hasArrivals) return 'arrow-left-right';
       if (this.hasSearch) return 'x-circle';
       if (this.hasTagSelection) return 'x-circle';
       if (this.viewUnreadIsPrimaryAction) return 'arrow-left-right';
@@ -237,7 +243,7 @@ export default {
     // This labels the secondary action for tag-specific and generic empty states.
     secondaryActionLabel() {
       if (this.noFeeds) return 'Import OPML';
-      if (this.showingNewOnly) return 'Fetch new articles';
+      if (this.showingNewOnly || this.hasArrivals) return 'Fetch new articles';
       if (this.hasSearch) return 'Clear filters';
       if (!this.hasTagSelection) {
         return this.refreshIsPrimaryAction ? 'View unread articles' : 'Fetch new articles';
@@ -246,7 +252,7 @@ export default {
     },
     secondaryActionIcon() {
       if (this.noFeeds) return 'upload';
-      if (this.showingNewOnly) return 'arrow-clockwise';
+      if (this.showingNewOnly || this.hasArrivals) return 'arrow-clockwise';
       if (this.hasSearch) return 'x-circle';
       if (this.hasTagSelection) return 'arrow-left-right';
       return this.refreshIsPrimaryAction ? 'arrow-left-right' : 'arrow-clockwise';
@@ -256,7 +262,7 @@ export default {
     // This clears only the tag when tag scope caused the empty collection.
     handlePrimaryAction() {
       if (this.noFeeds) return this.$emit('add-feed');
-      if (this.showingNewOnly) {
+      if (this.showingNewOnly || this.hasArrivals) {
         this.$emit('view-tag-status', 'unread');
         return;
       }
@@ -279,7 +285,7 @@ export default {
     // This changes article state while preserving a tag, or refreshes a generic empty collection.
     handleSecondaryAction() {
       if (this.noFeeds) return this.$emit('import-opml');
-      if (this.showingNewOnly) {
+      if (this.showingNewOnly || this.hasArrivals) {
         this.$emit('refresh-feeds');
         return;
       }

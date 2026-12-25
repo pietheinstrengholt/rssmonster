@@ -93,6 +93,16 @@ describe('ArticleEmptyState', () => {
     expect(wrapper.emitted('view-tag-status')).toEqual([['unread']]);
   });
 
+  it('offers the full unread list instead of claiming completion after a crawl finds arrivals', async () => {
+    const wrapper = mount(ArticleEmptyState, { props: { newerArticleCount: 240 } });
+    expect(wrapper.get('h2').text()).toBe('New articles are available');
+    expect(wrapper.text()).not.toContain('There are no unread articles');
+    await wrapper.get('.article-empty-state-primary').trigger('click');
+    expect(wrapper.emitted('view-tag-status')).toEqual([['unread']]);
+    await wrapper.setProps({ newerArticleCount: 0 });
+    expect(wrapper.get('h2').text()).toBe('You’re all caught up');
+  });
+
   it('renders its guidance and emits each available recovery action', async () => {
     const wrapper = mount(ArticleEmptyState);
 
@@ -201,6 +211,16 @@ describe('ArticleEmptyState', () => {
 });
 
 describe('ArticleEndState', () => {
+  it('ends a collection containing unread articles without implying they were read', () => {
+    const wrapper = mount(ArticleEndState, {
+      props: { unreadCount: 0, hasUnreadArticles: true, showActions: false }
+    });
+
+    expect(wrapper.text()).toContain("You've reached the end.");
+    expect(wrapper.text()).not.toContain('Everything is already read.');
+    expect(wrapper.find('button').exists()).toBe(false);
+  });
+
   it('shows the already-read message without actions', () => {
     const wrapper = mount(ArticleEndState, {
       props: {
@@ -221,7 +241,7 @@ describe('ArticleEndState', () => {
       }
     });
 
-    expect(wrapper.get('.article-end-state-text').text()).toBe('1 unread article was reviewed.');
+    expect(wrapper.get('.article-end-state-text').text()).toBe('1 unread article remains in this collection.');
     expect(wrapper.get('.article-end-state-primary').text()).toContain('Mark 1 as read');
 
     await wrapper.get('.article-end-state-primary').trigger('click');
@@ -239,7 +259,7 @@ describe('ArticleEndState', () => {
       }
     });
 
-    expect(wrapper.get('.article-end-state-text').text()).toBe('4 unread articles were reviewed.');
+    expect(wrapper.get('.article-end-state-text').text()).toBe('4 unread articles remain in this collection.');
   });
 
   it('hides the dismissal action when requested', () => {

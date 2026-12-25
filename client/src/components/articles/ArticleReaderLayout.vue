@@ -14,6 +14,7 @@
       reader-mode
     />
     <ArticleEmptyState
+        :newer-article-count="unreadsSinceLastUpdate"
         :no-feeds="overviewStore.overviewStructureStatus === 'success' && !overviewStore.categories.some(category => category.feeds?.length)"
         @add-feed="uiStore.setShowModal('NewFeed')"
         @import-opml="uiStore.setShowModal('ImportSubscriptions')"
@@ -98,6 +99,8 @@
 
       <article
         v-for="article in readerListArticles"
+        v-memo="[article, article.id === selectedArticleId, article.status, article.savedInd,
+          article.hotInd, article.eventArticleCountTotal, article.isDevelopingStory, highlightTerms]"
         :key="article.id"
         class="article-reader__item"
         :class="{
@@ -167,9 +170,12 @@
       />
 
       <div id="no-more" v-if="hasLoadedContent">
+        <p v-if="collectionProgress.updatingReadStatus && !collectionProgress.hasMore && !collectionProgress.paginationError"
+          role="status">Updating read status…</p>
         <ArticleEndState
           v-if="collectionTailState.showEndState"
           :unread-count="currentViewUnreadCount"
+          :has-unread-articles="collectionTailState.hasUnreadArticles"
           :show-actions="collectionTailState.showEndStateActions"
           :show-dismiss="collectionTailState.showEndStateDismiss"
           @mark-all-read="$emit('flush-pool')"
@@ -360,15 +366,13 @@ export default {
       pendingOpenedOriginalArticleIds: new Set(),
       recommendations: [],
       recommendationsLoading: false,
-      recommendationsError: false,
-      recommendationRequestId: 0
+      recommendationsError: false
     };
   },
   mounted() {
     window.addEventListener('keydown', this.handleReaderKeydown);
   },
   beforeUnmount() {
-    this.recommendationRequestId += 1;
     window.removeEventListener('keydown', this.handleReaderKeydown);
 
   },
@@ -564,10 +568,23 @@ export default {
     selectedArticleId: {
       immediate: true,
       flush: 'sync',
-      // Refreshes recommendations independently whenever the Reader selection changes.
-      handler(articleId, previousId) {
+      // A new collection loads immediately. Within a list, wait for navigation to settle.
+      handler(articleId, previousId, onCleanup) {
         if (previousId != null) this.$emit('reading-article-changing');
-        this.loadRecommendations(articleId);
+        this.recommendations = [];
+        this.recommendationsError = false;
+        this.recommendationsLoading = Boolean(articleId) && !this.offlineReadingStore?.readOnly;
+        if (!this.recommendationsLoading) return;
+
+        const controller = new AbortController();
+        const load = () => this.loadRecommendations(articleId, controller.signal);
+        const navigating = previousId != null && this.articles.some(article => article.id === previousId);
+        const timer = navigating ? window.setTimeout(load, 200) : null;
+        onCleanup(() => {
+          window.clearTimeout(timer);
+          controller.abort();
+        });
+        if (!navigating) void load();
       }
     },
     container() {
@@ -621,26 +638,23 @@ export default {
       ));
     },
     // Fetches recommendations without blocking or surfacing failures in the article pane.
-    async loadRecommendations(articleId) {
-      const requestId = ++this.recommendationRequestId;
-      this.recommendations = [];
-      this.recommendationsError = false;
-      this.recommendationsLoading = Boolean(articleId) && !this.offlineReadingStore?.readOnly;
-
-      if (!articleId || this.offlineReadingStore?.readOnly) return;
-
+    async loadRecommendations(articleId, signal) {
+      if (this.offlineReadingStore?.readOnly) {
+        this.recommendationsLoading = false;
+        return;
+      }
       try {
-        const response = await fetchArticleRecommendations(articleId);
-        if (requestId !== this.recommendationRequestId) return;
+        const response = await fetchArticleRecommendations(articleId, signal);
+        if (signal.aborted) return;
 
         this.recommendations = Array.isArray(response.data?.articles)
           ? response.data.articles.slice(0, 4)
           : [];
       } catch {
-        if (requestId !== this.recommendationRequestId) return;
+        if (signal.aborted) return;
         this.recommendationsError = true;
       } finally {
-        if (requestId === this.recommendationRequestId) {
+        if (!signal.aborted) {
           this.recommendationsLoading = false;
         }
       }
@@ -772,9 +786,12 @@ export default {
     },
     // Returns an image thumbnail URL for a row in the reader article list.
     thumbnailUrl(article) {
-      return [article.imageUrl, article.image, article.enclosureUrl]
-        .map(usableHttpUrl)
-        .find(Boolean) || '';
+      for (const candidate of [article.imageUrl, article.image, article.enclosureUrl]) {
+        if (!candidate) continue;
+        const url = usableHttpUrl(candidate);
+        if (url) return url;
+      }
+      return '';
     },
     // Tracks an original-article link through the same openedOriginal-article behavior as the reader panel.
     async trackOriginalArticleClick(article) {

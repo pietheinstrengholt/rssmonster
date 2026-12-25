@@ -31,6 +31,14 @@ const mockStorage = outcomes => {
           return readRequest;
         };
         const store = { get: read, getAll: read, put: vi.fn() };
+        if (outcome.leaseState) {
+          store.get = () => {
+            const state = { result: outcome.leaseState };
+            queueMicrotask(() => state.onsuccess());
+            return state;
+          };
+          store.put = outcome.put;
+        }
         store.index = () => store;
         tx.objectStore = () => store;
         return tx;
@@ -49,6 +57,31 @@ const mockStorage = outcomes => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('offline storage recovery', () => {
+  it.each([['failed', true], ['dispatched', false], ['pending', false]])('checks %s actions under the lease before completing sync', async (state, completed) => {
+    const put = vi.fn();
+    const leaseState = { epoch: 1, leaseOwner: 'tab', leaseUntil: Date.now() + 10000, needsReconciliation: true };
+    mockStorage([{ result: [{ state }], leaseState, put }]);
+    expect(await offlineDatabase.completeSynchronization(account, { epoch: 1, owner: 'tab' })).toBe(completed);
+    if (completed) expect(put).toHaveBeenCalledWith(expect.objectContaining({ needsReconciliation: false, lastSync: expect.any(Number) }));
+    else expect(put).not.toHaveBeenCalled();
+  });
+
+  it('announces count changes for direct reads but not attention observations', async () => {
+    vi.stubGlobal('indexedDB', {});
+    const publish = vi.fn();
+    const database = {
+      acquireLease: async () => ({ epoch: 1 }), releaseLease: vi.fn(),
+      getSyncState: async () => ({ epoch: 1 }), reconcileArticles: async () => true
+    };
+    const service = createArticleStateActions(database, publish);
+    service.setSession(account, 1);
+    const article = { id: 1, readArticles: [{ id: 2, status: 'read' }] };
+    await service.online(async () => ({ data: article }));
+    expect(publish).toHaveBeenCalledWith(account, undefined, { articles: [article, ...article.readArticles], countsChanged: true });
+    await service.observe(async () => ({ data: article }));
+    expect(publish.mock.calls.at(-1)[2]).not.toHaveProperty('countsChanged');
+  });
+
   it.each([
     lostTransaction(),
     new DOMException('Connection to Indexed Database server lost.', 'UnknownError')

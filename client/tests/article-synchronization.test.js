@@ -17,6 +17,107 @@ const fixture = (options = {}) => {
 };
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('article synchronization coordinator', () => {
+  it('groups reads arriving during a slow automatic acknowledgement into the next batch', async () => {
+    vi.useFakeTimers();
+    const { service, database, send, reconcile } = fixture();
+    const first = { ...action, automatic: true };
+    const next = { ...first, actionId: 'next', articleId: 43 };
+    let queue = [first];
+    database.getActions.mockImplementation(async () => queue);
+    database.dispatchActions.mockImplementation(async () => queue);
+    database.acknowledgeActions.mockImplementation(async () => {
+      queue = queue[0] === first ? [next] : [];
+      return true;
+    });
+    send.mockImplementation(async actions => ({ data: { articles: [], results: actions.map(({ actionId }) => ({ actionId, outcome: 'applied' })) } }));
+    await service.request();
+    expect(send).toHaveBeenCalledOnce();
+    expect(reconcile).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(reconcile).toHaveBeenCalledOnce();
+    service.stop();
+  });
+
+  it('batches automatic reads without starving continuous scrolling or replaying a stopped session', async () => {
+    vi.useFakeTimers();
+    const { service, database, send, reconcile } = fixture();
+    const next = { ...action, actionId: 'second', articleId: 43 };
+    database.dispatchActions.mockResolvedValueOnce([action, next]);
+    send.mockResolvedValueOnce({ data: { results: [action, next].map(({ actionId }) => ({ actionId, outcome: 'applied' })), articles: [] } });
+    service.schedule();
+    await vi.advanceTimersByTimeAsync(400);
+    service.schedule();
+    expect(send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0][0]).toHaveLength(2);
+    expect(reconcile).toHaveBeenCalledOnce();
+    service.schedule();
+    service.stop();
+    await vi.runAllTimersAsync();
+    expect(database.getActions).toHaveBeenCalledTimes(3);
+  });
+
+  it('reconciles once after a rapid scroll crosses the first batching window', async () => {
+    vi.useFakeTimers();
+    const { service, reconcile } = fixture();
+    service.schedule();
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(100);
+      service.schedule();
+    }
+    expect(reconcile).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(150);
+    expect(reconcile).toHaveBeenCalledOnce();
+    service.stop();
+  });
+
+  it('bounds replay latency even when scrolling never pauses', async () => {
+    vi.useFakeTimers();
+    const { service, send } = fixture();
+    for (let i = 0; i < 15; i++) {
+      expect(send).not.toHaveBeenCalled();
+      service.schedule();
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(send).toHaveBeenCalledOnce();
+    service.stop();
+  });
+
+  it('replays a manual request immediately while an automatic batch is waiting', async () => {
+    vi.useFakeTimers();
+    const { service, send, reconcile } = fixture();
+    service.schedule();
+    await vi.advanceTimersByTimeAsync(550);
+    service.schedule();
+    await service.request();
+    expect(send).toHaveBeenCalledOnce();
+    await vi.runAllTimersAsync();
+    expect(reconcile).toHaveBeenCalledOnce();
+    service.stop();
+  });
+
+  it('skips duplicate count reads when another tab drained and reconciled the queue before the lease', async () => {
+    const { service, database, reconcile } = fixture();
+    database.dispatchActions.mockResolvedValue([]);
+    database.getActions.mockResolvedValueOnce([action]).mockResolvedValue([]);
+    await service.request();
+    expect(reconcile).not.toHaveBeenCalled();
+    expect(database.completeSynchronization).not.toHaveBeenCalled();
+  });
+
+  it('lets a peer recover unsent work after the initiating tab closes', async () => {
+    vi.useFakeTimers();
+    const { service, send } = fixture();
+    service.schedule(true);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledOnce();
+    service.stop();
+  });
+
   it('coalesces replay and marks success only after durable acknowledgement and counts', async () => {
     const { service, database, send, reconcile } = fixture();
     const first = service.request();
@@ -25,6 +126,18 @@ describe('article synchronization coordinator', () => {
     expect(send).toHaveBeenCalledExactlyOnceWith([{ actionId: 'stable', articleId: 42, kind: 'set-status', value: 'read' }], 'captured-token');
     expect(database.acknowledgeActions.mock.invocationCallOrder[0]).toBeLessThan(reconcile.mock.invocationCallOrder[0]);
     expect(reconcile.mock.invocationCallOrder[0]).toBeLessThan(database.completeSynchronization.mock.invocationCallOrder[0]);
+    service.stop();
+  });
+  it('reconciles once with retained failures and keeps their status visible', async () => {
+    const publish = vi.fn();
+    const { service, database, reconcile, onStatus } = fixture({ publish });
+    const failed = { ...action, actionId: 'unavailable', state: 'failed' };
+    database.getActions.mockResolvedValueOnce([failed, action]).mockResolvedValue([failed]);
+    expect(await service.request()).toBe(true);
+    expect(onStatus).toHaveBeenLastCalledWith('failed');
+    expect(publish).toHaveBeenLastCalledWith(account, undefined, { synchronized: true });
+    expect(await service.request()).toBe(false);
+    expect(reconcile).toHaveBeenCalledOnce();
     service.stop();
   });
   it('waits for retryable reads before reconciling counts', async () => {
@@ -73,6 +186,23 @@ describe('article synchronization coordinator', () => {
     expect(database.dispatchActions).not.toHaveBeenCalled();
     service.stop(); window.removeEventListener('auth:expired', expired);
   });
+  it('retries count reconciliation when a different tab owns the lease and only failures remain', async () => {
+    vi.useFakeTimers();
+    const coordinate = vi.fn(async (_account, work) => work({ owner: 'tab', epoch: 0 })).mockResolvedValueOnce(false);
+    const { service, database, reconcile, send, onStatus } = fixture({ coordinate });
+    database.getActions.mockResolvedValue([{ ...action, state: 'failed' }]);
+    database.dispatchActions.mockResolvedValue([]);
+    database.getSyncState.mockResolvedValue({ needsReconciliation: true });
+
+    expect(await service.request()).toBe(false);
+    expect(reconcile).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(reconcile).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+    expect(onStatus).toHaveBeenLastCalledWith('failed');
+    service.stop();
+  });
+
   it('retries durable reconciliation after restart even with an empty queue', async () => {
     const { service, database, reconcile, send } = fixture();
     database.getActions.mockResolvedValue([]); database.dispatchActions.mockResolvedValue([]);

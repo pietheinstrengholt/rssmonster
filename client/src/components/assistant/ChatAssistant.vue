@@ -353,8 +353,9 @@ export default {
             const inputMessage = { role: 'user', content: this.chatInput };
             this.messages.push(inputMessage);
             const requestMessages = [...this.messages];
-            const assistantMessage = { role: 'assistant', content: '' };
-            this.messages.push(assistantMessage);
+            this.messages.push({ role: 'assistant', content: '' });
+            // Stream through Vue's proxy so each text snapshot renders independently.
+            const assistantMessage = this.messages.at(-1);
             this.chatInput = '';
             this.isLoading = true;
             this.streamingStatus = 'Agent is thinking…';

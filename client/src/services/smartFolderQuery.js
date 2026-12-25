@@ -1,5 +1,5 @@
-import { tokenizeSmartFolderExpression } from '../../../services/smartFolderPresentation.js';
-import { normalizeTagName } from '../../../utils/tags.js';
+import { tokenizeSmartFolderQuery } from './smartFolderPresentation.js';
+import { normalizeTagName } from '../utils/tags.js';
 
 // Creates the complete default configuration used by the Smart Folder editor.
 export function createEmptySmartFolderConfig() {
@@ -43,23 +43,6 @@ export function createEmptySmartFolderConfig() {
         },
         grouping: 'none'
     };
-}
-
-// Splits a stored query while preserving the editor's supported quoted field values.
-export function tokenizeSmartFolderQuery(query) {
-    return tokenizeSmartFolderExpression(query);
-}
-
-// Reports the effective unread filter using the server parser's last-token-wins behavior.
-export function smartFolderQueryRequiresUnread(query) {
-    let unread = false;
-
-    tokenizeSmartFolderQuery(query).forEach(token => {
-        const match = token.replace(/[.,;]+$/, '').match(/^unread:(true|false)$/i);
-        if (match) unread = match[1].toLowerCase() === 'true';
-    });
-
-    return unread;
 }
 
 // Restores a query value for display in an editor field.
@@ -122,7 +105,7 @@ function applySortToken(config, token) {
     if (sortField) config.sort.field = sortField;
 }
 
-// Parses supported filters and preserves unrecognized tokens as the editor's free text.
+// Structured rules without a control stay in the original query, outside the free text field.
 export function parseSmartFolderQuery(query, initialConfig = createEmptySmartFolderConfig()) {
     const config = initialConfig;
     const freeText = [];
@@ -156,7 +139,7 @@ export function parseSmartFolderQuery(query, initialConfig = createEmptySmartFol
         else if (/^sort:/i.test(cleaned)) applySortToken(config, cleaned);
         else if (/^grouping:(none|event)$/i.test(cleaned)) config.grouping = cleaned.split(':')[1].toLowerCase();
         else if (/^limit:/i.test(cleaned)) config.limitCount = Number(cleaned.split(':')[1]) || 50;
-        else freeText.push(stripSmartFolderQuotes(cleaned));
+        else if (!/^[a-z]+:/i.test(cleaned)) freeText.push(stripSmartFolderQuotes(cleaned));
     });
 
     config.content.text = freeText.join(' ');
@@ -213,4 +196,33 @@ export function buildSmartFolderQuery(config) {
     parts.push(`grouping:${config.events.isDeveloping ? 'event' : config.grouping || 'none'}`);
     parts.push(`limit:${config.limitCount}`);
     return parts.join(' ');
+}
+
+// The visual controls cannot represent every operator, repeated term or quoted phrase.
+function controlKey(token) {
+    if (/^(read|unread):/i.test(token)) return 'status';
+    if (/^(@today|@yesterday|@lastweek)$|^firstseen:/i.test(token)) return 'date';
+    return token.match(/^([a-z]+):/i)?.[1].toLowerCase() || 'text';
+}
+
+export function editSmartFolderQuery(query, initial, draft) {
+    const generated = buildSmartFolderQuery(draft);
+    if (!query) return generated;
+
+    const original = tokenizeSmartFolderQuery(query);
+    const previous = new Map(tokenizeSmartFolderQuery(buildSmartFolderQuery(initial)).map(token => [controlKey(token), token]));
+    const next = new Map(tokenizeSmartFolderQuery(generated).map(token => [controlKey(token), token]));
+    // Presentation controls are always emitted, including defaults for older folders.
+    const changed = new Set(['sort', 'grouping', 'limit']);
+    for (const key of [...previous.keys(), ...next.keys()]) {
+        if (previous.get(key) !== next.get(key)) changed.add(key);
+    }
+    for (const key of ['quality', 'freshness']) {
+        if (initial.scores[key] !== draft.scores[key]) changed.add(key);
+    }
+    const preserved = original.filter(token => !changed.has(controlKey(token)));
+    for (const [key, token] of next) {
+        if (changed.has(key)) preserved.push(token);
+    }
+    return preserved.join(' ');
 }

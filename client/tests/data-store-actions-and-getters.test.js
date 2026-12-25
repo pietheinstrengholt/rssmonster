@@ -299,7 +299,7 @@ describe('data store remaining actions and getters', () => {
     await flushPromises();
     expect(store.smartFolders).toEqual([
       { id: 1, ArticleCount: 8 },
-      { id: 2, ArticleCount: 0 }
+      { id: 2, ArticleCount: null }
     ]);
 
     await store.fetchTopTags();
@@ -323,7 +323,7 @@ describe('data store remaining actions and getters', () => {
     await flushPromises();
 
     expect(store.categories[0]).toMatchObject({ id: 1, feeds: [] });
-    expect(store.smartFolders).toEqual([{ id: 2, ArticleCount: 0 }]);
+    expect(store.smartFolders).toEqual([{ id: 2, ArticleCount: null }]);
     expect(store.overviewCountsStatus).toBe('error');
     expect(store.overviewCountsError).toMatchObject({ message: 'counts offline' });
     expect(store.smartFolderCountsStatus).toBe('error');

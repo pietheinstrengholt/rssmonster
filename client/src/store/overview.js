@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import {
+  saveSmartFolders as saveSmartFoldersAPI,
   fetchSmartFolders as fetchSmartFoldersAPI,
   fetchSmartFolderCounts as fetchSmartFolderCountsAPI
 } from '../api/smartfolders';
@@ -13,7 +14,8 @@ import { articleStateActions } from '../services/articleStateActions.js';
 import { smartFolderRequiresUnread } from '../services/smartFolderPresentation.js';
 import { normalizeResourceError } from './resourceState.js';
 import { useSelectionStore } from './selection.js';
-import { useUiStore } from './ui.js';
+import { useOfflineReadingStore } from './offlineReading.js';
+import { publishOfflineChange } from '../services/offlineCoordination.js';
 
 const COUNT_FIELDS = [
   'briefingCount',
@@ -24,14 +26,19 @@ const COUNT_FIELDS = [
   'openedOriginalCount'
 ];
 const OVERVIEW_COUNT_FIELDS = [...COUNT_FIELDS];
+const SMART_FOLDER_COUNT_POLL_MS = 5 * 60 * 1000;
 const SMART_FOLDER_COUNT_REFRESH_DELAY_MS = 500;
+const SCROLL_PROGRESS_REFRESH_MS = 1000;
 const smartFolderCountRefreshRuntimeByStore = new WeakMap();
 
 // This function returns the non-reactive debounce timer owned by one overview store.
 const getSmartFolderCountRefreshRuntime = ({ $state }) => {
   // Pinia devtools wrap each action in a new proxy, but the state is shared.
   if (!smartFolderCountRefreshRuntimeByStore.has($state)) {
-    smartFolderCountRefreshRuntimeByStore.set($state, { timer: null });
+    smartFolderCountRefreshRuntimeByStore.set($state, {
+      timer: null, overviewTimer: null, lastCountRequest: null,
+      progressTimer: null, progressRequestId: null, localReads: new Set(), optimisticFolders: new Set()
+    });
   }
 
   return smartFolderCountRefreshRuntimeByStore.get($state);
@@ -42,6 +49,35 @@ const idsMatch = (left, right) => String(left) === String(right);
 
 // This function converts count values to nonnegative finite numbers.
 const normalizeCount = value => Math.max(Number(value) || 0, 0);
+
+const counterOwners = (overview, categoryId, feedId, operation) => {
+  const category = overview.categories.find(item => idsMatch(item.id, categoryId));
+  const feed = category?.feeds?.find(item => idsMatch(item.id, feedId));
+  if (operation && !category) console.warn(`[${operation}] Category not found for categoryId:`, categoryId);
+  else if (operation && !feed) console.warn(`[${operation}] Feed not found for feedId:`, feedId);
+  return [overview, category, feed].filter(Boolean);
+};
+
+// Only move counts where the source still has a contribution. A partial overview
+// can have a global total before it has the corresponding Category or Feed.
+const transferReadCount = (overview, article, read) => {
+  getSmartFolderCountRefreshRuntime(overview).localReads.add(String(article.id));
+  // A response started before this local transition cannot describe the new counters.
+  if (overview.overviewCountsStatus === 'loading') {
+    overview.overviewCountsRequestId++;
+    overview.overviewCountsStatus = 'idle';
+  }
+  const categoryId = article.feed?.categoryId ?? article.Feed?.categoryId;
+  const from = read ? 'unreadCount' : 'readCount';
+  const to = read ? 'readCount' : 'unreadCount';
+  const operation = read ? 'increaseReadCount' : 'decreaseReadCount';
+  for (const owner of counterOwners(overview, categoryId, article.feedId, operation)) {
+    if (owner[from] > 0) {
+      owner[from]--;
+      owner[to]++;
+    }
+  }
+};
 
 // This function fills missing feed counters without discarding API fields.
 const normalizeFeed = (feed = {}) => ({
@@ -132,6 +168,7 @@ const mergeOverviewCounts = (categories, countCategories) => {
 const initialOverviewState = () => ({
   categories: [],
   smartFolders: [],
+  smartFoldersRevision: null,
   topTags: [],
   deletedFeedIds: [],
   briefingCount: 0,
@@ -199,7 +236,10 @@ export const useOverviewStore = defineStore('overview', {
 
     // This action makes every overview resource request from the previous session obsolete.
     invalidateSessionRequests() {
+      this.cancelCountProgress();
       this.cancelScheduledSmartFolderCountsRefresh();
+      clearTimeout(getSmartFolderCountRefreshRuntime(this).overviewTimer);
+      smartFolderCountRefreshRuntimeByStore.delete(this.$state);
       this.overviewStructureRequestId++;
       this.overviewCountsRequestId++;
       this.smartFoldersRequestId++;
@@ -209,7 +249,10 @@ export const useOverviewStore = defineStore('overview', {
 
     // This action clears user overview data and resource state while retaining invalidation generations.
     resetSessionState() {
+      this.cancelCountProgress();
       this.cancelScheduledSmartFolderCountsRefresh();
+      clearTimeout(getSmartFolderCountRefreshRuntime(this).overviewTimer);
+      smartFolderCountRefreshRuntimeByStore.delete(this.$state);
       const requestIds = {
         overviewStructureRequestId: this.overviewStructureRequestId,
         overviewCountsRequestId: this.overviewCountsRequestId,
@@ -248,10 +291,15 @@ export const useOverviewStore = defineStore('overview', {
           this.updateOverviewStructure(data, { initial, forceUpdate });
           this.overviewStructureStatus = 'success';
         }
+        if (!initial && articleStateActions.available() && await articleStateActions.hasPendingStatus()) {
+          if (countsRequestId === this.overviewCountsRequestId) this.overviewCountsStatus = 'idle';
+          return false;
+        }
         if (countsRequestId === this.overviewCountsRequestId) {
           this.updateOverviewCounts(data, { initial, forceUpdate });
           this.overviewCountsStatus = 'success';
         }
+        return structureRequestId === this.overviewStructureRequestId && countsRequestId === this.overviewCountsRequestId;
       } catch (error) {
         if (structureRequestId === this.overviewStructureRequestId) {
           this.overviewStructureStatus = 'error';
@@ -350,7 +398,6 @@ export const useOverviewStore = defineStore('overview', {
       this.openedOriginalCount = openedOriginalCount;
       this.categories = normalizeCategories(categories);
       this.articleAvailabilityRevision += 1;
-      useUiStore().setChatAssistantOpen(false);
 
       if (initial || forceUpdate) {
         this.unreadsSinceLastUpdate = 0;
@@ -366,7 +413,6 @@ export const useOverviewStore = defineStore('overview', {
       { initial = false, forceUpdate = false } = {}
     ) {
       this.categories = mergeOverviewStructure(categories, this.categories);
-      useUiStore().setChatAssistantOpen(false);
 
       if (initial || forceUpdate) {
         this.unreadsSinceLastUpdate = 0;
@@ -389,7 +435,7 @@ export const useOverviewStore = defineStore('overview', {
         openedOriginalCount,
         categories
       },
-      { initial = false, forceUpdate = false } = {}
+      { initial = false, forceUpdate = false, background = false, checkArrivals = true } = {}
     ) {
       const previousUnreadCount = this.unreadCount;
       const selectionStore = useSelectionStore();
@@ -412,8 +458,8 @@ export const useOverviewStore = defineStore('overview', {
       this.hotCount = hotCount;
       this.openedOriginalCount = openedOriginalCount;
       this.categories = mergeOverviewCounts(this.categories, categories);
-      this.articleAvailabilityRevision += 1;
-      useUiStore().setChatAssistantOpen(false);
+      if (checkArrivals || this.currentSelectionNewArticleCount > 0) this.articleAvailabilityRevision += 1;
+      if (background) return;
 
       if (initial || forceUpdate) {
         this.unreadsSinceLastUpdate = 0;
@@ -425,8 +471,33 @@ export const useOverviewStore = defineStore('overview', {
 
     // Hydrate folder structure from the existing fetch or bulk-save response.
     setSmartFolders(folders) {
-      const counts = new Map(this.smartFolders.map(folder => [folder.id, folder.ArticleCount]));
-      this.smartFolders = folders.map(folder => ({ ...folder, ArticleCount: folder.ArticleCount ?? counts.get(folder.id) ?? 0 }));
+      const previous = new Map(this.smartFolders.map(folder => [folder.id, folder]));
+      const selection = useSelectionStore();
+      const activeId = selection.currentSelection.smartFolderId;
+      this.smartFolders = folders.map(folder => {
+        const old = previous.get(folder.id);
+        const sameSearch = old?.query === folder.query && old?.limitCount === folder.limitCount;
+        return { ...folder, ArticleCount: folder.ArticleCount ?? (sameSearch ? old?.ArticleCount : null) ?? null };
+      });
+      if (activeId == null) return;
+      const active = this.smartFolders.find(folder => folder.id === activeId);
+      const old = previous.get(activeId);
+      if (!active || !old || ['query', 'limitCount', 'markAsReadOnScroll'].some(key => active[key] !== old[key])) {
+        selection.setSmartFolder(active ?? null);
+      }
+    },
+
+    async saveSmartFolders(folders, revision) {
+      const offline = useOfflineReadingStore();
+      const sessionId = offline.sessionId;
+      const { data } = await saveSmartFoldersAPI(folders, revision);
+      if (sessionId !== offline.sessionId) throw new Error('The Smart Folder account changed.');
+      ++this.smartFoldersRequestId;
+      this.deferSmartFolderCountsRefresh();
+      this.smartFoldersRevision = null;
+      this.setSmartFolders(data.smartFolders);
+      if (offline.account) publishOfflineChange(offline.account, undefined, { foldersChanged: true });
+      return data.smartFolders;
     },
 
     // This action fetches smart-folder structure with request-ordered background counts.
@@ -442,6 +513,7 @@ export const useOverviewStore = defineStore('overview', {
         const { data } = await fetchSmartFoldersAPI();
         if (requestId !== this.smartFoldersRequestId) return false;
 
+        this.smartFoldersRevision = data.revision;
         this.setSmartFolders(data.smartFolders || []);
         this.smartFoldersStatus = 'success';
         void this.fetchSmartFolderCounts();
@@ -455,30 +527,46 @@ export const useOverviewStore = defineStore('overview', {
       }
     },
 
+    // Catch time-based rule changes and updates made outside this browser.
+    pollSmartFolderCounts() {
+      const runtime = getSmartFolderCountRefreshRuntime(this);
+      if (!this.smartFolders.length || runtime.timer || this.smartFolderCountsStatus === 'loading') return;
+      if (runtime.lastCountRequest !== null && Date.now() - runtime.lastCountRequest < SMART_FOLDER_COUNT_POLL_MS) return;
+      return this.fetchSmartFolderCounts();
+    },
+
     // This action refreshes Smart Folder counts without hiding cached folders.
-    async fetchSmartFolderCounts() {
+    async fetchSmartFolderCounts({ progress = false } = {}) {
+      const runtime = getSmartFolderCountRefreshRuntime(this);
       this.cancelScheduledSmartFolderCountsRefresh();
       const requestId = ++this.smartFolderCountsRequestId;
+      runtime.progressRequestId = progress ? requestId : null;
       this.smartFolderCountsStatus = 'loading';
       this.smartFolderCountsError = null;
 
       try {
         // Explicit reloads and direct reads can overlap a queued read waiting for retry.
-        if (articleStateActions.available() && await articleStateActions.hasPendingStatus()) {
+        if (!progress && articleStateActions.available() && await articleStateActions.hasPendingStatus()) {
           if (requestId === this.smartFolderCountsRequestId) this.smartFolderCountsStatus = 'idle';
           return false;
         }
         if (requestId !== this.smartFolderCountsRequestId) return false;
+        getSmartFolderCountRefreshRuntime(this).lastCountRequest = Date.now();
         const { data } = await fetchSmartFolderCountsAPI();
         if (requestId !== this.smartFolderCountsRequestId) return false;
 
-        const countMap = new Map(
-          (data.smartFolders || []).map(folder => [folder.id, folder.ArticleCount ?? 0])
-        );
-        this.smartFolders = this.smartFolders.map(folder => ({
-            ...folder,
-            ArticleCount: countMap.get(folder.id) ?? folder.ArticleCount ?? 0
-        }));
+        const countMap = new Map((data.smartFolders || []).map(folder => [folder.id, folder.ArticleCount]));
+        this.smartFolders = this.smartFolders.map(folder => {
+          if (progress && runtime.optimisticFolders.has(folder.id)) return folder;
+          return { ...folder, ArticleCount: countMap.get(folder.id) ?? folder.ArticleCount ?? null };
+        });
+        if (!progress) runtime.optimisticFolders.clear();
+        if (this.smartFolders.some(folder => countMap.get(folder.id) == null)) {
+          this.smartFolderCountsStatus = 'error';
+          this.smartFolderCountsError = normalizeResourceError(new Error('Some Smart Folder counts are unavailable.'));
+          // Retrying individual searches belongs to the counts UI, not Article replay.
+          return true;
+        }
         this.smartFolderCountsStatus = 'success';
         return true;
       } catch (error) {
@@ -488,6 +576,53 @@ export const useOverviewStore = defineStore('overview', {
         }
         return false;
       }
+    },
+
+    // Acknowledgements can keep arriving while later reads are queued. Anchor
+    // this refresh to the first one so continuous scrolling cannot postpone it.
+    scheduleCountProgress() {
+      const runtime = getSmartFolderCountRefreshRuntime(this);
+      if (runtime.progressTimer !== null) return;
+      const timer = setTimeout(async () => {
+        try {
+          const pending = (await articleStateActions.pendingActions()).filter(action =>
+            action.kind === 'set-status' && action.state !== 'failed');
+          if (timer !== runtime.progressTimer || navigator.onLine === false ||
+            pending.some(action => !action.automatic || action.nextAttemptAt > Date.now())) return;
+          // Only the initiating tab applied these deltas. When it stops scrolling,
+          // another tab's pending queue must not keep its counters frozen.
+          runtime.localReads = new Set(pending.map(action => String(action.articleId)).filter(id => runtime.localReads.has(id)));
+          if (!runtime.localReads.size) runtime.optimisticFolders.clear();
+          if (!runtime.localReads.size && this.overviewCountsStatus !== 'loading') {
+            void this.fetchOverviewCounts({ progress: true, background: true, checkArrivals: false });
+          }
+          if (this.smartFolders.length && this.smartFolderCountsStatus !== 'loading') {
+            void this.fetchSmartFolderCounts({ progress: true });
+          }
+        } catch {
+          // A suspended IndexedDB read leaves the durable final reconciliation in charge.
+        } finally {
+          if (runtime.progressTimer === timer) runtime.progressTimer = null;
+        }
+      }, SCROLL_PROGRESS_REFRESH_MS);
+      runtime.progressTimer = timer;
+    },
+
+    cancelCountProgress() {
+      const runtime = getSmartFolderCountRefreshRuntime(this);
+      clearTimeout(runtime.progressTimer);
+      runtime.progressTimer = null;
+    },
+
+    // Direct mutations may arrive in bursts from several tabs.
+    scheduleMembershipRefresh({ checkArrivals = true } = {}) {
+      const runtime = getSmartFolderCountRefreshRuntime(this);
+      this.scheduleSmartFolderCountsRefresh();
+      clearTimeout(runtime.overviewTimer);
+      runtime.overviewTimer = setTimeout(() => {
+        runtime.overviewTimer = null;
+        if (!useOfflineReadingStore().pendingCount) void this.fetchOverviewCounts({ background: true, checkArrivals });
+      }, SMART_FOLDER_COUNT_REFRESH_DELAY_MS);
     },
 
     // This action cancels the trailing Smart Folder count refresh owned by this session.
@@ -559,17 +694,25 @@ export const useOverviewStore = defineStore('overview', {
     },
 
     // This action refreshes overview counts while preserving the last successful snapshot.
-    async fetchOverviewCounts({ initial = false, forceUpdate = false } = {}) {
+    async fetchOverviewCounts({ progress = false, initial = false, forceUpdate = false, background = false, checkArrivals = true } = {}) {
+      clearTimeout(getSmartFolderCountRefreshRuntime(this).overviewTimer);
       const requestId = ++this.overviewCountsRequestId;
       const selectionStore = useSelectionStore();
       this.overviewCountsStatus = 'loading';
       this.overviewCountsError = null;
 
       try {
+        // Seed the initial overview, then keep optimistic counts until synchronization catches up.
+        if (!initial && !progress && articleStateActions.available() && await articleStateActions.hasPendingStatus()) {
+          if (requestId === this.overviewCountsRequestId) this.overviewCountsStatus = 'idle';
+          return false;
+        }
+        if (requestId !== this.overviewCountsRequestId) return false;
         const { data } = await fetchOverviewCountsAPI(selectionStore.currentSelection);
         if (requestId !== this.overviewCountsRequestId) return false;
 
-        this.updateOverviewCounts(data, { initial, forceUpdate });
+        if (!progress) getSmartFolderCountRefreshRuntime(this).localReads.clear();
+        this.updateOverviewCounts(data, { initial, forceUpdate, background, checkArrivals });
         this.overviewCountsStatus = 'success';
         return true;
       } catch (error) {
@@ -586,14 +729,8 @@ export const useOverviewStore = defineStore('overview', {
       const safeDelta = Number(delta) || 0;
       if (!safeDelta) return;
 
-      this.savedCount = normalizeCount(this.savedCount + safeDelta);
-      const category = this.categories.find(item => idsMatch(item.id, categoryId));
-      if (!category) return;
-
-      category.savedCount = normalizeCount(category.savedCount + safeDelta);
-      const feed = category.feeds.find(item => idsMatch(item.id, feedId));
-      if (feed) {
-        feed.savedCount = normalizeCount(feed.savedCount + safeDelta);
+      for (const owner of counterOwners(this, categoryId, feedId)) {
+        owner.savedCount = normalizeCount(owner.savedCount + safeDelta);
       }
     },
 
@@ -747,45 +884,23 @@ export const useOverviewStore = defineStore('overview', {
 
     // This action reconciles an unread-to-read transition across owned counters.
     increaseReadCount(article) {
-      const categoryId = article.feed?.categoryId ?? article.Feed?.categoryId;
-      const category = this.categories.find(
-        item => idsMatch(item.id, categoryId)
-      );
-      if (!category) {
-        console.warn('[increaseReadCount] Category not found for categoryId:', categoryId);
-      }
-
-      const feed = category?.feeds?.find(item => idsMatch(item.id, article.feedId));
-      if (category && !feed) {
-        console.warn('[increaseReadCount] Feed not found for feedId:', article.feedId);
-      }
-
-      if (category?.unreadCount > 0) {
-        category.unreadCount--;
-        category.readCount++;
-      }
-      if (feed?.unreadCount > 0) {
-        feed.unreadCount--;
-        feed.readCount++;
-      }
-      if (this.unreadCount > 0) {
-        this.unreadCount--;
-        this.readCount++;
-      }
+      transferReadCount(this, article, true);
     },
 
     // Refresh overlapping folders even when the user has left the original selection.
     decreaseActiveSmartFolderCount(originFolderId, { deferRefresh = false } = {}) {
       const { smartFolderId, search } = useSelectionStore().currentSelection;
-      if (deferRefresh) this.deferSmartFolderCountsRefresh();
-      else this.scheduleSmartFolderCountsRefresh();
+      const runtime = getSmartFolderCountRefreshRuntime(this);
+      if (!deferRefresh) this.scheduleSmartFolderCountsRefresh();
+      else if (this.smartFolderCountsStatus !== 'loading' || runtime.progressRequestId !== this.smartFolderCountsRequestId) this.deferSmartFolderCountsRefresh();
       if (smartFolderId === null || !idsMatch(smartFolderId, originFolderId) || !smartFolderRequiresUnread(search)) return false;
 
       const smartFolder = this.smartFolders.find(folder =>
         idsMatch(folder.id, smartFolderId)
       );
 
-      if (smartFolder) {
+      if (smartFolder?.ArticleCount != null) {
+        if (deferRefresh) runtime.optimisticFolders.add(smartFolder.id);
         smartFolder.ArticleCount = normalizeCount(smartFolder.ArticleCount - 1);
       }
       return Boolean(smartFolder);
@@ -802,46 +917,15 @@ export const useOverviewStore = defineStore('overview', {
       }
 
       const categoryId = article.feed?.categoryId ?? article.Feed?.categoryId;
-      const category = this.categories.find(item => idsMatch(item.id, categoryId));
-      const feed = category?.feeds?.find(item => idsMatch(item.id, article.feedId));
-
-      this.briefingCount = normalizeCount(this.briefingCount - 1);
-      if (category) {
-        category.briefingCount = normalizeCount(category.briefingCount - 1);
-      }
-      if (feed) {
-        feed.briefingCount = normalizeCount(feed.briefingCount - 1);
+      for (const owner of counterOwners(this, categoryId, article.feedId)) {
+        owner.briefingCount = normalizeCount(owner.briefingCount - 1);
       }
       return true;
     },
 
     // This action reconciles a read-to-unread transition across owned counters.
     decreaseReadCount(article) {
-      const categoryId = article.feed?.categoryId ?? article.Feed?.categoryId;
-      const category = this.categories.find(
-        item => idsMatch(item.id, categoryId)
-      );
-      if (!category) {
-        console.warn('[decreaseReadCount] Category not found for categoryId:', categoryId);
-      }
-
-      const feed = category?.feeds?.find(item => idsMatch(item.id, article.feedId));
-      if (category && !feed) {
-        console.warn('[decreaseReadCount] Feed not found for feedId:', article.feedId);
-      }
-
-      if (category?.readCount > 0) {
-        category.readCount--;
-        category.unreadCount++;
-      }
-      if (feed?.readCount > 0) {
-        feed.readCount--;
-        feed.unreadCount++;
-      }
-      if (this.readCount > 0) {
-        this.readCount--;
-        this.unreadCount++;
-      }
+      transferReadCount(this, article, false);
     }
   }
 });

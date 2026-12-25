@@ -3,6 +3,7 @@ import { diagnosticError, recordOfflineDiagnostic, rememberStorageFailure } from
 
 export const OFFLINE_DATABASE_NAME = 'rssmonster-offline';
 export const OFFLINE_DATABASE_VERSION = 4;
+export const ACTION_BATCH_LIMIT = 50;
 
 // Version 1 keeps identity, configuration and generations separate from credentials.
 export const upgradeOfflineDatabase = (database, oldVersion, upgradeTransaction) => {
@@ -135,6 +136,7 @@ const deleteArticles = (tx, account, keepGeneration = null) => {
 
 // Seen responses contain partial Event metadata; retain omitted fields only for the same Event.
 export const mergeArticlePatch = (article, patch) => {
+  if (!patch) return article;
   const updated = { ...article, ...patch, feed: { ...article.feed, ...patch?.feed } };
   if (patch?.event && patch.event.id === article.event?.id) {
     updated.event = { ...article.event, ...patch.event };
@@ -144,26 +146,79 @@ export const mergeArticlePatch = (article, patch) => {
 
 export const actionField = kind => kind === 'set-status' ? 'status' : 'savedInd';
 export const actionValue = action => action.kind === 'set-saved' ? Number(action.value) : action.value;
-export const overlayPendingActions = (articles, actions) => {
+const pendingChanges = actions => {
   const changes = new Map();
   for (const action of actions) {
     if (action.state === 'failed') continue;
     const id = String(action.articleId);
     changes.set(id, { ...changes.get(id), [actionField(action.kind)]: actionValue(action) });
   }
-  return articles.map(article => ({ ...article, ...changes.get(String(article.id)) }));
+  return changes;
+};
+export const overlayPendingActions = (articles, actions) => {
+  const changes = pendingChanges(actions);
+  return articles.map(article => {
+    const patch = changes.get(String(article.id));
+    if (!patch || Object.keys(patch).every(key => article[key] === patch[key])) return article;
+    return { ...article, ...patch };
+  });
 };
 const accountActions = (tx, account) => tx.objectStore('pendingActions').index('account').getAll(IDBKeyRange.only(accountKey(account)));
 const accountState = (tx, account) => tx.objectStore('syncAccounts').get(accountKey(account));
-const patchArticles = (tx, account, patch, complete = () => {}) => {
-  const request = tx.objectStore('articles').index('account').openCursor(IDBKeyRange.only(accountKey(account)));
+const articleChanges = (articles, pending) => {
+  const overlay = pendingChanges(pending);
+  return new Map(articles.map(({ id, ...patch }) => [String(id), { ...patch, ...overlay.get(String(id)) }]));
+};
+
+const sameValue = (left, right) => Object.is(left, right) || (
+  left && right && typeof left === 'object' && typeof right === 'object' &&
+  JSON.stringify(left) === JSON.stringify(right)
+);
+
+// IndexedDB distinguishes numeric keys from IDs stored as strings.
+const readCachedArticle = (store, prefix, id, apply) => {
+  const read = key => {
+    const lookup = store.get([...prefix, key]);
+    lookup.onsuccess = () => {
+      if (lookup.result) apply(lookup.result);
+      else if (key !== id) read(id);
+    };
+  };
+  const numericId = Number(id);
+  read(Number.isSafeInteger(numericId) && String(numericId) === id ? numericId : id);
+};
+
+const updateCachedArticle = (store, row, patch) => {
+  const article = mergeArticlePatch(row.article, patch);
+  if (Object.keys(patch).some(field => !sameValue(row.article[field], article[field]))) {
+    store.put({ ...row, article });
+  }
+};
+
+// Patch both the visible and staging snapshots inside the caller's transaction.
+const patchArticles = (tx, account, changes, unavailable = new Set()) => {
+  if (!changes.size && !unavailable.size) return;
+  const profiles = tx.objectStore('profiles');
+  const store = tx.objectStore('articles');
+  const request = profiles.get(accountKey(account));
   request.onsuccess = () => {
-    const cursor = request.result;
-    if (!cursor) { complete(); return; }
-    const article = patch(cursor.value.article, cursor.value);
-    if (article) cursor.update({ ...cursor.value, article });
-    else cursor.delete();
-    cursor.continue();
+    const profile = request.result;
+    if (!profile) return;
+    const ids = new Set([...changes.keys(), ...unavailable]);
+    for (const generation of [profile.activeGeneration, profile.pendingGeneration]) {
+      if (!generation) continue;
+      const prefix = [...accountKey(account), generation];
+      for (const id of ids) {
+        readCachedArticle(store, prefix, id, row => {
+          if (!unavailable.has(id)) return updateCachedArticle(store, row, changes.get(id));
+          store.delete([...prefix, row.articleId]);
+          if (generation === profile.activeGeneration) {
+            profile.preparedArticleCount = Math.max(0, profile.preparedArticleCount - 1);
+            profiles.put(profile);
+          }
+        });
+      }
+    }
   };
 };
 const ownsLease = (state, lease) => state?.epoch === lease.epoch && state.leaseOwner === lease.owner && state.leaseUntil > Date.now();
@@ -204,15 +259,23 @@ export const offlineDatabase = {
       state.onsuccess = () => {
         if (lease && !ownsLease(state.result, lease)) { done(false); return; }
         const store = tx.objectStore('articles');
-        for (const article of articles) store.put({ ...account, generation, articleId: article.id,
-          article, publicationDate: new Date(article.publishedAt).getTime(), cachedAt: Date.now() });
-        if (activate) {
+        if (!activate) {
+          for (const article of articles) store.put({ ...account, generation, articleId: article.id,
+            article, publicationDate: new Date(article.publishedAt).getTime(), cachedAt: Date.now() });
+          done(true);
+          return;
+        }
+        // Pages are already durable. Rewriting them here would undo observations made during download.
+        const prefix = [...accountKey(account), generation];
+        const count = store.count(IDBKeyRange.bound(prefix, [...prefix, []]));
+        count.onsuccess = () => {
+          if (count.result !== articles.length) { tx.abort(); return; }
           const next = { ...profile, activeGeneration: generation, pendingGeneration: null, status: 'ready',
             preparedArticleCount: articles.length, lastRefresh: Date.now(), updatedAt: Date.now(), error: null };
           profiles.put(next);
           deleteArticles(tx, account, generation);
           done(next);
-        } else done(true);
+        };
       };
     };
   }, 'writeGeneration'),
@@ -285,7 +348,7 @@ export const offlineDatabase = {
           pending.push(next);
           queued.push(next);
         }
-        patchArticles(tx, account, article => overlayPendingActions([article], pending)[0]);
+        patchArticles(tx, account, pendingChanges(queued));
         done(queued);
       };
     };
@@ -333,7 +396,7 @@ export const offlineDatabase = {
         const actions = request.result.filter(action => action.state !== 'failed');
         const ready = [];
         for (const action of actions) {
-          if ((!force && action.nextAttemptAt > Date.now()) || ready.length === 50) break;
+          if ((!force && action.nextAttemptAt > Date.now()) || ready.length === ACTION_BATCH_LIMIT) break;
           const next = { ...action, state: 'dispatched', attempts: action.attempts + 1 };
           tx.objectStore('pendingActions').put(next);
           ready.push(next);
@@ -364,22 +427,8 @@ export const offlineDatabase = {
           else if (result?.outcome === 'rejected') store.put({ ...action, state: 'failed', errorCode: String(result.errorCode).slice(0, 128) });
         }
         const remaining = pending.filter(action => !sent.some(item => item.actionId === action.actionId && ['applied', 'noop', 'duplicate', 'rejected'].includes(results.get(item.actionId)?.outcome)));
-        const articles = new Map(response.articles.map(article => [String(article.id), article]));
         const unavailable = new Set(sent.filter(action => results.get(action.actionId)?.errorCode === 'ARTICLE_UNAVAILABLE').map(action => String(action.articleId)));
-        const profileRequest = tx.objectStore('profiles').get(accountKey(account));
-        profileRequest.onsuccess = () => {
-          const profile = profileRequest.result;
-          let removed = 0;
-          patchArticles(tx, account, (article, row) => {
-            if (unavailable.has(String(article.id))) {
-              if (row.generation === profile?.activeGeneration) removed++;
-              return null;
-            }
-            return overlayPendingActions([mergeArticlePatch(article, articles.get(String(article.id)))], remaining)[0];
-          }, () => {
-            if (removed) tx.objectStore('profiles').put({ ...profile, preparedArticleCount: Math.max(0, profile.preparedArticleCount - removed) });
-          });
-        };
+        patchArticles(tx, account, articleChanges(response.articles, remaining), unavailable);
         tx.objectStore('syncAccounts').put({ ...state.result, needsReconciliation: true });
         done(true);
       };
@@ -391,8 +440,7 @@ export const offlineDatabase = {
       if ((state.result?.epoch || 0) !== epoch) { done(false); return; }
       const pending = accountActions(tx, account);
       pending.onsuccess = () => {
-        const changes = new Map(articles.map(article => [String(article.id), article]));
-        patchArticles(tx, account, article => overlayPendingActions([mergeArticlePatch(article, changes.get(String(article.id)))], pending.result)[0]);
+        patchArticles(tx, account, articleChanges(articles, pending.result));
         done(true);
       };
     };
@@ -403,7 +451,7 @@ export const offlineDatabase = {
       if (!ownsLease(state.result, lease)) { done(false); return; }
       const actions = accountActions(tx, account);
       actions.onsuccess = () => {
-        if (actions.result.length) { done(false); return; }
+        if (actions.result.some(action => action.state !== 'failed')) { done(false); return; }
         tx.objectStore('syncAccounts').put({ ...state.result, lastSync: Date.now(), needsReconciliation: false });
         done(true);
       };
@@ -418,11 +466,13 @@ export const offlineDatabase = {
         if (!first.has(key)) first.set(key, action);
         tx.objectStore('pendingActions').delete(action.localSequence);
       }
-      patchArticles(tx, account, article => {
-        const next = { ...article };
-        for (const action of first.values()) if (String(action.articleId) === String(article.id) && action.baseValue !== undefined) next[actionField(action.kind)] = action.baseValue;
-        return next;
-      });
+      const restored = new Map();
+      for (const action of first.values()) {
+        if (action.baseValue === undefined) continue;
+        const id = String(action.articleId);
+        restored.set(id, { ...restored.get(id), [actionField(action.kind)]: action.baseValue });
+      }
+      patchArticles(tx, account, restored);
       const state = accountState(tx, account);
       state.onsuccess = () => {
         // Discard can empty the queue before any acknowledgement schedules count reconciliation.

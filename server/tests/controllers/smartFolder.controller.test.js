@@ -14,7 +14,8 @@ const mocked = vi.hoisted(() => ({
 
 vi.mock('../../models/index.js', () => ({
   default: {
-    sequelize: { transaction: work => work({}) },
+    sequelize: { transaction: (_options, work) => work({ LOCK: { UPDATE: 'UPDATE' } }) },
+    User: { findByPk: async () => ({ id: 42 }) },
     Article: {
       findAll: mocked.articleFindAll
     },
@@ -139,6 +140,7 @@ describe('smartFolder controller', () => {
 
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
+        revision: expect.any(String),
         total: 2,
         smartFolders: [folderA, folderB]
       });
@@ -174,6 +176,7 @@ describe('smartFolder controller', () => {
       expect(mocked.settingFindOne).not.toHaveBeenCalled();
       expect(mocked.searchArticles).not.toHaveBeenCalled();
       expect(res.json).toHaveBeenCalledWith({
+        revision: expect.any(String),
         total: 1,
         smartFolders: folders
       });
@@ -193,7 +196,7 @@ describe('smartFolder controller', () => {
       expect(next).toHaveBeenCalledWith(error);
     });
 
-    it('isolates one count failure and publishes zero for only that folder', async () => {
+    it('isolates one count failure and reports an unavailable count for only that folder', async () => {
       const folders = [
         { id: 1, name: 'Broken', query: 'title:broken', limitCount: 50, dataValues: {} },
         { id: 2, name: 'Working', query: 'unread:true', limitCount: 50, dataValues: {} }
@@ -219,10 +222,11 @@ describe('smartFolder controller', () => {
       expect(next).not.toHaveBeenCalled();
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
+        revision: expect.any(String),
         total: 2,
         smartFolders: folders
       });
-      expect(folders[0].dataValues.ArticleCount).toBe(0);
+      expect(folders[0].dataValues.ArticleCount).toBeNull();
       expect(folders[1].dataValues.ArticleCount).toBe(6);
     });
   });
@@ -274,7 +278,7 @@ describe('smartFolder controller', () => {
       expect(next).toHaveBeenCalledWith(error);
     });
 
-    it('returns zero when one count-only folder search fails', async () => {
+    it('returns null when one count-only folder search fails', async () => {
       const error = new Error('search failed');
       mocked.smartFolderFindAll.mockResolvedValue([
         { id: 1, query: 'title:broken', limitCount: 50 }
@@ -295,12 +299,20 @@ describe('smartFolder controller', () => {
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
         total: 1,
-        smartFolders: [{ id: 1, ArticleCount: 0 }]
+        smartFolders: [{ id: 1, ArticleCount: null }]
       });
     });
   });
 
   describe('postSmartFolder', () => {
+    let revision;
+    beforeEach(async () => {
+      mocked.smartFolderFindAll.mockResolvedValue([{ id: 10, name: 'Old', query: 'saved:true', dataValues: {} }]);
+      const res = createRes();
+      await smartFolderController.getSmartFolders({ userData: { userId: 42 }, query: { withCounts: 'false' } }, res, vi.fn());
+      revision = res.json.mock.calls[0][0].revision;
+    });
+
     it('replaces folders and applies payload defaults', async () => {
       mocked.smartFolderDestroy.mockResolvedValue(2);
       mocked.smartFolderBulkCreate.mockImplementation(async payload => payload);
@@ -308,6 +320,7 @@ describe('smartFolder controller', () => {
       const req = {
         userData: { userId: 42 },
         body: {
+          revision,
           smartFolders: [
             { name: 'Top Stories', query: 'event:true sort:recommended', limitCount: 30 },
             { query: 'unread:true', markAsReadOnScroll: true },
@@ -322,7 +335,7 @@ describe('smartFolder controller', () => {
 
       await smartFolderController.postSmartFolder(req, res, next);
 
-      expect(mocked.smartFolderDestroy).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 42 } }));
+      expect(mocked.smartFolderDestroy).toHaveBeenCalledWith(expect.objectContaining({ where: { userId: 42, id: [10] } }));
       expect(mocked.smartFolderBulkCreate).toHaveBeenCalledWith([
         {
           userId: 42,
@@ -375,7 +388,7 @@ describe('smartFolder controller', () => {
       mocked.smartFolderDestroy.mockResolvedValue(2);
       const emptyRes = createRes();
       await smartFolderController.postSmartFolder(
-        { userData: { userId: 42 }, body: { smartFolders: [] } },
+        { userData: { userId: 42 }, body: { revision, smartFolders: [] } },
         emptyRes,
         vi.fn()
       );
@@ -504,7 +517,7 @@ describe('smartFolder controller', () => {
       const next = vi.fn();
 
       await smartFolderController.postSmartFolder(
-        { userData: { userId: 42 }, body: { smartFolders: [] } },
+        { userData: { userId: 42 }, body: { revision, smartFolders: [] } },
         createRes(),
         next
       );

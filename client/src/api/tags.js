@@ -1,3 +1,4 @@
+import { articleStateActions } from '../services/articleStateActions.js';
 import api from './client';
 
 export const fetchTopTags = (params) =>
@@ -10,7 +11,7 @@ export const fetchArticleTags = (articleId, config = {}) =>
   api.get(`/articles/${articleId}`, config);
 
 export const addArticleTags = (articleId, tags) =>
-  api.post(`/articles/${articleId}/tags`, { tags }, { suppressGlobalError: true });
+  articleStateActions.changeMembership(() => api.post(`/articles/${articleId}/tags`, { tags }, { suppressGlobalError: true }));
 
 export const removeArticleTag = (articleId, tagId) =>
-  api.delete(`/articles/${articleId}/tags/${tagId}`, { suppressGlobalError: true });
+  articleStateActions.changeMembership(() => api.delete(`/articles/${articleId}/tags/${tagId}`, { suppressGlobalError: true }));

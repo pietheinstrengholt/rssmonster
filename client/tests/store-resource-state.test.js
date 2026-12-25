@@ -223,7 +223,7 @@ describe('focused store resource state', () => {
     expect(store.smartFolders).toEqual([{
       id: 2,
       name: 'Current',
-      ArticleCount: 0
+      ArticleCount: null
     }]);
   });
 

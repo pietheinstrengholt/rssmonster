@@ -1,7 +1,16 @@
+import { markRaw } from 'vue';
+
 const ARTICLE_PREFETCH_MARGIN = '0px 0px 800px 0px';
 
 const MAX_SEEN_PERSISTENCE_ATTEMPTS = 3;
 const SEEN_RETRY_BASE_DELAY_MS = 200;
+
+export function resolveVisibleArticles(articles, elementsFor, { excludeClusterMembers = false } = {}) {
+  return articles.filter(article => {
+    if (article.readerRecommendationInd || (excludeClusterMembers && article.clusterParentId)) return false;
+    return elementsFor(article.id).some(element => element && readingContentArea(element, 1));
+  });
+}
 
 export function resolveReadingIdleGraceMs(value = import.meta.env.VITE_READING_IDLE_GRACE_SECONDS) {
   const seconds = Number(value);
@@ -64,7 +73,8 @@ export function createArticleFeedVisibilityState() {
     activeReadingArticleId: null,
     readingTimer: null,
     readingTrackingStarted: false,
-    persistedVisibleDuration: new Map(),
+    persistedVisibleDuration: markRaw(new Map()),
+    exposureQueues: markRaw([null, null]),
     readingWordCounts: new Map(),
     visibilityObserver: null,
     loadMoreObserver: null,
@@ -80,7 +90,7 @@ export function createArticleFeedVisibilityState() {
     visibleSince: new Map(),
 
     // Accumulated eligible content time in this collection (ms).
-    visibleDuration: new Map()
+    visibleDuration: markRaw(new Map())
   };
 }
 
@@ -114,15 +124,24 @@ export const articleFeedVisibilityMethods = {
     return true;
   },
 
-  async flushReadingTime() {
+  async flushReadingTime(newExposures) {
     if (this.offlineReadingStore?.readOnly || navigator.onLine === false) return;
     const durations = this.persistedVisibleDuration;
     const selection = { ...this.selectionStore.currentSelection };
-    const observations = [...this.visibleDuration].map(([id, ms]) => ({ id, ms,
-      readingWordCount: this.readingWordCounts.get(id) }));
+    const observations = [];
+    const exposures = [];
+    // Snapshot only unsaved seconds. Recheck inside the queue for overlapping flushes.
+    for (const [id, ms] of this.visibleDuration) {
+      if (durations.has(id) && Math.round(ms / 1000) <= Math.round(durations.get(id) / 1000)) continue;
+      const observation = { id, ms, readingWordCount: this.readingWordCounts.get(id) };
+      if (!ms && selection.grouping === 'none' && newExposures?.has(id) && !this.pendingSeenArticleIds?.has(id)) {
+        exposures.push(observation);
+      } else observations.push(observation);
+    }
+    if (!observations.length && !exposures.length) return this.seenPersistenceQueue;
     const sessionId = this.offlineReadingStore?.sessionId;
-    const persist = async () => {
-      for (const { id, ms, readingWordCount } of observations) {
+    const persist = async batch => {
+      for (const { id, ms, readingWordCount } of batch) {
         if (durations.has(id) && Math.round(ms / 1000) <= Math.round(durations.get(id) / 1000)) continue;
         for (let attempt = 1; attempt <= MAX_SEEN_PERSISTENCE_ATTEMPTS; attempt++) {
           if (sessionId !== this.offlineReadingStore?.sessionId) return;
@@ -135,10 +154,18 @@ export const articleFeedVisibilityMethods = {
         }
       }
     };
-    // Share the existing queue so lifecycle summaries cannot race a passed-article save.
-    const queuedPersistence = this.seenPersistenceQueue
-      ? this.seenPersistenceQueue.catch(() => {}).then(persist)
-      : persist();
+    // First exposures of different Articles cannot change read state. Allow two
+    // in flight, then join the ordered queue before any later duration or read.
+    const enqueue = (previous, batch) => previous
+      ? previous.catch(() => {}).then(() => persist(batch))
+      : persist(batch);
+    let queuedPersistence = this.seenPersistenceQueue;
+    if (observations.length) queuedPersistence = enqueue(queuedPersistence, observations);
+    for (const exposure of exposures) {
+      const task = enqueue(this.exposureQueues.shift(), [exposure]);
+      this.exposureQueues.push(task);
+      queuedPersistence = Promise.all([queuedPersistence, task]).then(() => {});
+    }
     this.seenPersistenceQueue = queuedPersistence;
     return queuedPersistence;
   },
@@ -181,13 +208,13 @@ export const articleFeedVisibilityMethods = {
 
     const selectedId = this.getSelectedReadingArticleId();
     const candidates = [];
-    let newExposure = false;
+    const newExposures = new Set();
     const requiresSelection = this.isReaderLayoutActive
       || this.selectionStore.currentSelection.viewMode === 'headlines';
     for (const [key, root] of this.observedArticleElements) {
       const id = Number(key);
       if (this.visibleMap.get(id) === false) continue;
-      if (readingContentArea(root)) newExposure = this.recordArticleExposure(id) || newExposure;
+      if (readingContentArea(root) && this.recordArticleExposure(id)) newExposures.add(id);
       if ((requiresSelection && selectedId == null)
         || (selectedId != null && String(selectedId) !== key)) continue;
       for (const content of root.querySelectorAll('[data-reading-content]')) {
@@ -208,7 +235,7 @@ export const articleFeedVisibilityMethods = {
       this.activeReadingArticleId = nextId;
     }
     // Reading evidence is independent of the one-time mark-read pool and its setting.
-    if (newExposure || (previousId != null && nextId !== previousId)) this.flushReadingTime();
+    if (newExposures.size || (previousId != null && nextId !== previousId)) this.flushReadingTime(newExposures);
     if (nextId != null && !this.visibleSince.has(nextId)) {
       if (!this.readingWordCounts.has(nextId)) {
         const root = this.observedArticleElements.get(String(nextId));
@@ -271,7 +298,8 @@ export const articleFeedVisibilityMethods = {
   // Clears visibility observations and timing state before a collection is replaced.
   resetVisibilityTracking() {
     if (this.readingTrackingStarted) this.finishReadingSession();
-    this.persistedVisibleDuration = new Map();
+    this.persistedVisibleDuration = markRaw(new Map());
+    this.exposureQueues.fill(this.seenPersistenceQueue);
     this.readingWordCounts.clear();
     this.lastReadingActivityAt = performance.now();
     this.visibilityObserver?.takeRecords?.();
@@ -403,7 +431,9 @@ export const articleFeedVisibilityMethods = {
 
     // Navigation can replace the collection before this read or its retries run.
     const article = this.articles?.find(item => String(item.id) === String(articleId));
-    this.pendingSeenArticleIds.add(articleId);
+    // An older collection may finish after a replacement containing the same Article.
+    const { pendingSeenArticleIds, seenPersistenceAttempts, pool } = this;
+    pendingSeenArticleIds.add(articleId);
 
     // Automatic viewport callbacks can arrive in one observer batch. Persist them in order so
     // grouped event updates cannot contend with each other for the same article rows.
@@ -412,7 +442,7 @@ export const articleFeedVisibilityMethods = {
       while (attempt < MAX_SEEN_PERSISTENCE_ATTEMPTS) {
         if (sessionId !== this.offlineReadingStore?.sessionId) return;
         attempt += 1;
-        this.seenPersistenceAttempts.set(articleId, attempt);
+        seenPersistenceAttempts.set(articleId, attempt);
 
         const visibleSeconds = Math.round(ms / 1000) > Math.round((durations?.get(articleId) || 0) / 1000) ? Math.round(ms / 1000) : 0;
         const persisted = await this.markArticleSeen(articleId, visibleSeconds, {
@@ -423,8 +453,8 @@ export const articleFeedVisibilityMethods = {
         if (sessionId !== this.offlineReadingStore?.sessionId) return;
         if (persisted) {
           durations?.set(articleId, Math.max(ms, durations.get(articleId) || 0));
-          this.pool.add(articleId);
-          this.seenPersistenceAttempts.delete(articleId);
+          pool.add(articleId);
+          seenPersistenceAttempts.delete(articleId);
           return;
         }
 
@@ -441,7 +471,7 @@ export const articleFeedVisibilityMethods = {
     try {
       await queuedPersistence;
     } finally {
-      this.pendingSeenArticleIds.delete(articleId);
+      pendingSeenArticleIds.delete(articleId);
     }
   }
 };

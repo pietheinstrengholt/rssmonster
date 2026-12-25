@@ -1,22 +1,34 @@
 import { normalizeSortValueForApi } from './queryValidation.js';
 
-// Keeps quoted values intact when reading presentation tokens from a saved expression.
-export const tokenizeSmartFolderExpression = query => (
+// Keep quoted values intact for both the visual editor and Article search.
+export const tokenizeSmartFolderQuery = query => (
   String(query || '').match(/(?:[A-Za-z]+:)?"(?:\\.|[^"\\])*"|[^\s,]+/g) || []
 );
 
+function readFilters(query) {
+  const filters = {};
+  for (const token of tokenizeSmartFolderQuery(query)) {
+    const match = token.replace(/[.,;]+$/, '').match(/^(unread|read):(true|false)$/i);
+    if (match) filters[match[1].toLowerCase()] = match[2].toLowerCase() === 'true';
+  }
+  return filters;
+}
+
+// The Settings API requires an explicit unread:true for scroll marking.
+export function hasExplicitUnreadFilter(query) {
+  return readFilters(query).unread === true;
+}
+
 // Article search applies the read filter after unread when both are present.
 export function smartFolderRequiresUnread(query) {
-  const tokens = tokenizeSmartFolderExpression(query).map(token => token.replace(/[.,;]+$/, '').toLowerCase());
-  const read = tokens.findLast(token => /^read:(true|false)$/.test(token));
-  if (read) return read === 'read:false';
-  return tokens.findLast(token => /^unread:(true|false)$/.test(token)) === 'unread:true';
+  const { read, unread } = readFilters(query);
+  return read === undefined ? unread === true : !read;
 }
 
 // Resolves the same last-token-wins presentation used by article search.
 export function smartFolderPresentation(query) {
   const presentation = { sort: 'desc', grouping: 'none', includeDevelopingEvents: false };
-  for (const token of tokenizeSmartFolderExpression(query)) {
+  for (const token of tokenizeSmartFolderQuery(query)) {
     const cleaned = token.replace(/[.,;]+$/, '');
     const sort = cleaned.match(/^sort:(desc|asc|topStories|recommended|quality)$/i);
     const grouping = cleaned.match(/^grouping:(none|event)$/i);
@@ -31,7 +43,7 @@ export function smartFolderPresentation(query) {
 
 // Makes legacy folders explicit without rebuilding or discarding their search expression.
 export function completeSmartFolderQuery(query, limitCount) {
-  const tokens = tokenizeSmartFolderExpression(query).map(token => token.replace(/[.,;]+$/, ''));
+  const tokens = tokenizeSmartFolderQuery(query).map(token => token.replace(/[.,;]+$/, ''));
   const presentation = smartFolderPresentation(query);
   const parts = [String(query || '').trim()];
   if (!tokens.some(token => /^sort:(desc|asc|topStories|recommended|quality)$/i.test(token))) {
@@ -50,7 +62,7 @@ export function detachSmartFolderQuery(query, previousQuery) {
   const previous = smartFolderPresentation(previousQuery);
   const edited = smartFolderPresentation(query);
   const presentation = {};
-  const tokens = tokenizeSmartFolderExpression(query).filter(token => {
+  const tokens = tokenizeSmartFolderQuery(query).filter(token => {
     const match = token.replace(/[.,;]+$/, '').match(/^(sort|grouping):/i);
     if (!match) return true;
     const key = match[1].toLowerCase();

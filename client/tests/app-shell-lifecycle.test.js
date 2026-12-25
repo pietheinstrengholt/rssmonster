@@ -135,6 +135,7 @@ describe('AppShell lifecycle', () => {
   it('refreshes database data once without reloading settings after crawl completion', () => {
     const context = {
       forceReload: vi.fn(),
+      overviewStore: { scheduleSmartFolderCountsRefresh: vi.fn() },
       getOverview: vi.fn()
     };
     const watcher = AppShell.watch['feedRefreshStore.successfulCompletionId'];
@@ -143,6 +144,7 @@ describe('AppShell lifecycle', () => {
     watcher.call(context, 1, 1);
 
     expect(context.getOverview).toHaveBeenCalledWith(false);
+    expect(context.overviewStore.scheduleSmartFolderCountsRefresh).toHaveBeenCalledOnce();
     expect(context.forceReload).not.toHaveBeenCalled();
   });
 
@@ -157,6 +159,19 @@ describe('AppShell lifecycle', () => {
 
     expect(context.getOverview).toHaveBeenCalledOnce();
     expect(context.getOverview).toHaveBeenCalledWith(false);
+  });
+
+  it('checks for stale Smart Folder counts on online overview polls only', () => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    const context = createLifecycleContext();
+    context.overviewStore = { pollSmartFolderCounts: vi.fn() };
+    context.offlineReadingStore = { synchronize: vi.fn(), readOnly: true };
+    context.startOverviewPolling();
+    vi.advanceTimersByTime(60000);
+    expect(context.overviewStore.pollSmartFolderCounts).not.toHaveBeenCalled();
+    context.offlineReadingStore.readOnly = false;
+    vi.advanceTimersByTime(60000);
+    expect(context.overviewStore.pollSmartFolderCounts).toHaveBeenCalledOnce();
   });
 
   it('switches between foreground and background intervals without duplicate polls', () => {

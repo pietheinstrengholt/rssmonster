@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validateSearchQuery } from '../src/services/queryValidation.js';
-import { parseSmartFolderQuery, buildSmartFolderQuery } from '../src/components/settings/smartFolders/smartFolderQuery.js';
+import { parseSmartFolderQuery, buildSmartFolderQuery } from '../src/services/smartFolderQuery.js';
 import { smartFolderRulePreview } from '../src/services/currentViewSmartFolder.js';
 
 describe('canonical article search contracts', () => {

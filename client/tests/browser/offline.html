@@ -65,13 +65,22 @@ window.testOfflineDatabase = async () => {
   assert((await offlineDatabase.loadSnapshot(account))[0].id === 1, 'interruption retains snapshot');
   await install(account, 'ready', articles);
   assert(JSON.stringify((await offlineDatabase.loadSnapshot(account)).map(article => article.id)) === '[4,2,3]', 'date DESC, ID DESC');
+  const nextProfile = await offlineDatabase.getProfile(account);
+  await offlineDatabase.beginGeneration(account, nextProfile, 'replacement');
+  await offlineDatabase.writeGeneration(account, 'replacement', articles);
+  const patches = [{ id: '2', attentionBucket: 2 }, { id: 99, attentionBucket: 3 }];
+  await offlineDatabase.reconcileArticles(account, 0, patches);
+  assert((await offlineDatabase.loadSnapshot(account)).find(row => row.id === 2).attentionBucket === 2, 'active generation patched');
+  await offlineDatabase.writeGeneration(account, 'replacement', articles, true);
+  const activated = await offlineDatabase.loadSnapshot(account);
+  assert(activated.length === 3 && activated.find(row => row.id === 2).attentionBucket === 2, 'activation preserves staged observations without inserting missing Articles');
   const inspect = await openOfflineDatabase();
   const records = await new Promise(resolve => {
     const request = inspect.transaction('articles').objectStore('articles').getAll();
     request.onsuccess = () => resolve(request.result);
   });
   inspect.close();
-  assert(records.filter(row => row.apiOrigin === account.apiOrigin && row.userId === account.userId).every(row => row.generation === 'ready'), 'obsolete generations pruned');
+  assert(records.filter(row => row.apiOrigin === account.apiOrigin && row.userId === account.userId).every(row => row.generation === 'replacement'), 'obsolete generations pruned');
   assert((await offlineDatabase.loadSnapshot(otherUser))[0].id === 1, 'user isolation');
   assert((await offlineDatabase.loadSnapshot(otherOrigin))[0].id === 1, 'API origin isolation');
   const assign = (kind, value) => ({ actionId: crypto.randomUUID(), articleId: 2, kind, value, baseValue: kind === 'set-status' ? 'unread' : 0 });
@@ -115,8 +124,12 @@ window.testOfflineDatabase = async () => {
   assert((await offlineDatabase.loadSnapshot(otherOrigin)).length === 1, 'clear preserves other origin');
   assert(!await offlineDatabase.writeGeneration(account, 'ready', articles, true), 'logout cannot resurrect a cleared profile');
   const discardAccount = { ...account, userId: 4 };
-  await offlineDatabase.enqueueActions(discardAccount, [assign('set-status', 'read')], 0);
+  await install(discardAccount, 'discard', [article('2', '2026-10-01'), article(3, '2026-10-02')]);
+  await offlineDatabase.enqueueActions(discardAccount, [assign('set-status', 'read'), assign('set-saved', true)], 0);
+  await offlineDatabase.reconcileArticles(discardAccount, 0, [{ id: 2, status: 'unread', savedInd: 0, attentionBucket: 1 }]);
   await offlineDatabase.discardActions(discardAccount);
+  const restored = (await offlineDatabase.loadSnapshot(discardAccount)).find(row => row.id === '2');
+  assert(restored.status === 'unread' && restored.savedInd === 0 && restored.attentionBucket === 1, 'discard restores both fields without losing observations or changing string IDs');
   assert((await offlineDatabase.getSyncState(discardAccount)).needsReconciliation, 'discard before acknowledgement must refresh counts');
   const unavailableAccount = { ...account, userId: 3 };
   await install(unavailableAccount, 'unavailable', [article(2, '2026-10-01')]);
@@ -127,7 +140,9 @@ window.testOfflineDatabase = async () => {
   assert((await offlineDatabase.getActions(unavailableAccount))[0].state === 'failed', 'terminal failure is retained');
   assert((await offlineDatabase.loadSnapshot(unavailableAccount)).length === 0, 'unavailable content removed');
   assert((await offlineDatabase.getProfile(unavailableAccount)).preparedArticleCount === 0, 'download count reconciles removals');
-  assert(!await offlineDatabase.completeSynchronization(unavailableAccount, unavailableLease), 'terminal failure cannot advance successful synchronization');
+  assert(await offlineDatabase.completeSynchronization(unavailableAccount, unavailableLease), 'terminal failures allow count reconciliation');
+  assert((await offlineDatabase.getActions(unavailableAccount))[0].state === 'failed', 'completion retains failed actions for review');
+  assert(!(await offlineDatabase.getSyncState(unavailableAccount)).needsReconciliation, 'terminal failure does not repeat reconciliation');
   await removeDatabase();
   return 'PASS: native IndexedDB creation, upgrade, date/ID ordering, atomic activation, interruption, pruning, account/origin isolation, compaction, restart, immutable dispatch, lease expiry, overlays, abort, logout and explicit discard';
 };

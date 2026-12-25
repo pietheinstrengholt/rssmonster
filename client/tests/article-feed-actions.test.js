@@ -65,6 +65,32 @@ beforeEach(() => {
 });
 
 describe('ArticleFeed actions', () => {
+  it.each([null, 7])('counts only the three loaded unread Articles at completion (folder %s)', smartFolderId => {
+    const context = createContext({
+      selectionStore: { currentSelection: { status: 'unread', smartFolderId } },
+      overviewStore: { unreadCount: 23, smartFolders: [{ id: 7, ArticleCount: 23 }] },
+      hasMore: false, totalCount: 50, container: Array.from({ length: 50 }, (_, i) => i + 1),
+      articles: Array.from({ length: 50 }, (_, i) => ({ id: i + 1, status: i < 47 ? 'read' : 'unread' }))
+    });
+    context.articles.push({ id: 51, status: 'unread', clusterParentId: 50 });
+    expect(ArticleFeed.computed.currentViewUnreadCount.call(context)).toBe(3);
+  });
+
+  it('keeps the end action available when a folder count failed but loaded Articles are unread', () => {
+    const context = createContext({
+      selectionStore: { currentSelection: { status: 'unread', smartFolderId: 7 } },
+      overviewStore: { smartFolders: [{ id: 7, ArticleCount: null }] },
+      container: [1, 2],
+      articles: [
+        { id: '1', status: 'unread' }, { id: 2, status: 'read' },
+        { id: 3, status: 'unread', clusterParentId: 1 }
+      ]
+    });
+    expect(ArticleFeed.computed.currentViewUnreadCount.call(context)).toBe(1);
+    context.overviewStore.smartFolders[0].ArticleCount = 0;
+    expect(ArticleFeed.computed.currentViewUnreadCount.call(context)).toBe(0);
+  });
+
   it('covers collection counts for smart folders, feeds, categories, and global unread scope', () => {
     const currentViewUnreadCount = ArticleFeed.computed.currentViewUnreadCount;
     const context = createContext({

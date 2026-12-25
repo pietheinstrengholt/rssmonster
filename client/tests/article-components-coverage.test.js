@@ -127,6 +127,9 @@ describe('ArticleActionsMenu', () => {
       props: { savedInd: 1 },
       global: { stubs: { BootstrapIcon: BootstrapIconStub } }
     });
+    const trigger = wrapper.get('[aria-label="Article actions"]');
+    expect(wrapper.find('[role="menuitem"]').exists()).toBe(false);
+    await trigger.trigger('click');
     const items = wrapper.findAll('[role="menuitem"]');
 
     expect(items.map(item => item.text())).toEqual([
@@ -150,8 +153,10 @@ describe('ArticleActionsMenu', () => {
     expect(items.every(item => item.element.tagName === 'BUTTON')).toBe(true);
     expect(items.every(item => item.attributes('role') === 'menuitem')).toBe(true);
 
-    for (const item of items) {
-      await item.trigger('click');
+    for (const index of items.keys()) {
+      if (index) await trigger.trigger('click');
+      await wrapper.findAll('[role="menuitem"]')[index].trigger('click');
+      expect(wrapper.find('[role="menuitem"]').exists()).toBe(false);
     }
 
     expect(wrapper.emitted('toggle-saved')).toEqual([[]]);
@@ -166,22 +171,24 @@ describe('ArticleActionsMenu', () => {
   });
 
   // Verifies an unsaved article uses the marking label.
-  it('offers to mark an unsaved article', () => {
+  it('offers to mark an unsaved article', async () => {
     const wrapper = mount(ArticleActionsMenu, {
       global: { stubs: { BootstrapIcon: BootstrapIconStub } }
     });
 
+    await wrapper.get('[aria-label="Article actions"]').trigger('click');
     const savedItem = wrapper.get('[role="menuitem"]');
     expect(savedItem.text()).toBe('Save article');
     expect(savedItem.get('.recommendation-saved-icon').attributes('data-icon')).toBe('bookmark');
   });
 
-  it('offers to unmark a openedOriginal article', () => {
+  it('offers to unmark a openedOriginal article', async () => {
     const wrapper = mount(ArticleActionsMenu, {
       props: { openedOriginalCount: 2 },
       global: { stubs: { BootstrapIcon: BootstrapIconStub } }
     });
 
+    await wrapper.get('[aria-label="Article actions"]').trigger('click');
     expect(wrapper.findAll('[role="menuitem"]')[1].text()).toBe('Remove from opened originals');
   });
 
@@ -212,6 +219,7 @@ describe('ArticleActionsMenu', () => {
     expect(wrapper.emitted('toggle-read-status')).toEqual([[]]);
 
     await wrapper.setProps({ status: 'unread' });
+    await wrapper.get('[aria-label="Article actions"]').trigger('click');
     items = wrapper.findAll('[role="menuitem"]');
     expect(items[2].text()).toBe('Mark as read');
     expect(items[2].get('.recommendation-status-icon').attributes('data-icon')).toBe('record-circle-fill');

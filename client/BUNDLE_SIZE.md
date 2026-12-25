@@ -25,6 +25,28 @@ The budgets are regression guards, not long-term performance targets. Larger
 icon-system or design-system reductions should be handled as separately
 measured changes.
 
+## December 2026 production baseline
+
+The installed Vue, Pinia and Axios updates changed the vendor cost since the
+previous limits were set. The production assets before and after the Article
+list work have identical vendor hashes. The entry still imports the same
+vendor, runtime and settings modules. Sizes and limits below are bytes.
+
+| Asset | Previous limit (raw / gzip) | Measured (raw / gzip) | New limit (raw / gzip) |
+| --- | ---: | ---: | ---: |
+| Vue vendor | 121,000 / 46,500 | 124,608 / 47,512 | 126,000 / 48,000 |
+| Axios vendor | 49,000 / 19,000 | 57,377 / 21,064 | 58,000 / 21,300 |
+
+The required offline graph already occupied 1,399,786 bytes before these
+changes. The new build uses 1,368.15 KiB across 40 entries, including 317.31 KiB
+for the four manifest PNGs. The precache ceiling moves from 1,150,000 to
+1,420,000 raw bytes to cover the existing offline routes and icons. This
+retains the 44-entry cap, optional chunk exclusions and initial-load limits.
+The manifest contains no separate actionNotifications asset. Its stale
+precache glob was removed. The graph check still requires every static
+dependency of the offline shell. These adjustments do not reduce download sizes. Run `npm run verify:build`
+to check both the initial graph and the offline graph.
+
 ## Bootstrap retirement guard
 
 Run `npm run check:bootstrap-classes` to scan production Vue, JavaScript,

@@ -221,23 +221,39 @@ describe('article feed read-state reconciliation', () => {
     expect(fetchSmartFolderCounts).not.toHaveBeenCalled();
   });
 
+  it.each(['read', 'hot'])('skips empty viewport exits in %s but records first exposure', async status => {
+    const context = createContext({ ...createArticleFeedVisibilityState(), ...articleFeedVisibilityMethods });
+    context.selectionStore.setCurrentSelection({ status });
+    markArticleSeen.mockResolvedValue({ data: context.articles[1] });
+
+    context.visibleDuration.set(2, 0);
+    await context.addToPool(2);
+    await context.addToPool(1);
+
+    expect(markArticleSeen).toHaveBeenCalledOnce();
+    expect(markArticleSeen).toHaveBeenCalledWith(2, expect.objectContaining({
+      markRead: false, recordObservation: true, visibleSeconds: 0
+    }), expect.any(Object), false);
+  });
+
   it('keeps a manually unread article unread while scrolling until the collection resets', async () => {
     const context = createContext({ ...createArticleFeedVisibilityState(), ...articleFeedVisibilityMethods });
     markArticleUnread.mockResolvedValue({ data: { ...context.articles[1], status: 'unread' } });
     markArticleSeen.mockResolvedValue({ data: { id: 2, status: 'unread' } });
 
     await context.toggleArticleReadStatus({ id: 2, status: 'read' });
+    context.visibleDuration.set(2, 1000);
     await context.addToPool(2);
 
     expect(context.articles[1].status).toBe('unread');
-    expect(markArticleSeen).toHaveBeenCalledWith(2, expect.objectContaining({ markRead: false }), expect.objectContaining({ id: expect.any(Number) }));
+    expect(markArticleSeen).toHaveBeenCalledWith(2, expect.objectContaining({ markRead: false }), expect.objectContaining({ id: expect.any(Number) }), false);
     expect(context.manualUnreadArticleIds.has(2)).toBe(true);
 
     context.resetReadTracking();
     markArticleSeen.mockResolvedValue({ data: { id: 2, status: 'read', readArticles: [context.articles[1]] } });
     await context.addToPool(2);
 
-    expect(markArticleSeen).toHaveBeenLastCalledWith(2, expect.objectContaining({ markRead: true }), expect.objectContaining({ id: expect.any(Number) }));
+    expect(markArticleSeen).toHaveBeenLastCalledWith(2, expect.objectContaining({ markRead: true }), expect.objectContaining({ id: expect.any(Number) }), true);
     expect(context.articles[1].status).toBe('read');
   });
 
@@ -324,7 +340,7 @@ describe('article feed read-state reconciliation', () => {
 
     expect(markArticleSeen).toHaveBeenCalledWith(1, expect.objectContaining({
       grouping: 'none', markRead: true
-    }), expect.objectContaining({ id: expect.any(Number) }));
+    }), expect.objectContaining({ id: expect.any(Number) }), true);
   });
 
   it('keeps a manually unread Event sibling unread when leaving another Headlines article', async () => {
@@ -358,7 +374,7 @@ describe('article feed read-state reconciliation', () => {
     await context.toggleArticleReadStatus({ id: 1, status: 'unread' });
     await context.finishReadingSession();
     expect(markArticleSeen).toHaveBeenNthCalledWith(1, 1, expect.objectContaining({ visibleSeconds: 0, recordObservation: false, markRead: true }), expect.objectContaining({ id: expect.any(Number) }));
-    expect(markArticleSeen).toHaveBeenNthCalledWith(2, 1, expect.objectContaining({ visibleSeconds: 20, readingWordCount: 100, recordObservation: true, markRead: false }), expect.objectContaining({ id: expect.any(Number) }));
+    expect(markArticleSeen).toHaveBeenNthCalledWith(2, 1, expect.objectContaining({ visibleSeconds: 20, readingWordCount: 100, recordObservation: true, markRead: false }), expect.objectContaining({ id: expect.any(Number) }), false);
     clock.mockRestore();
   });
 
@@ -366,7 +382,7 @@ describe('article feed read-state reconciliation', () => {
     const context = createContext();
     markArticleSeen.mockResolvedValue({ data: { id: 1, status: 'unread', attentionBucket: 3 } });
     await context.markArticleSeen(1, 120, { attentionOnly: true, selection: { grouping: 'none', status: 'unread' } });
-    expect(markArticleSeen).toHaveBeenCalledWith(1, { grouping: 'none', visibleSeconds: 120, selectedStatus: 'read', recordObservation: true, markRead: false }, expect.objectContaining({ id: expect.any(Number) }));
+    expect(markArticleSeen).toHaveBeenCalledWith(1, { grouping: 'none', visibleSeconds: 120, selectedStatus: 'read', recordObservation: true, markRead: false }, expect.objectContaining({ id: expect.any(Number) }), false);
     expect(context.articles[0].status).toBe('unread');
     expect(context.overviewStore.increaseReadCount).not.toHaveBeenCalled();
   });
@@ -412,7 +428,7 @@ describe('article feed read-state reconciliation', () => {
       recordObservation: true,
       markRead: true,
       selectedStatus: 'unread'
-    }, expect.objectContaining({ id: expect.any(Number) }));
+    }, expect.objectContaining({ id: expect.any(Number) }), true);
     expect(context.articles.map(article => article.status)).toEqual(['read', 'read', 'read']);
     expect(context.overviewStore.increaseReadCount).toHaveBeenCalledTimes(2);
     expect(context.overviewStore.decreaseActiveSmartFolderCount).toHaveBeenCalledOnce();
@@ -442,7 +458,7 @@ describe('article feed read-state reconciliation', () => {
       recordObservation: true,
       markRead: false,
       selectedStatus: 'read'
-    }, expect.objectContaining({ id: expect.any(Number) }));
+    }, expect.objectContaining({ id: expect.any(Number) }), false);
     expect(context.articles[0].status).toBe('unread');
     expect(context.overviewStore.increaseReadCount).not.toHaveBeenCalled();
     expect(context.overviewStore.decreaseActiveSmartFolderCount).not.toHaveBeenCalled();
@@ -472,7 +488,7 @@ describe('article feed read-state reconciliation', () => {
       recordObservation: true,
       markRead: true,
       selectedStatus: 'unread'
-    }, expect.objectContaining({ id: expect.any(Number) }));
+    }, expect.objectContaining({ id: expect.any(Number) }), true);
     expect(context.articles[0].status).toBe('read');
     expect(context.overviewStore.increaseReadCount).toHaveBeenCalledOnce();
     expect(context.overviewStore.decreaseActiveSmartFolderCount).toHaveBeenCalledOnce();
@@ -531,7 +547,7 @@ describe('article feed read-state reconciliation', () => {
       recordObservation: true,
       markRead: true,
       selectedStatus: 'unread'
-    }, expect.objectContaining({ id: expect.any(Number) }));
+    }, expect.objectContaining({ id: expect.any(Number) }), true);
     expect(context.articles[0].status).toBe('read');
     expect(context.overviewStore.increaseReadCount).toHaveBeenCalledWith(
       expect.objectContaining({ id: 1, feedId: 10 })
@@ -564,7 +580,7 @@ describe('article feed read-state reconciliation', () => {
       recordObservation: true,
       markRead: false,
       selectedStatus: 'briefing'
-    }, expect.objectContaining({ id: expect.any(Number) }));
+    }, expect.objectContaining({ id: expect.any(Number) }), false);
     expect(context.articles[0].status).toBe('unread');
     expect(context.overviewStore.increaseReadCount).not.toHaveBeenCalled();
   });
@@ -594,7 +610,7 @@ describe('article feed read-state reconciliation', () => {
 
     expect(context.articles[0].status).toBe(enabled ? 'read' : 'unread');
     if (enabled) {
-      expect(markArticleSeen).toHaveBeenCalledWith(1, expect.objectContaining({ markRead: true }), expect.objectContaining({ id: expect.any(Number) }));
+      expect(markArticleSeen).toHaveBeenCalledWith(1, expect.objectContaining({ markRead: true }), expect.objectContaining({ id: expect.any(Number) }), true);
       expect(context.overviewStore.increaseReadCount).toHaveBeenCalledOnce();
     } else {
       expect(markArticleSeen).not.toHaveBeenCalled();
@@ -715,7 +731,7 @@ describe('article feed read-state reconciliation', () => {
     await Promise.resolve();
 
     expect(markArticleSeen).toHaveBeenCalledOnce();
-    expect(markArticleSeen).toHaveBeenCalledWith(1, expect.any(Object), expect.objectContaining({ id: expect.any(Number) }));
+    expect(markArticleSeen).toHaveBeenCalledWith(1, expect.any(Object), expect.objectContaining({ id: expect.any(Number) }), true);
 
     resolveFirstRequest({
       data: { ...context.articles[0], status: 'read' }
@@ -873,7 +889,7 @@ it('queues automatic offline read state without carrying reading evidence or Eve
   const context = createContext({ offlineReadingStore: { readOnly: true } });
   markArticleSeen.mockResolvedValue({ data: { ...context.articles[0], status: 'read' } });
   expect(await context.markArticleSeen(1, 120, { markAsReadOnScroll: true, readingWordCount: 400 })).toBe(true);
-  expect(markArticleSeen).toHaveBeenCalledWith(1, expect.objectContaining({ grouping: 'none', visibleSeconds: 0, recordObservation: false, markRead: true }), expect.objectContaining({ id: 1 }));
+  expect(markArticleSeen).toHaveBeenCalledWith(1, expect.objectContaining({ grouping: 'none', visibleSeconds: 0, recordObservation: false, markRead: true }), expect.objectContaining({ id: 1 }), true);
   expect(markArticleSeen.mock.calls[0][1]).not.toHaveProperty('readingWordCount');
   markArticleSeen.mockClear();
   expect(await context.markArticleSeen(1, 120, { attentionOnly: true })).toBe(false);

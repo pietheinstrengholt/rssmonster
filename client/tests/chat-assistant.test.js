@@ -265,6 +265,10 @@ describe('ChatAssistant', () => {
     expect(wrapper.get('.loading-spinner').text()).toContain('Using search articles by keyword…');
     expect(wrapper.get('.assistant-message-content').text()).toBe('First streamed result');
 
+    options.onEvent({ event: 'text', data: { output: '<p>Next snapshot</p>' } });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.get('.assistant-message-content').text()).toBe('Next snapshot');
+
     deferred.resolve({ data: { output: '<p>Complete result</p>' } });
     await flushPromises();
     expect(wrapper.get('.assistant-message-content').text()).toBe('Complete result');

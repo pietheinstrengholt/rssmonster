@@ -50,7 +50,6 @@ describe('PWA cache policy', () => {
       'assets/index-*.js',
       'assets/AppShell-*.js',
       'assets/settings-api-*.js',
-      'assets/actionNotifications-*.js',
       'assets/authenticatedShell-*.js',
       'assets/Sidebar-*.js',
       'assets/DesktopToolbar-*.js',
@@ -66,6 +65,7 @@ describe('PWA cache policy', () => {
     expect(PRECACHE_GLOB_PATTERNS).not.toContain('**/*.png');
     expect(PRECACHE_GLOB_PATTERNS).not.toContain('assets/settings-*.js');
     expect(PRECACHE_GLOB_PATTERNS).not.toContain('assets/articles-*.js');
+    expect(PRECACHE_GLOB_PATTERNS).not.toContain('assets/actionNotifications-*.js');
   });
 
   it('selects only the standard 192px and 512px install icons', () => {

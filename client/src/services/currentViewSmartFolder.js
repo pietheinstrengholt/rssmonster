@@ -1,4 +1,5 @@
-import { buildSmartFolderQuery, createEmptySmartFolderConfig, tokenizeSmartFolderQuery, stripSmartFolderQuotes } from '../components/settings/smartFolders/smartFolderQuery.js';
+import { tokenizeSmartFolderQuery } from './smartFolderPresentation.js';
+import { buildSmartFolderQuery, createEmptySmartFolderConfig, stripSmartFolderQuotes } from './smartFolderQuery.js';
 import { expressionPatterns, validateSmartFolderQuery } from './queryValidation.js';
 import { formatQualityPercent } from './qualityPresentation.js';
 

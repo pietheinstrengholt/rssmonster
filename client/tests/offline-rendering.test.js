@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import ArticleFeed from '../src/components/articles/ArticleFeed.vue';
+import { offlineDatabase } from '../src/services/offlineDatabase.js';
 import { offlineReading, offlineAccount } from '../src/services/offlineReading.js';
 import { useOfflineReadingStore } from '../src/store/offlineReading.js';
 import { useSelectionStore } from '../src/store/selection.js';
@@ -60,6 +61,7 @@ describe('downloaded article rendering', () => {
       await actions.trigger('click');
       const save = wrapper.findAll('button').find(item => item.text() === 'Remove from saved');
       await save.trigger('click');
+      await actions.trigger('click');
       await flushPromises();
       expect(adapter).not.toHaveBeenCalled();
       expect(wrapper.findAll('button').some(item => item.text() === 'Remove from saved')).toBe(true);
@@ -127,7 +129,7 @@ describe('article reconciliation across page suspension', () => {
   });
 
   it('retains every server patch while hidden and applies them in order on return', async () => {
-    const overlay = vi.spyOn(articleStateActions, 'overlay').mockImplementation(async articles => articles);
+    const overlay = vi.spyOn(articleStateActions, 'pendingActions').mockResolvedValue([]);
     await render();
     changeVisibility('hidden');
     publish({ articles: [{ id: 41, title: 'First patch', content: '<p>Updated article body.</p>', contentText: 'Updated article body.' }] });
@@ -143,9 +145,9 @@ describe('article reconciliation across page suspension', () => {
 
   it('retains an interrupted patch without showing an error while hidden', async () => {
     let fail;
-    const overlay = vi.spyOn(articleStateActions, 'overlay')
+    const overlay = vi.spyOn(articleStateActions, 'pendingActions')
       .mockImplementationOnce(() => new Promise((resolve, reject) => { fail = reject; }))
-      .mockImplementation(async articles => articles);
+      .mockResolvedValue([]);
     const errors = vi.fn();
     window.addEventListener(ACTION_ERROR_EVENT, errors);
     try {
@@ -174,7 +176,7 @@ describe('article reconciliation across page suspension', () => {
   });
 
   it('does not apply deferred patches from an earlier account session', async () => {
-    const overlay = vi.spyOn(articleStateActions, 'overlay').mockImplementation(async articles => articles);
+    const overlay = vi.spyOn(articleStateActions, 'pendingActions').mockResolvedValue([]);
     await render();
     changeVisibility('hidden');
     publish({ articles: [{ id: 41, title: 'Old account patch' }] });
@@ -186,11 +188,46 @@ describe('article reconciliation across page suspension', () => {
     expect(wrapper.text()).not.toContain('Old account patch');
   });
 
+  it('retains untouched cards across a remote patch and local pending changes', async () => {
+    offlineReading.loadSnapshot.mockResolvedValue([dto, { ...dto, id: 42 }, { ...dto, id: 43 }]);
+    await render();
+    const untouched = wrapper.vm.articles[2];
+    vi.spyOn(articleStateActions, 'pendingActions').mockResolvedValue([{ articleId: 42, kind: 'set-saved', value: false }]);
+    publish({ remote: true, articles: [{ id: 41, title: 'Updated article' }] });
+    await flushPromises();
+    expect(wrapper.text()).toContain('Updated article');
+    expect(wrapper.vm.articles[1].savedInd).toBe(0);
+    expect(wrapper.vm.articles[2]).toBe(untouched);
+  });
+
+  it('keeps the final 20 Articles appended while a cross-tab patch waits for IndexedDB', async () => {
+    await render();
+    vi.stubGlobal('indexedDB', {});
+    articleStateActions.setSession(offlineAccount(1), 0);
+    let resolveActions;
+    vi.spyOn(offlineDatabase, 'getActions').mockImplementationOnce(() => new Promise(resolve => { resolveActions = resolve; }));
+    try {
+      publish({ remote: true, articles: [{ id: 41, status: 'read' }] });
+      const page = Array.from({ length: 20 }, (_, i) => ({ ...dto, id: 42 + i, title: 'Final ' + i }));
+      wrapper.vm.articles = [...wrapper.vm.articles, ...page];
+      wrapper.vm.container = wrapper.vm.articles.map(article => article.id);
+      wrapper.vm.hasMore = false;
+      resolveActions([{ articleId: 42, kind: 'set-saved', value: false }]);
+      await flushPromises();
+      expect(wrapper.vm.articles.map(article => article.id)).toEqual(wrapper.vm.container);
+      expect(wrapper.vm.articles[0].status).toBe('read');
+      expect(wrapper.vm.articles[1].savedInd).toBe(0);
+      expect(wrapper.text()).toContain('Final 19');
+    } finally {
+      articleStateActions.clearSession();
+    }
+  });
+
   it('finishes an earlier overlay before applying a newer notification', async () => {
     let finish;
-    const overlay = vi.spyOn(articleStateActions, 'overlay')
-      .mockImplementationOnce(articles => new Promise(resolve => { finish = () => resolve(articles); }))
-      .mockImplementation(async articles => articles);
+    const overlay = vi.spyOn(articleStateActions, 'pendingActions')
+      .mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve([]); }))
+      .mockResolvedValue([]);
     await render();
     publish({ articles: [{ id: 41, title: 'Earlier title', content: '<p>Earlier body update.</p>' }] });
     publish({ articles: [{ id: 41, title: 'Latest title' }] });
@@ -203,7 +240,7 @@ describe('article reconciliation across page suspension', () => {
 
   it('still reports a reconciliation failure when the page is visible', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(articleStateActions, 'overlay').mockRejectedValue(new Error('Offline storage transaction aborted.'));
+    vi.spyOn(articleStateActions, 'pendingActions').mockRejectedValue(new Error('Offline storage transaction aborted.'));
     const errors = vi.fn();
     window.addEventListener(ACTION_ERROR_EVENT, errors);
     try {
@@ -219,7 +256,7 @@ describe('article reconciliation across page suspension', () => {
   });
 
   it('does not apply deferred patches to a replacement collection', async () => {
-    vi.spyOn(articleStateActions, 'overlay').mockImplementation(async articles => articles);
+    vi.spyOn(articleStateActions, 'pendingActions').mockResolvedValue([]);
     await render();
     changeVisibility('hidden');
     publish({ articles: [{ id: 41, title: 'Old collection patch' }] });
@@ -245,7 +282,7 @@ describe('article reconciliation across page suspension', () => {
   });
 
   it('does not resume queued reads after the feed is unmounted', async () => {
-    const overlay = vi.spyOn(articleStateActions, 'overlay').mockImplementation(async articles => articles);
+    const overlay = vi.spyOn(articleStateActions, 'pendingActions').mockResolvedValue([]);
     await render();
     changeVisibility('hidden');
     publish({ articles: [{ id: 41, title: 'Unmounted patch' }] });

@@ -35,7 +35,7 @@
         <app-mobile-pull-to-refresh
           v-if="showMobileArticleRefresh"
           :class="{ 'mobile-pull-to-refresh--tablet': isDesktopShell === true }"
-          :refreshing="databaseRefreshActive"
+          :busy="databaseRefreshActive || articleListReloadActive"
           :scroll-root="articleScrollRoot"
           @refresh="refreshArticlesFromDatabase"
           @show-mobile-toolbar="showMobileToolbar"
@@ -645,6 +645,9 @@ export default {
       this.overviewIntervalId = setInterval(() => {
         void this.offlineReadingStore?.synchronize();
         this.getOverview(false);
+        if (!this.offlineReadingStore?.readOnly && navigator.onLine !== false) {
+          void this.overviewStore?.pollSmartFolderCounts();
+        }
       }, (document.hidden ? 300 : 60) * 1000);
     },
     // Reschedule active polling without restarting a paused or disconnected shell.
@@ -795,6 +798,7 @@ export default {
       try {
         // Refresh overview (this also fetches settings)
         await this.overviewStore.fetchOverviewSplit({ initial: true });
+        this.overviewStore.scheduleSmartFolderCountsRefresh();
         await Promise.all(articleReloads);
         if (this.uiStore.fatalError?.type === 'overview') {
           this.uiStore.clearFatalError();
@@ -847,6 +851,7 @@ export default {
           if (this.isUnmounting || token !== this.authStore?.token || sessionRequestId !== this.authStore?.sessionRequestId) return false;
           this.offlineReadingStore?.setReadOnly(false);
           await this.overviewStore.fetchOverviewSplit({ initial: true });
+          this.overviewStore.scheduleSmartFolderCountsRefresh();
           await this.$nextTick();
           const articleFeedRefs = Array.isArray(this.$refs.articleFeed)
             ? this.$refs.articleFeed
@@ -916,8 +921,8 @@ export default {
       }
     },
     // This function refreshes database-backed article results without clearing usable mobile content.
-    async refreshArticlesFromDatabase() {
-      if (this.databaseRefreshActive || this.articleListReloadActive) return;
+    async refreshArticlesFromDatabase(complete) {
+      if (this.databaseRefreshActive || this.articleListReloadActive) return complete?.('cancelled');
 
       const articleFeedRefs = Array.isArray(this.$refs.articleFeed)
         ? this.$refs.articleFeed
@@ -925,24 +930,32 @@ export default {
       const refreshableFeeds = articleFeedRefs.filter(
         ref => ref && typeof ref.refreshArticleIds === 'function'
       );
-      if (!refreshableFeeds.length) return;
+      if (!refreshableFeeds.length) return complete?.('cancelled');
+
+      let outcome = 'cancelled';
 
       this.databaseRefreshActive = true;
       this.showMobileToolbar();
 
       try {
         const selection = { ...this.selectionStore.currentSelection };
+        this.overviewStore.scheduleSmartFolderCountsRefresh();
         const refreshResults = await Promise.allSettled([
           this.overviewStore.fetchOverview({ forceUpdate: true }),
           ...refreshableFeeds.map(ref => ref.refreshArticleIds(selection))
         ]);
-        const failedRefresh = refreshResults.find(result => result.status === 'rejected');
-        if (failedRefresh) throw failedRefresh.reason;
+        const failure = refreshResults.find(result => result.status === 'rejected' && result.reason?.code !== 'ERR_CANCELED');
+        if (failure) throw failure.reason;
+        if (refreshResults.every(result => result.status === 'fulfilled' && result.value !== false)) {
+          outcome = 'success';
+        }
       } catch (error) {
+        outcome = 'failed';
         console.error('Error refreshing articles from the database:', error);
         this.showActionError('Could not refresh articles. Please try again.');
       } finally {
         this.databaseRefreshActive = false;
+        complete?.(outcome);
       }
     },
     // This function rebuilds the mobile article list from the current selection without changing read state.
@@ -963,6 +976,7 @@ export default {
       try {
         const selection = { ...this.selectionStore.currentSelection };
         const articleReloads = reloadableFeeds.map(ref => ref.fetchArticleIds(selection));
+        this.overviewStore.scheduleSmartFolderCountsRefresh();
         const reloadResults = await Promise.allSettled([
           this.overviewStore.fetchOverview({ forceUpdate: true }),
           ...articleReloads
@@ -1040,6 +1054,7 @@ export default {
     // This function refreshes database-backed data once after a successful feed-refresh job.
     'feedRefreshStore.successfulCompletionId'(completionId, previousCompletionId) {
       if (completionId > previousCompletionId) {
+        this.overviewStore.scheduleSmartFolderCountsRefresh();
         void this.getOverview(false);
       }
     },

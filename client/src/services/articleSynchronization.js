@@ -1,7 +1,11 @@
-import { offlineDatabase } from './offlineDatabase.js';
+import { ACTION_BATCH_LIMIT, offlineDatabase } from './offlineDatabase.js';
 import { withOfflineAccountLease, publishOfflineChange } from './offlineCoordination.js';
 import { syncArticleActions } from '../api/articles.js';
 import { validateSession } from '../api/auth.js';
+
+const BATCH_WINDOW_MS = 600;
+const SCROLL_PAUSE_MS = 150;
+const MAX_BATCH_WINDOW_MS = 1500;
 
 export const createArticleSynchronization = ({ database = offlineDatabase, send = (...args) => syncArticleActions(...args),
   validate = (...args) => validateSession(...args), coordinate = (account, work) => withOfflineAccountLease(account, work, database),
@@ -9,15 +13,23 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
   let session = null;
   let running = null;
   let timer = null;
+  let batchTimer = null;
+  let batchStartedAt = null;
+  const cancelBatch = () => {
+    window.clearTimeout(batchTimer);
+    batchTimer = null;
+    batchStartedAt = null;
+  };
   let failures = 0;
   let requestedDuringRun = false;
   const current = captured => session === captured && captured.isCurrent();
   const later = delay => {
     window.clearTimeout(timer);
-    timer = window.setTimeout(() => { timer = null; void request().catch(() => {}); }, Math.max(1000, delay));
+    timer = window.setTimeout(() => { timer = null; void request().catch(() => {}); }, delay);
   };
   const backoff = attempts => Math.round(Math.min(300000, 1000 * (2 ** Math.min(attempts, 8)) * (0.5 + random())));
   const request = (force = false) => {
+    cancelBatch();
     if (running) { requestedDuringRun = true; return running; }
     if (!session || navigator.onLine === false) return Promise.resolve(false);
     const captured = session;
@@ -25,7 +37,7 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
     timer = null;
     const run = async () => {
       try {
-        const pending = await database.getActions(captured.account);
+        const pending = (await database.getActions(captured.account)).filter(action => action.state !== 'failed');
         const syncState = await database.getSyncState(captured.account);
         captured.needsReconciliation ||= Boolean(syncState.needsReconciliation);
         if (!current(captured)) return false;
@@ -57,10 +69,13 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
               if (incomplete.length) {
                 const delay = backoff(Math.max(...incomplete.map(action => action.attempts)));
                 await database.retryActions(captured.account, lease, incomplete, Date.now() + delay, 'SYNC_RETRY');
-                later(delay);
+                later(Math.max(1000, delay));
                 retry = true;
                 break;
               }
+              // A short automatic batch exhausted the ready queue at dispatch.
+              // Let new scroll reads accumulate instead of chasing each one under the lease.
+              if (!force && !requestedDuringRun && actions.length < ACTION_BATCH_LIMIT && actions.every(action => action.automatic)) break;
             } catch (error) {
               if (!current(captured)) return false;
               const guidance = Number(error.response?.headers?.['retry-after']);
@@ -68,30 +83,42 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
               await database.retryActions(captured.account, lease, actions, Date.now() + delay, error.code || 'SYNC_NETWORK_ERROR');
               if (error.response?.status === 401 || error.response?.status === 403) throw error;
               captured.onStatus('pending', error.message);
-              later(delay);
+              later(Math.max(1000, delay));
               return false;
             }
           }
           if (!current(captured)) return false;
           const remaining = await database.getActions(captured.account);
           // A retryable assignment still overrides the server snapshot.
-          if (remaining.some(action => action.state !== 'failed')) {
-            if (!retry) later(Math.max(1000, remaining.find(action => action.state !== 'failed').nextAttemptAt - Date.now()));
+          const next = remaining.find(action => action.state !== 'failed');
+          if (next) {
+            if (!retry) later(changed && next.automatic && !next.nextAttemptAt
+              ? BATCH_WINDOW_MS : Math.max(1000, next.nextAttemptAt - Date.now()));
             return false;
           }
-          if (changed || captured.needsReconciliation || pending.length) {
-            captured.needsReconciliation = true;
-            await captured.reconcile();
-            if (!current(captured)) return false;
+          // Validation can overlap another tab draining the queue. Only the lease owner
+          // can decide whether the durable count refresh is still outstanding.
+          if (!changed && !(await database.getSyncState(captured.account)).needsReconciliation) {
             captured.needsReconciliation = false;
+            return false;
           }
-          return (changed || syncState.needsReconciliation) && await database.completeSynchronization(captured.account, lease);
+          if (!current(captured)) return false;
+          captured.needsReconciliation = true;
+          await captured.reconcile();
+          if (!current(captured)) return false;
+          captured.needsReconciliation = false;
+          return database.completeSynchronization(captured.account, lease);
         });
         if (!current(captured)) return false;
         failures = 0;
         const remaining = await database.getActions(captured.account);
-        if (!result && remaining.some(action => action.state !== 'failed') && timer === null) later(2000);
-        captured.onStatus(remaining.some(action => action.state === 'failed') ? 'failed' : remaining.length ? 'pending' : 'idle');
+        // A competing snapshot download can hold the lease after the final acknowledgement.
+        // Recheck the durable flag in case another tab already reconciled the counts.
+        const needsCounts = !result && (await database.getSyncState(captured.account)).needsReconciliation;
+        if (!current(captured)) return false;
+        const needsRetry = needsCounts || remaining.some(action => action.state !== 'failed');
+        if (!result && needsRetry && timer === null) later(2000);
+        captured.onStatus(remaining.some(action => action.state === 'failed') ? 'failed' : needsRetry ? 'pending' : 'idle');
         publish(captured.account, undefined, { synchronized: result === true });
         return result;
       } catch (error) {
@@ -108,14 +135,30 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
     };
     running = run().finally(() => {
       running = null;
-      if (session && (session !== captured || requestedDuringRun)) later(1000);
+      if (session && (session !== captured || (requestedDuringRun && timer === null))) later(1000);
       requestedDuringRun = false;
     });
     return running;
   };
   return {
-    start(options) { window.clearTimeout(timer); timer = null; session = { needsReconciliation: false, ...options }; failures = 0; },
-    stop() { session = null; window.clearTimeout(timer); timer = null; },
+    // Give an active scroll a chance to pause before reconciling counts across tabs.
+    // The deadline stays anchored to the first durable assignment, even during continuous scrolling.
+    schedule(remote = false) {
+      if (!session || navigator.onLine === false) return;
+      if (remote) {
+        if (batchTimer === null) batchTimer = window.setTimeout(() => { void request(); }, 2000);
+        return;
+      }
+      const now = Date.now();
+      batchStartedAt ??= now;
+      const elapsed = now - batchStartedAt;
+      if (elapsed >= MAX_BATCH_WINDOW_MS) return;
+      const delay = Math.min(MAX_BATCH_WINDOW_MS - elapsed, Math.max(BATCH_WINDOW_MS - elapsed, SCROLL_PAUSE_MS));
+      window.clearTimeout(batchTimer);
+      batchTimer = window.setTimeout(() => { void request(); }, delay);
+    },
+    start(options) { cancelBatch(); window.clearTimeout(timer); timer = null; session = { needsReconciliation: false, ...options }; failures = 0; },
+    stop() { cancelBatch(); session = null; window.clearTimeout(timer); timer = null; },
     request
   };
 };

@@ -108,7 +108,11 @@
           role="menuitem"
           @click="selectionStore.setSmartFolder(folder)"
         >
-          {{ folder.name }} {{ folder.ArticleCount }}
+          {{ folder.name }} {{ folder.ArticleCount ?? '—' }}
+        </button>
+        <button v-if="overviewStore.smartFolderCountsStatus === 'error'" type="button" class="app-dropdown__item"
+          role="menuitem" title="Smart Folder counts may be outdated" @click="overviewStore.fetchSmartFolderCounts()">
+          Retry counts
         </button>
             </div>
           </template>

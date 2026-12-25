@@ -332,12 +332,12 @@ describe('Smart Folder API contracts', () => {
       limitCount: 50
     }];
 
-    saveSmartFolders(folders);
+    saveSmartFolders(folders, 'v1');
     saveSmartFolders(null);
     saveSmartFolders([]);
 
     expect(post).toHaveBeenNthCalledWith(1, '/smartfolders', {
-      smartFolders: folders
+      smartFolders: folders, revision: 'v1'
     });
     expect(post).toHaveBeenNthCalledWith(2, '/smartfolders', { smartFolders: null });
     expect(post).toHaveBeenNthCalledWith(3, '/smartfolders', {

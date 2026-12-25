@@ -55,8 +55,12 @@
           @bulk-action="$emit('bulk-action', $event)"
         />
       </div>
+      <!-- Include in-place Article edits and keyboard state alongside immutable page patches. -->
       <ArticleItem
         v-for="article in articles"
+        v-memo="[article, article.status, article.savedInd, article.openedOriginalCount, article.tags,
+          viewMode, isArticleSelected(article.id), headlinesArticleTabindex(article.id),
+          String(article.id) === String(activeHeadlinesArticleId)]"
         v-bind="article"
         :key="article.id"
         :ref="element => setArticleRef(element, article.id)"
@@ -98,9 +102,15 @@
     <div
       id="no-more"
       v-if="hasLoadedContent"
-      :class="{ 'article-empty-state-container': isCollectionEmpty }"
+      :class="{
+        'article-empty-state-container': isCollectionEmpty,
+        'article-scroll-completion': viewMode === 'expanded' && currentSelection === 'unread'
+          && selectionStore.effectiveMarkAsReadOnScroll && collectionProgress.hasMore === false
+          && !collectionProgress.paginationError && !isCollectionEmpty
+      }"
     >
       <ArticleEmptyState
+        :newer-article-count="unreadsSinceLastUpdate"
         :no-feeds="overviewStore.overviewStructureStatus === 'success' && !overviewStore.categories.some(category => category.feeds?.length)"
         @add-feed="uiStore.setShowModal('NewFeed')"
         @import-opml="uiStore.setShowModal('ImportSubscriptions')"
@@ -120,9 +130,12 @@
         @open-smart-folders="$emit('open-smart-folders')"
         @view-tag-status="$emit('view-tag-status', $event)"
       />
+      <p v-if="collectionProgress.updatingReadStatus && !collectionProgress.hasMore && !collectionProgress.paginationError"
+        role="status">Updating read status…</p>
       <ArticleEndState
         v-if="collectionTailState.showEndState"
         :unread-count="currentViewUnreadCount"
+        :has-unread-articles="collectionTailState.hasUnreadArticles"
         :show-actions="collectionTailState.showEndStateActions"
         :show-dismiss="collectionTailState.showEndStateDismiss"
         @mark-all-read="flushPool"
@@ -675,6 +688,11 @@ export default {
 #no-more {
   padding-top: 10px;
   text-align: center;
+}
+
+/* Let the final card pass the same top edge as every earlier card. */
+#no-more.article-scroll-completion {
+  min-height: 100dvh;
 }
 
 #no-more.article-empty-state-container {

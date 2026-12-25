@@ -14,9 +14,40 @@ They update automatically as new articles arrive.
 ![Screenshot](/rssmonster/assets/screenshot03.png)
 
 ---
-Saving Smart Folders replaces the collection in one database transaction. If a
-replacement fails during insertion, the previous folders remain available. Reload
-the editor before saving if another tab has changed your folders.
+
+## Editing in multiple tabs
+
+Saving updates the collection in one transaction. Existing folders keep their IDs.
+Enter a name before saving an open folder. To remove a folder, use **Delete**
+and save the collection. Clearing the name leaves the saved folder intact.
+Other tabs for the same account refresh their folders and counts. Editing an active
+folder’s query updates its selection. Removing the active folder returns you to Unread.
+
+If another tab saved changes first, Settings keeps your draft and shows a warning.
+Copy any edits you want to keep, choose **Discard draft and reload**, then reapply
+your edits to the latest folders. **Save current view** keeps the draft open so
+you can retry against the latest collection.
+
+If a count is unavailable, the last known value stays visible. On mobile a dash
+means there is no previous value. Choose **Retry counts** in the Smart folders
+menu or **Retry** in the desktop sidebar. A successful count of zero still follows
+your **Hide zero-count items** preference.
+
+The sidebar shows the current folder count. At the end of the list, **Mark as read**
+counts only unread Articles in the loaded collection. The two counts can differ
+when more matches become available while reading a limited folder. Related
+Articles expanded outside the collection do not add to the button count.
+If a page fails to load, retry it before marking the collection as read.
+
+After fast scrolling, **Updating read status…** may appear while the last
+automatic reads are saved on this device. The button then shows how many
+Articles still need your attention. Other tabs can take a moment to catch up
+as those changes synchronize.
+
+When you edit a saved folder, unchanged rules keep their original comparisons,
+precision and quoted phrases. For example, renaming a folder keeps
+`quality:<0.74749` intact. Moving the quality slider replaces that rule with a
+minimum. Review the generated expression before saving.
 
 ## How They Work
 - Each Smart Folder stores a search expression (same syntax as the [Search Guide]({% link search.md %})).

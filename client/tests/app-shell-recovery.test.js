@@ -10,6 +10,7 @@ const createRecoveryContext = () => {
       categories: [{ id: 1, name: 'News', feeds: [] }],
       fetchOverview: vi.fn(),
       fetchOverviewSplit: vi.fn(),
+      scheduleSmartFolderCountsRefresh: vi.fn(),
       fetchSmartFolders: vi.fn().mockResolvedValue()
     },
     selection: {
@@ -340,7 +341,9 @@ describe('AppShell connectivity recovery', () => {
     context.$refs.articleFeed = articleFeed;
     context.overviewStore.fetchOverview.mockResolvedValue(true);
 
-    await AppShell.methods.refreshArticlesFromDatabase.call(context);
+    const complete = vi.fn();
+    await AppShell.methods.refreshArticlesFromDatabase.call(context, complete);
+    expect(complete).toHaveBeenCalledExactlyOnceWith('success');
 
     expect(context.overviewStore.fetchOverview).toHaveBeenCalledWith({ forceUpdate: true });
     expect(articleFeed.refreshArticleIds)
@@ -358,6 +361,7 @@ describe('AppShell connectivity recovery', () => {
     context.overviewStore.fetchOverview.mockResolvedValue(true);
 
     await AppShell.methods.reloadArticleListFromDatabase.call(context);
+    expect(context.overviewStore.scheduleSmartFolderCountsRefresh).toHaveBeenCalledOnce();
 
     expect(context.overviewStore.fetchOverview).toHaveBeenCalledWith({ forceUpdate: true });
     expect(articleFeed.fetchArticleIds)
@@ -403,6 +407,19 @@ describe('AppShell connectivity recovery', () => {
     expect(context.overviewStore.fetchOverview).not.toHaveBeenCalled();
   });
 
+  it.each(['busy', 'missing', 'superseded', 'aborted'])('cancels a %s pull without success or an error', async reason => {
+    const context = connectRecoveryMethods(createRecoveryContext());
+    context.databaseRefreshActive = reason === 'busy';
+    const refreshArticleIds = reason === 'aborted'
+      ? vi.fn().mockRejectedValue({ code: 'ERR_CANCELED' })
+      : vi.fn().mockResolvedValue(false);
+    context.$refs.articleFeed = reason === 'missing' ? null : { refreshArticleIds };
+    const complete = vi.fn();
+    await AppShell.methods.refreshArticlesFromDatabase.call(context, complete);
+    expect(complete).toHaveBeenCalledExactlyOnceWith('cancelled');
+    expect(context.showActionError).not.toHaveBeenCalled();
+  });
+
   it('preserves the shell and shows a recoverable notice when database refresh fails', async () => {
     const failure = new Error('refresh unavailable');
     const context = connectRecoveryMethods(createRecoveryContext());
@@ -412,7 +429,9 @@ describe('AppShell connectivity recovery', () => {
     context.overviewStore.fetchOverview.mockResolvedValue(true);
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    await AppShell.methods.refreshArticlesFromDatabase.call(context);
+    const complete = vi.fn();
+    await AppShell.methods.refreshArticlesFromDatabase.call(context, complete);
+    expect(complete).toHaveBeenCalledExactlyOnceWith('failed');
 
     expect(context.showActionError)
       .toHaveBeenCalledWith('Could not refresh articles. Please try again.');

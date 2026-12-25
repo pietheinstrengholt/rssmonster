@@ -108,7 +108,7 @@ describe('offline lifecycle', () => {
     const ctx = {
       selectionStore: { currentSelection: { status: 'unread' } },
       authStore, offlineReadingStore, connectivityRecoveryPromise: null, isUnmounting: false,
-      overviewStore: { fetchOverviewSplit: vi.fn().mockResolvedValue() },
+      overviewStore: { fetchOverviewSplit: vi.fn().mockResolvedValue(), scheduleSmartFolderCountsRefresh: vi.fn() },
       $nextTick: vi.fn().mockResolvedValue(), $refs: { articleFeed: { refreshArticleIds: refreshArticles } },
       startOverviewPolling: vi.fn(), handleOverviewFailure: vi.fn(), handleConnectivityError: vi.fn()
     };
@@ -118,6 +118,7 @@ describe('offline lifecycle', () => {
     const result = await first;
     expect(result).toBe(true);
     expect(validate).toHaveBeenCalledOnce();
+    expect(ctx.overviewStore.scheduleSmartFolderCountsRefresh).toHaveBeenCalledOnce();
     expect(refreshArticles).toHaveBeenCalledOnce();
     expect(offlineReading.refreshSnapshot).toHaveBeenCalledOnce();
     expect(offlineReadingStore.readOnly).toBe(false);

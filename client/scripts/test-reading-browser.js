@@ -23,6 +23,8 @@ try {
   assert.equal((await state()).summaries.length, 0, 'clipped content receives no evidence');
 
   await page.locator('#panel').evaluate(panel => { panel.scrollTop = 400; });
+  // Chromium delivers IntersectionObserver independently of the simulated reading clock.
+  await page.waitForFunction(() => window.readingTest.context.activeReadingArticleId === 1, null, { timeout: 3000 });
   await page.clock.runFor(1000);
   assert.equal((await state()).active, 1, 'real panel scrolling selects readable content');
   await page.clock.runFor(60000);
@@ -31,6 +33,7 @@ try {
   assert.ok(first >= 60000 && first <= 62000, `stationary visible time: ${first}`);
 
   await page.evaluate(() => window.readingTest.select(2));
+  await page.waitForFunction(() => window.readingTest.context.activeReadingArticleId === 2, null, { timeout: 3000 });
   await page.clock.runFor(20000);
   await page.evaluate(() => window.readingTest.context.finishReadingSession());
   const final = await state();

@@ -1,7 +1,8 @@
 'use strict';
 
+import { createHash } from 'node:crypto';
 import db from '../models/index.js';
-import { Op, fn, col, literal } from 'sequelize';
+import { Transaction, Op, fn, col, literal } from 'sequelize';
 import { searchArticles } from "../services/articleSearch/articleSearch.service.js";
 import {
   ArticleExpressionValidationError,
@@ -34,9 +35,15 @@ const mapWithConcurrency = async (items, limit, mapper) => {
   return results;
 };
 
-const getSmartFolderCountsForUser = async userId => {
+const folderFields = ['name', 'query', 'limitCount', 'markAsReadOnScroll'];
+const definition = folder => folderFields.map(field => folder[field]);
+const folderRevision = folders => createHash('sha256')
+  .update(JSON.stringify(folders.map(folder => [folder.id, ...definition(folder)]).sort((a, b) => a[0] - b[0])))
+  .digest('hex');
+
+const getSmartFolderCountsForUser = async (userId, folders) => {
   const [smartFolders, userSettings, resolvedFeedIds] = await Promise.all([
-    SmartFolder.findAll({
+    folders ?? SmartFolder.findAll({
       where: { userId },
       attributes: ['id', 'name', 'query', 'limitCount'],
       order: [['name', 'ASC']]
@@ -72,10 +79,11 @@ const getSmartFolderCountsForUser = async userId => {
         id: folder.id,
         ArticleCount: result.articleCount
       };
-    } catch {
+    } catch (error) {
+      console.warn('Smart Folder count unavailable', { userId, folderId: folder.id, code: error.code || error.name });
       return {
         id: folder.id,
-        ArticleCount: 0
+        ArticleCount: null
       };
     }
   });
@@ -99,19 +107,20 @@ const getSmartFolders = async (req, res, next) => {
       order: [['name', 'ASC']]
     });
 
+    const revision = folderRevision(smartFolders);
     if (withCounts) {
-      const counts = await getSmartFolderCountsForUser(userId);
+      const counts = await getSmartFolderCountsForUser(userId, smartFolders);
       const countMap = new Map(counts.map(item => [item.id, item.ArticleCount]));
 
       for (const folder of smartFolders) {
-        folder.dataValues.ArticleCount = countMap.get(folder.id) ?? 0;
+        folder.dataValues.ArticleCount = countMap.get(folder.id) ?? null;
       }
     }
 
     for (const folder of smartFolders) {
       folder.dataValues.query = normalizeSmartFolderExpression(folder.query);
     }
-    res.status(200).json({ total: smartFolders.length, smartFolders });
+    res.status(200).json({ total: smartFolders.length, smartFolders, revision });
   } catch (err) {
     next(err);
   }
@@ -148,10 +157,16 @@ const postSmartFolder = async (req, res, next) => {
       return res.status(400).json({ error: 'Expected a smartFolders array.' });
     }
 
+    // Empty placeholders for new folders are ignored, but dropping an existing ID would delete it.
+    if (smartFolders.some(folder => folder?.id != null && !folder.name && !folder.query)) {
+      return res.status(400).json({ error: 'An existing Smart Folder needs a name or query.' });
+    }
+
     const payload = smartFolders
       .filter(sf => sf && (sf.name || sf.query))
       .map(sf => ({
         userId,
+        ...(sf.id != null ? { id: sf.id } : {}),
         name: sf.name || '',
         query: sf.query || '',
         limitCount: sf.limitCount || 50,
@@ -205,10 +220,42 @@ const postSmartFolder = async (req, res, next) => {
       }
     }
 
-    const created = await db.sequelize.transaction(async transaction => {
-      await SmartFolder.destroy({ where: { userId }, transaction });
-      return payload.length ? SmartFolder.bulkCreate(payload, { transaction }) : [];
+    // SQLite needs the write lock before reading the revision. MySQL locks the owner below.
+    const created = await db.sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
+      // Lock the owner even when the collection is empty, so two first saves cannot both win.
+      const owner = await db.User.findByPk(userId, { attributes: ['id'], transaction, lock: transaction.LOCK.UPDATE });
+      if (!owner) return null;
+      const existing = await SmartFolder.findAll({ where: { userId }, transaction });
+      if (req.body.revision !== folderRevision(existing)) return null;
+
+      const remaining = new Map(existing.map(folder => [folder.id, folder]));
+      const updates = [];
+      const additions = [];
+      for (const folder of payload) {
+        if (folder.id == null) {
+          additions.push(folder);
+          continue;
+        }
+        const original = remaining.get(folder.id);
+        if (!original) return null;
+        remaining.delete(folder.id);
+        if (folderFields.some(field => original[field] !== folder[field])) updates.push(folder);
+      }
+
+      if (remaining.size) await SmartFolder.destroy({ where: { userId, id: [...remaining.keys()] }, transaction });
+      if (updates.length) {
+        await SmartFolder.bulkCreate(updates, { transaction, updateOnDuplicate: [...folderFields, 'updatedAt'] });
+      }
+      const inserted = additions.length ? await SmartFolder.bulkCreate(additions, { transaction }) : [];
+      let index = 0;
+      return payload.map(folder => folder.id == null ? inserted[index++] : folder);
     });
+    if (!created) {
+      return res.status(409).json({ error: {
+        code: 'SMART_FOLDER_CONFLICT',
+        message: 'Smart Folders changed. Reload the latest folders before saving again.'
+      } });
+    }
 
     res.status(201).json({ total: created.length, smartFolders: created });
   } catch (err) {

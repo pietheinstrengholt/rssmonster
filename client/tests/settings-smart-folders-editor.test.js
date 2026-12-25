@@ -76,7 +76,7 @@ describe('SettingsSmartFolders coordinator', () => {
     context.smartFolders = [{ id: 1, name: 'Science', query: 'sort:asc grouping:event' }];
     context.selectionStore.setCurrentSelection({ sort: 'recommended', grouping: 'event' });
     context.selectionStore.setSmartFolder(context.smartFolders[0]);
-    const saved = { id: 9, name: 'Science', query: 'sort:quality grouping:none' };
+    const saved = { id: 1, name: 'Science', query: 'sort:quality grouping:none' };
     if (deleted) context.smartFolders = [];
     saveSmartFolders.mockResolvedValue({ data: { smartFolders: deleted ? [] : [saved] } });
 
@@ -84,8 +84,22 @@ describe('SettingsSmartFolders coordinator', () => {
 
     expect(context.selectionStore.currentSelection).toMatchObject(deleted
       ? { smartFolderId: null, sort: 'recommended', grouping: 'event' }
-      : { smartFolderId: 9, sort: 'quality', grouping: 'none' });
+      : { smartFolderId: 1, sort: 'quality', grouping: 'none' });
   });
+  it('uses the revision loaded into the editor and retains a conflicting draft', async () => {
+    const context = createContext();
+    context.overviewStore.smartFoldersRevision = 'original';
+    await context.fetchSmartFolders();
+    context.smartFolders[0].name = 'Draft';
+    context.overviewStore.smartFoldersRevision = 'newer';
+    saveSmartFolders.mockRejectedValueOnce({ response: { status: 409 } });
+    await context.save();
+    expect(saveSmartFolders).toHaveBeenCalledWith(expect.any(Array), 'original');
+    expect(context.saveError).toContain('another tab');
+    expect(context.smartFolders[0].name).toBe('Draft');
+    expect(context.$emit).not.toHaveBeenCalled();
+  });
+
   it('blocks replacement when another request supersedes the editor load', async () => {
     const context = createContext();
     context.overviewStore.fetchSmartFolders.mockResolvedValueOnce(false);
@@ -206,6 +220,15 @@ describe('SettingsSmartFolders coordinator', () => {
     context.selectedSmartFolderId = context.smartFolders[0].localId;
     context.removeSmartFolder(0);
     expect(context.selectedSmartFolderId).toBeNull();
+  });
+
+  it('retains an existing unnamed folder when saving another folder', async () => {
+    const context = createContext();
+    await context.fetchSmartFolders();
+    context.smartFolders.push({ id: 2, name: '', query: 'saved:true' });
+    saveSmartFolders.mockImplementationOnce(async folders => ({ data: { smartFolders: folders } }));
+    await context.save();
+    expect(saveSmartFolders.mock.calls[0][0]).toContainEqual(expect.objectContaining({ id: 2, query: 'saved:true' }));
   });
 
   it('commits an open editor before persisting and refreshes store state', async () => {

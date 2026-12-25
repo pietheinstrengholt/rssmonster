@@ -48,7 +48,7 @@ export default {
   padding: var(--space-2) var(--space-3);
   border: 0;
   border-radius: var(--radius-control);
-  background: transparent;
+  background: var(--color-transparent);
   color: var(--text-secondary);
   font-size: 0.75rem;
   text-align: left;

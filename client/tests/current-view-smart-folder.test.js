@@ -20,9 +20,9 @@ beforeEach(() => {
   pinia = createPinia();
   setActivePinia(pinia);
   selection = useSelectionStore(); overview = useOverviewStore();
-  fetchSmartFolders.mockResolvedValue({ data: { smartFolders: [existing] } });
+  fetchSmartFolders.mockResolvedValue({ data: { revision: 'v1', smartFolders: [existing] } });
   fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [] } });
-  saveSmartFolders.mockResolvedValue({ data: { smartFolders: [{ ...existing, id: 8 }, { id: 9, name: 'Saved', query: 'unread:true' }] } });
+  saveSmartFolders.mockResolvedValue({ data: { smartFolders: [existing, { id: 9, name: 'Saved', query: 'unread:true' }] } });
 });
 afterEach(() => { wrapper?.unmount(); wrapper = null; document.body.innerHTML = ''; });
 const render = () => { wrapper = mount(SaveCurrentViewSmartFolder, { attachTo: document.body, global: { stubs: { BootstrapIcon: true } } }); };
@@ -67,7 +67,7 @@ describe('Reader save current view', () => {
     await flushPromises();
     expect(saveSmartFolders).toHaveBeenCalledWith(expect.arrayContaining([
       expect.objectContaining({ name: 'Reader search', query: expect.stringContaining('title:news') })
-    ]));
+    ]), 'v1');
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
   });
   it('omits the save action without a search', async () => {
@@ -186,24 +186,24 @@ describe('save current view', () => {
   });
   it('appends using the existing API, refreshes sidebar state and closes without navigating', async () => {
     render(); await open(); await wrapper.get('input').setValue('My folder');
-    fetchSmartFolders.mockResolvedValueOnce({ data: { smartFolders: [existing] } }).mockResolvedValueOnce({ data: { smartFolders: [{ id: 9, name: 'My folder' }] } });
+    fetchSmartFolders.mockResolvedValueOnce({ data: { revision: 'v1', smartFolders: [existing] } }).mockResolvedValueOnce({ data: { smartFolders: [{ id: 9, name: 'My folder' }] } });
     await wrapper.get('form').trigger('submit'); await flushPromises();
-    expect(saveSmartFolders).toHaveBeenCalledWith([{ ...existing, ArticleCount: 0 }, { name: 'My folder', query: 'unread:true sort:desc grouping:none limit:50 title:news', limitCount: 50, markAsReadOnScroll: false }]);
+    expect(saveSmartFolders).toHaveBeenCalledWith([{ ...existing, ArticleCount: null }, { name: 'My folder', query: 'unread:true sort:desc grouping:none limit:50 title:news', limitCount: 50, markAsReadOnScroll: false }], 'v1');
     expect(overview.smartFolders[0].name).toBe('My folder'); expect(fetchSmartFolders).toHaveBeenCalledTimes(2);
     expect(selection.currentSelection.smartFolderId).toBeNull(); expect(button('Save as smart folder').attributes('aria-expanded')).toBe('false');
   });
   it('retains the saved folder in sidebar state even if the refresh fails', async () => {
-    fetchSmartFolders.mockResolvedValueOnce({ data: { smartFolders: [existing] } }).mockRejectedValueOnce(new Error('refresh failed'));
+    fetchSmartFolders.mockResolvedValueOnce({ data: { revision: 'v1', smartFolders: [existing] } }).mockRejectedValueOnce(new Error('refresh failed'));
     render(); await open(); await wrapper.get('form').trigger('submit'); await flushPromises();
     expect(overview.smartFolders.some(folder => folder.id === 9)).toBe(true);
     expect(button('Save as smart folder').attributes('aria-expanded')).toBe('false');
   });
-  it('remaps an existing folder selected during the request when the bulk API replaces IDs', async () => {
+  it('preserves an existing folder selected during the request', async () => {
     let finish; saveSmartFolders.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     render(); await open(); await wrapper.get('form').trigger('submit'); await flushPromises();
     selection.setSmartFolder(existing);
-    finish({ data: { smartFolders: [{ ...existing, id: 8 }, { id: 9, name: 'Saved' }] } }); await flushPromises();
-    expect(selection.currentSelection.smartFolderId).toBe(8);
+    finish({ data: { smartFolders: [existing, { id: 9, name: 'Saved' }] } }); await flushPromises();
+    expect(selection.currentSelection.smartFolderId).toBe(existing.id);
   });
   it('surfaces API validation errors while keeping the draft open', async () => {
     saveSmartFolders.mockRejectedValue({ response: { status: 400, data: { error: { message: 'Invalid expression' } } } });
@@ -218,7 +218,7 @@ describe('save current view', () => {
     let finish; saveSmartFolders.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
     render(); await open(); await wrapper.get('form').trigger('submit'); await flushPromises();
     expect(button('Saving…').element.disabled).toBe(true); await wrapper.get('form').trigger('submit'); expect(saveSmartFolders).toHaveBeenCalledTimes(1);
-    finish({ data: { smartFolders: [existing] } }); await flushPromises();
+    finish({ data: { revision: 'v1', smartFolders: [existing] } }); await flushPromises();
   });
   it('closes on Escape and restores focus', async () => {
     render(); await open(); await wrapper.get('input').trigger('keydown', { key: 'Escape' }); await flushPromises();

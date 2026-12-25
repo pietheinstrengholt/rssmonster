@@ -4,10 +4,11 @@ import {
   markArticleSeen,
   markArticleUnread
 } from '../../../api/articles.js';
+import { resolveSnapshotSelection } from '../../../services/articleCollectionState.js';
 import { notifyActionError } from '../../../services/actionNotifications.js';
-
-// A successful local assignment can still be waiting for synchronization while online.
-const deferReadRefresh = (queued, offlineStore) => queued || offlineStore?.readOnly || navigator.onLine === false;
+import {
+  reconcileSeenCounts, reconcileUnreadCounts, reconcileBulkReadCounts, refreshReadCounts
+} from '../../../store/articleCounters.js';
 
 // Creates local read-state reconciliation and in-flight request state.
 export function createArticleFeedReadState() {
@@ -32,8 +33,8 @@ export const articleFeedReadStateMethods = {
     this.activeHeadlinesArticleId = null;
     this.manualUnreadArticleIds.clear();
     this.pendingReadStatusArticleIds.clear();
-    this.pendingSeenArticleIds.clear();
-    this.seenPersistenceAttempts.clear();
+    this.pendingSeenArticleIds = new Set();
+    this.seenPersistenceAttempts = new Map();
     this.seenPersistenceQueue = null;
     this.isFlushed = false;
   },
@@ -54,6 +55,7 @@ export const articleFeedReadStateMethods = {
   // Marks the live selection as read, then rebuilds that collection from the database.
   async flushPool() {
     const sessionId = this.offlineReadingStore?.sessionId;
+    if (this.pendingSeenArticleIds?.size || this.hasMore || this.isLoading || this.paginationRequestActive || this.paginationError) return;
     if ((!this.totalCount && !this.container.length) || this.isFlushed) return;
 
     if (this.offlineReadingStore?.readOnly || navigator.onLine === false) {
@@ -64,14 +66,11 @@ export const articleFeedReadStateMethods = {
       } catch (error) { notifyActionError('Could not save these read changes on this device.', error); }
       return;
     }
-    const selection = { ...(this.loadedSelection || this.selectionStore.currentSelection) };
-    const restrictToSnapshot = Boolean(this.showingNewOnly || selection.publishedAfter || selection.publishedBefore);
-    const snapshotArticleIds = [...this.container];
+    const { selection, readSelection, restrictToSnapshot, snapshotArticleIds } = resolveSnapshotSelection(this);
     const activeRequestId = this.activeRequestId;
 
     try {
-      // Time-filtered and new-only completion must not include Event members outside the list.
-      await markAllAsRead(restrictToSnapshot ? { ...selection, grouping: 'none' } : selection, snapshotArticleIds);
+      await markAllAsRead(readSelection, snapshotArticleIds);
     } catch (error) {
       console.error('Error marking all articles as read:', error);
       notifyActionError('Could not mark these articles as read. Please try again.', error);
@@ -80,10 +79,7 @@ export const articleFeedReadStateMethods = {
 
     if (sessionId !== this.offlineReadingStore?.sessionId) return;
     if (activeRequestId !== this.activeRequestId) {
-      await Promise.all([
-        this.overviewStore.fetchOverviewSplit({ forceUpdate: true }),
-        this.overviewStore.fetchSmartFolderCounts()
-      ]);
+      await refreshReadCounts(this.overviewStore);
       return;
     }
 
@@ -97,8 +93,7 @@ export const articleFeedReadStateMethods = {
 
     try {
       await Promise.all([
-        this.overviewStore.fetchOverviewSplit({ forceUpdate: true }),
-        this.overviewStore.fetchSmartFolderCounts(),
+        refreshReadCounts(this.overviewStore),
         this.refreshArticleIds(selection, { newOnly: Boolean(this.showingNewOnly) })
       ]);
     } catch (error) {
@@ -118,6 +113,8 @@ export const articleFeedReadStateMethods = {
 
     const offline = this.offlineReadingStore?.readOnly || navigator.onLine === false;
     if (offline && !shouldMarkRead) return false;
+    // A previous observation already covered this exit. Complete it without retrying an empty write.
+    if (!shouldMarkRead && options.recordObservation === false) return true;
 
     try {
       const article = options.article ?? this.articles?.find(item => String(item.id) === String(articleId));
@@ -131,7 +128,7 @@ export const articleFeedReadStateMethods = {
         selectedStatus: options.attentionOnly ? 'read' : shouldMarkRead
           ? 'unread'
           : (selection.status === 'unread' ? 'read' : selection.status)
-      }, article ?? { id: articleId });
+      }, article ?? { id: articleId }, shouldMarkRead);
 
       if (sessionId !== this.offlineReadingStore?.sessionId) return;
       this.applyArticleSeenResponse(response.data, {
@@ -159,15 +156,7 @@ export const articleFeedReadStateMethods = {
     }
 
     if (updateReadCounts) {
-      for (const readArticle of readArticles) {
-        this.overviewStore.increaseReadCount(readArticle);
-      }
-      if (readArticles.length > 0) {
-        this.overviewStore.decreaseBriefingCount(updatedArticle);
-        this.overviewStore.decreaseActiveSmartFolderCount(smartFolderId, {
-          deferRefresh: deferReadRefresh(queued, this.offlineReadingStore)
-        });
-      }
+      reconcileSeenCounts(this.overviewStore, this.offlineReadingStore, updatedArticle, readArticles, { queued, smartFolderId });
     }
   },
 
@@ -273,9 +262,7 @@ export const articleFeedReadStateMethods = {
         const response = await markArticleUnread(id, article ?? { id });
         if (sessionId !== this.offlineReadingStore?.sessionId) return;
         this.updateArticleStatusLocal(response.data);
-        this.overviewStore.decreaseReadCount(response.data);
-        if (deferReadRefresh(response.queued, this.offlineReadingStore)) this.overviewStore.deferSmartFolderCountsRefresh();
-        else this.overviewStore.scheduleSmartFolderCountsRefresh();
+        reconcileUnreadCounts(this.overviewStore, this.offlineReadingStore, response);
         this.pool.delete(pendingArticleId);
         return;
       }
@@ -360,16 +347,7 @@ export const articleFeedReadStateMethods = {
       this.pool.add(normalizedArticleId);
     }
 
-    if (deferReadRefresh(response.queued, this.offlineReadingStore)) {
-      this.overviewStore.deferSmartFolderCountsRefresh();
-      for (const article of updatedArticles) this.overviewStore.increaseReadCount(article);
-      return;
-    }
-
-    await Promise.all([
-      this.overviewStore.fetchOverviewSplit({ forceUpdate: true }),
-      this.overviewStore.fetchSmartFolderCounts()
-    ]);
+    await reconcileBulkReadCounts(this.overviewStore, this.offlineReadingStore, response);
   },
 
   // Toggles the selected reader article between read and unread.
@@ -383,12 +361,11 @@ export const articleFeedReadStateMethods = {
     const idx = this.articles.findIndex(a => a.id === updatedArticle.id);
     if (idx !== -1) {
       const current = this.articles[idx];
-      this.articles[idx] = {
-        ...current,
-        status: updatedArticle.status ?? current.status,
-        firstSeen: updatedArticle.firstSeen ?? current.firstSeen,
-        attentionBucket: updatedArticle.attentionBucket ?? current.attentionBucket
-      };
+      const status = updatedArticle.status ?? current.status;
+      const firstSeen = updatedArticle.firstSeen ?? current.firstSeen;
+      const attentionBucket = updatedArticle.attentionBucket ?? current.attentionBucket;
+      if (status === current.status && firstSeen === current.firstSeen && attentionBucket === current.attentionBucket) return;
+      this.articles[idx] = { ...current, status, firstSeen, attentionBucket };
     }
   }
 };

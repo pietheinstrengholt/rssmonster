@@ -1,3 +1,4 @@
+import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -13,7 +14,7 @@ import {
   fetchOverviewCounts,
   fetchOverviewLite
 } from '../src/api/manager';
-import { fetchSmartFolderCounts } from '../src/api/smartfolders';
+import { fetchSmartFolders, fetchSmartFolderCounts } from '../src/api/smartfolders';
 import { fetchTopTags } from '../src/api/tags';
 
 vi.mock('../src/api/settings', () => ({
@@ -442,6 +443,18 @@ describe('data store overview and count behavior', () => {
     expect(useUiStore().themeMode).toBe('dark');
   });
 
+  it('reports a superseded pull refresh instead of acknowledging stale overview data', async () => {
+    const store = createStore();
+    const old = deferred();
+    fetchOverview.mockReturnValueOnce(old.promise);
+    const refresh = store.fetchOverview({ forceUpdate: true });
+    fetchOverview.mockResolvedValueOnce({ data: createOverview({ unreadCount: 6 }) });
+    await store.fetchOverview();
+    old.resolve({ data: createOverview({ unreadCount: 9 }) });
+    expect(await refresh).toBe(false);
+    expect(store.unreadCount).toBe(6);
+  });
+
   // Verifies stale split responses cannot overwrite a newer overview request.
   it('ignores stale split overview responses', async () => {
     const store = createStore();
@@ -661,7 +674,250 @@ describe('data store overview and count behavior', () => {
     }
   });
 
+  it('preserves unavailable counts, accepts a genuine zero and recovers on retry', async () => {
+    const store = createStore();
+    store.setSmartFolders([{ id: 1, ArticleCount: 7 }, { id: 2, ArticleCount: 4 }, { id: 3 }]);
+    fetchSmartFolderCounts.mockResolvedValueOnce({ data: { smartFolders: [
+      { id: 1, ArticleCount: null }, { id: 2, ArticleCount: 0 }, { id: 3, ArticleCount: null }
+    ] } });
+    await store.fetchSmartFolderCounts();
+    expect(store.smartFolders.map(folder => folder.ArticleCount)).toEqual([7, 0, null]);
+    expect(store.smartFolderCountsStatus).toBe('error');
+    fetchSmartFolderCounts.mockResolvedValueOnce({ data: { smartFolders: [
+      { id: 1, ArticleCount: 0 }, { id: 2, ArticleCount: 0 }, { id: 3, ArticleCount: 2 }
+    ] } });
+    await store.fetchSmartFolderCounts();
+    expect(store.smartFolderCountsStatus).toBe('success');
+    expect(store.smartFolders.map(folder => folder.ArticleCount)).toEqual([0, 0, 2]);
+  });
+
+  it('refreshes an edited active folder across tabs and clears a deleted one', async () => {
+    const store = createStore();
+    const offline = useOfflineReadingStore();
+    const selection = useSelectionStore();
+    const account = { userId: 1, apiOrigin: 'https://reader.example' };
+    offline.account = account;
+    store.setSmartFolders([{ id: 1, query: 'saved:true' }]);
+    selection.setSmartFolder(store.smartFolders[0]);
+    const event = { detail: { account, remote: true, foldersChanged: true } };
+    fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [] } });
+    fetchSmartFolders.mockResolvedValueOnce({ data: { revision: 'new', smartFolders: [{ id: 1, query: 'unread:true' }] } })
+      .mockResolvedValueOnce({ data: { revision: 'empty', smartFolders: [] } });
+    await offline.handleStateChange(event);
+    expect(selection.currentSelection.search).toContain('unread:true');
+    await offline.handleStateChange(event);
+    expect(selection.currentSelection.smartFolderId).toBeNull();
+    expect(store.smartFoldersRevision).toBe('empty');
+  });
+
+  it('protects global, Category and Feed counts from pending and in-flight polls', async () => {
+    const store = createStore();
+    store.updateOverview(createOverview());
+    const slow = deferred();
+    fetchOverviewCounts.mockReturnValueOnce(slow.promise);
+    const poll = store.fetchOverviewCounts();
+    store.increaseReadCount({ id: 7, feedId: 10, feed: { categoryId: 1 } });
+    slow.resolve({ data: createOverview() });
+    expect(await poll).toBe(false);
+    const available = vi.spyOn(articleStateActions, 'available').mockReturnValue(true);
+    const pending = vi.spyOn(articleStateActions, 'hasPendingStatus').mockResolvedValue(true);
+    try {
+      await store.fetchOverviewSplit();
+      await flushPromises();
+      await store.fetchOverview({ forceUpdate: true });
+      expect(fetchOverviewCounts).toHaveBeenCalledOnce();
+      for (const owner of [store, store.categories[0], store.categories[0].feeds[0]]) {
+        expect(owner).toMatchObject({ unreadCount: 4, readCount: 5 });
+      }
+      expect(store.overviewCountsStatus).not.toBe('loading');
+      pending.mockResolvedValue(false);
+      expect(await store.fetchOverviewCounts()).toBe(true);
+      expect(store.unreadCount).toBe(5);
+    } finally {
+      available.mockRestore();
+      pending.mockRestore();
+    }
+  });
+
+  it('preserves the Assistant through polling, delayed counts and full overview updates', async () => {
+    const store = createStore();
+    const ui = useUiStore();
+    ui.setChatAssistantOpen(true);
+    fetchOverviewLite.mockResolvedValueOnce({ data: { categories: [] } });
+    const counts = Promise.withResolvers();
+    fetchOverviewCounts.mockReturnValueOnce(counts.promise);
+    await store.fetchOverviewSplit();
+    expect(ui.chatAssistantOpen).toBe(true);
+    counts.resolve({ data: createOverview() });
+    await flushPromises();
+    expect(ui.chatAssistantOpen).toBe(true);
+    store.updateOverview(createOverview());
+    expect(ui.chatAssistantOpen).toBe(true);
+  });
+
+  it('refreshes only folders dependent on first seen, including changes from another tab', () => {
+    const store = createStore();
+    const offline = useOfflineReadingStore();
+    const account = { userId: 1, apiOrigin: 'https://reader.example' };
+    offline.account = account;
+    const schedule = vi.spyOn(store, 'scheduleSmartFolderCountsRefresh').mockImplementation(() => {});
+    const detail = { account, remote: true, firstSeenChanged: true };
+    store.smartFolders = [{ query: 'title:"seen:true" "seen:false"' }];
+    offline.handleStateChange({ detail });
+    expect(schedule).not.toHaveBeenCalled();
+    for (const query of ['seen:false', 'seen:true', 'firstSeen:7d']) {
+      store.smartFolders = [{ query }];
+      offline.handleStateChange({ detail });
+    }
+    expect(schedule).toHaveBeenCalledTimes(3);
+  });
+
+  it('limits periodic count reconciliation and skips empty, pending and in-flight refreshes', async () => {
+    vi.useFakeTimers();
+    const store = createStore();
+    store.smartFolders = [];
+    await store.pollSmartFolderCounts();
+    expect(fetchSmartFolderCounts).not.toHaveBeenCalled();
+    store.smartFolders = [{ id: 1 }];
+    fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [{ id: 1, ArticleCount: 7 }] } });
+    await store.pollSmartFolderCounts();
+    await vi.advanceTimersByTimeAsync(240000);
+    await store.pollSmartFolderCounts();
+    expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(60000);
+    store.smartFolderCountsStatus = 'loading';
+    await store.pollSmartFolderCounts();
+    store.smartFolderCountsStatus = 'idle';
+    store.scheduleSmartFolderCountsRefresh();
+    await store.pollSmartFolderCounts();
+    expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetchSmartFolderCounts).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(300000);
+    await store.pollSmartFolderCounts();
+    expect(fetchSmartFolderCounts).toHaveBeenCalledTimes(3);
+  });
+
+  it('coalesces remote confirmed changes without refreshing for attention', async () => {
+    vi.useFakeTimers();
+    const store = createStore();
+    const offline = useOfflineReadingStore();
+    const account = { userId: 1, apiOrigin: 'https://reader.example' };
+    offline.account = account;
+    fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [] } });
+    useUiStore().setChatAssistantOpen(true);
+    store.unreadsSinceLastUpdate = 3;
+    const detail = { account, remote: true, articles: [{ id: 1, attentionBucket: 1 }] };
+    offline.handleStateChange({ detail });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetchOverviewCounts).not.toHaveBeenCalled();
+    for (let i = 0; i < 3; i++) offline.handleStateChange({ detail: { ...detail, countsChanged: true } });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetchOverviewCounts).toHaveBeenCalledOnce();
+    expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+    expect(useUiStore().chatAssistantOpen).toBe(true);
+    expect(store.unreadsSinceLastUpdate).toBe(3);
+    expect(store.unreadCount).toBe(5);
+  });
+
+  it('coalesces cross-tab acknowledgements without checking for arrivals after ordinary reads', async () => {
+    vi.useFakeTimers();
+    const store = createStore();
+    const offline = useOfflineReadingStore();
+    const account = { userId: 1, apiOrigin: 'https://reader.example' };
+    offline.account = account;
+    fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [] } });
+    const detail = { account, remote: true, synchronized: true };
+    const revision = store.articleAvailabilityRevision;
+    for (let i = 0; i < 3; i++) offline.handleStateChange({ detail });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetchOverviewCounts).toHaveBeenCalledOnce();
+    expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+    expect(store.articleAvailabilityRevision).toBe(revision);
+    await store.fetchOverviewCounts();
+    expect(store.articleAvailabilityRevision).toBe(revision + 1);
+  });
+
+  it('refreshes peer counts during continuous scroll acknowledgements without waiting for an empty queue', async () => {
+    vi.useFakeTimers();
+    const store = createStore();
+    const offline = useOfflineReadingStore();
+    const account = { userId: 1, apiOrigin: 'https://reader.example' };
+    offline.account = account;
+    store.updateOverview(createOverview());
+    store.smartFolders = [{ id: 7, ArticleCount: 9 }];
+    const sent = [{ kind: 'set-status', automatic: true, value: 'read' }];
+    const pending = vi.spyOn(articleStateActions, 'pendingActions').mockResolvedValue(sent);
+    fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [{ id: 7, ArticleCount: 4 }] } });
+    fetchOverviewCounts.mockResolvedValue({ data: createOverview({ unreadCount: 4 }) });
+    try {
+      for (let i = 0; i < 10; i++) {
+        expect(fetchSmartFolderCounts).not.toHaveBeenCalled();
+        offline.handleStateChange({ detail: { account, remote: true, sent } });
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      expect(store.unreadCount).toBe(4);
+      expect(store.smartFolders[0].ArticleCount).toBe(4);
+      expect(fetchOverviewCounts).toHaveBeenCalledOnce();
+      expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+    } finally { pending.mockRestore(); }
+  });
+
+  it('keeps optimistic counts until the local read is acknowledged, then follows a still-scrolling peer', async () => {
+    vi.useFakeTimers();
+    const store = createStore();
+    const offline = useOfflineReadingStore();
+    const account = { userId: 1, apiOrigin: 'https://reader.example' };
+    offline.account = account;
+    store.updateOverview(createOverview());
+    store.smartFolders = [{ id: 7, ArticleCount: 5 }, { id: 8, ArticleCount: 5 }];
+    useSelectionStore().setSmartFolder({ id: 7, query: 'unread:true', markAsReadOnScroll: true });
+    store.increaseReadCount({ id: 42, feedId: 10, feed: { categoryId: 1 } });
+    store.decreaseActiveSmartFolderCount(7, { deferRefresh: true });
+    const read = { kind: 'set-status', automatic: true, value: 'read', articleId: 42 };
+    const pending = vi.spyOn(articleStateActions, 'pendingActions').mockResolvedValue([read]);
+    const acknowledge = () => offline.handleStateChange({ detail: { account, remote: true, sent: [read] } });
+    fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [{ id: 7, ArticleCount: 5 }, { id: 8, ArticleCount: 3 }] } });
+    try {
+      acknowledge();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(store.unreadCount).toBe(4);
+      expect(store.smartFolders.map(folder => folder.ArticleCount)).toEqual([4, 3]);
+      pending.mockResolvedValue([{ ...read, articleId: 99 }]);
+      fetchOverviewCounts.mockResolvedValue({ data: createOverview({ unreadCount: 2 }) });
+      fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [{ id: 7, ArticleCount: 2 }, { id: 8, ArticleCount: 1 }] } });
+      acknowledge();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(store.unreadCount).toBe(2);
+      expect(store.smartFolders.map(folder => folder.ArticleCount)).toEqual([2, 1]);
+    } finally { pending.mockRestore(); }
+  });
+
+  it('leaves manual unread assignments and a replacement session out of scroll refreshes', async () => {
+    vi.useFakeTimers();
+    const store = createStore();
+    const offline = useOfflineReadingStore();
+    const account = { userId: 1, apiOrigin: 'https://reader.example' };
+    offline.account = account;
+    store.smartFolders = [{ id: 7, ArticleCount: 9 }];
+    const pending = vi.spyOn(articleStateActions, 'pendingActions')
+      .mockResolvedValueOnce([{ kind: 'set-status', value: 'unread', articleId: 42 }])
+      .mockResolvedValue([]);
+    const event = { detail: { account, remote: true, sent: [{ kind: 'set-status', value: 'read', automatic: true }] } };
+    try {
+      offline.handleStateChange(event);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(store.smartFolders[0].ArticleCount).toBe(9);
+      offline.handleStateChange(event);
+      store.resetSessionState();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fetchSmartFolderCounts).not.toHaveBeenCalled();
+      expect(fetchOverviewCounts).not.toHaveBeenCalled();
+    } finally { pending.mockRestore(); }
+  });
+
   it('refreshes both count snapshots when another tab finishes synchronization for this account', async () => {
+    vi.useFakeTimers();
     const store = createStore();
     const offline = useOfflineReadingStore();
     const account = { userId: 1, apiOrigin: 'https://reader.example' };
@@ -675,7 +931,8 @@ describe('data store overview and count behavior', () => {
     expect(fetchSmartFolderCounts).not.toHaveBeenCalled();
     expect(fetchOverviewCounts).not.toHaveBeenCalled();
 
-    await offline.handleStateChange({ detail: { account, remote: true, synchronized: true } });
+    offline.handleStateChange({ detail: { account, remote: true, synchronized: true } });
+    await vi.advanceTimersByTimeAsync(500);
     expect(store.smartFolders[0].ArticleCount).toBe(4);
     expect(store.unreadCount).toBe(5);
     expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();

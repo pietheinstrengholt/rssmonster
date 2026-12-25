@@ -89,6 +89,28 @@ beforeEach(() => {
 });
 
 describe('Reader article recommendations', () => {
+  it('cancels obsolete requests and only loads the final selection during rapid navigation', async () => {
+    vi.useFakeTimers();
+    const wrapper = mountReader([createArticle(1), createArticle(2), createArticle(3)]);
+    try {
+      const firstSignal = fetchArticleRecommendations.mock.calls[0][1];
+      await wrapper.get('[aria-label="Select article: Article 2"]').trigger('click');
+      await vi.advanceTimersByTimeAsync(80);
+      await wrapper.get('[aria-label="Select article: Article 3"]').trigger('click');
+      expect(firstSignal.aborted).toBe(true);
+      expect(fetchArticleRecommendations).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(fetchArticleRecommendations).toHaveBeenCalledTimes(2);
+      expect(fetchArticleRecommendations).toHaveBeenLastCalledWith(3, expect.any(AbortSignal));
+      await wrapper.get('[aria-label="Select article: Article 2"]').trigger('click');
+      wrapper.unmount();
+      await vi.runAllTimersAsync();
+      expect(fetchArticleRecommendations).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('requests the selected article and renders no more than four accessible cards', async () => {
     const recommendations = Array.from({ length: 5 }, (_, index) => ({
       id: index + 10,
@@ -103,7 +125,7 @@ describe('Reader article recommendations', () => {
     const wrapper = mountReader();
     await flushPromises();
 
-    expect(fetchArticleRecommendations).toHaveBeenCalledWith(1);
+    expect(fetchArticleRecommendations).toHaveBeenCalledWith(1, expect.any(AbortSignal));
     expect(wrapper.get('.article-recommendations__title').text()).toBe('You might also like');
     expect(wrapper.findAll('.article-recommendation-card')).toHaveLength(4);
     expect(wrapper.text()).not.toContain('0.91');
@@ -134,14 +156,14 @@ describe('Reader article recommendations', () => {
       .mockReturnValueOnce(firstRequest.promise)
       .mockReturnValueOnce(secondRequest.promise);
     const wrapper = mountReader();
-    await vi.waitFor(() => expect(fetchArticleRecommendations).toHaveBeenCalledWith(1));
+    await vi.waitFor(() => expect(fetchArticleRecommendations).toHaveBeenCalledWith(1, expect.any(AbortSignal)));
 
     await wrapper.setProps({
       articles: [createArticle(2)],
       container: [2]
     });
     expect(wrapper.vm.recommendations).toEqual([]);
-    expect(fetchArticleRecommendations).toHaveBeenLastCalledWith(2);
+    expect(fetchArticleRecommendations).toHaveBeenLastCalledWith(2, expect.any(AbortSignal));
 
     secondRequest.resolve({
       data: { articles: [{ id: 20, title: 'Current recommendation' }] }

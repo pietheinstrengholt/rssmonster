@@ -184,6 +184,26 @@ for all expressions, including expressions shared with Smart Folders.
 | `GET` | `/api/briefing/preferences` | Get briefing preferences |
 | `PUT` | `/api/briefing/preferences` | Update briefing preferences |
 
+#### Saving Smart Folders
+
+Read `GET /api/smartfolders?withCounts=false` before editing. The response includes
+an opaque `revision` covering the folder definitions. Send that same `revision`
+and the complete `smartFolders` array in the POST body. Keep each existing
+folder’s `id`, omit it for additions and omit removed folders from the list.
+An explicit empty array clears the collection with a matching revision.
+An entry with an existing ID but neither a name nor a query rejects the entire
+replacement with HTTP 400. To delete a folder, omit its entry.
+
+A successful replacement returns HTTP 201. A missing or stale revision, a repeated
+ID or an ID outside the account’s collection returns HTTP 409 with
+`error.code` set to `SMART_FOLDER_CONFLICT`. Fetch the latest list and reconcile
+the edits before retrying. Clients that previously sent only `smartFolders` must
+include the revision.
+
+When counts are requested, `ArticleCount` is the number of matches up to the
+folder’s limit. A failed calculation returns `null` for that folder. Successful
+counts in the same response remain usable.
+
 ### Generated feeds
 
 | Method | Endpoint | Purpose |

@@ -146,13 +146,23 @@ The preferred overview path separates structure from expensive counts:
 
 This separation keeps navigation responsive while protecting previously displayed counts. A structure-only response must not erase count fields. If a count request fails, the last successful counts remain visible and the count resource enters an error state that can be retried independently.
 
-A complete overview path also exists for responses that contain structure and counts together. Both paths apply the same normalization, briefing synchronization, assistant-closing behavior, and unread-delta rules.
+A complete overview path also exists for responses that contain structure and counts together. Both paths apply the same normalization, briefing synchronization, and unread-delta rules. Background overview updates leave the Assistant open so a response can continue streaming.
 
 Initial and forced refreshes reset the unread-arrival delta to zero. Ordinary background overview updates compare the new global unread total with the previous total. Only positive increases are used for new-article prompts and notifications; a decrease is a count reconciliation, not a new-arrival event.
 
 ## Smart Folders and Top Tags
 
-Smart Folder definitions and Smart Folder counts are separate resources. Definitions publish first with a safe count fallback, then counts refresh in the background. A count failure retains the loaded folders and their last known counts.
+Smart Folder definitions and Smart Folder counts are separate resources. Definitions publish first, then counts refresh in the background. A failed calculation leaves the last known count for the same query and limit in place. Unknown counts are nullable. A partial response updates successful counts and exposes a retry without replaying acknowledged Article changes.
+
+Settings retains the revision captured when the draft was loaded. The overview store publishes a successful save to tabs for the same account. Each receiving tab fetches the latest definitions, updates a changed active query or clears a deleted selection. These background fetches leave the editor's draft and revision intact.
+
+Direct read, saved, opened-original, tag and deletion operations notify the current tab and other tabs for this account after success. The overview store combines bursts into a trailing refresh. These background count updates preserve the open Assistant and the unread-arrival delta. A first-seen transition schedules Smart Folder counts when a folder uses `seen` or `firstSeen`. Subsequent attention updates leave counts alone. Successful Feed and Category deletion use the same cross-tab notification as Article deletion. Feed refresh completion and mobile database reloads also schedule Smart Folder counts.
+
+The online overview poll checks for stale Smart Folder counts every five minutes.
+It skips empty folder lists, scheduled refreshes and in-flight requests. The usual
+pending-status guard also applies. This covers changes from other clients and
+time-based rules. Article reconciliation reads pending actions before applying
+patches to the current list so pages appended during IndexedDB reads survive.
 
 Top Tags are fetched for the active Daily Briefing, Unread, Read, Saved, Hot, or OpenedOriginal collection. Changing article status requests a new ranked snapshot whose counts represent matching articles, independent of event grouping. Daily Briefing preference changes refresh its snapshot so its period and eligibility rules remain aligned with the article collection. If selection context changes again before an older response arrives, only the newest response may update the store.
 
@@ -192,9 +202,23 @@ This protects against:
 
 Request ordering applies equally to successes and failures. Ignoring stale data while still allowing a stale promise to reject is acceptable as long as it cannot change current state.
 
+### Article mutation lifetime
+
+1. Capture the intended selection, Article IDs and originating Smart Folder before waiting. Preserve a newer manual unread choice when delayed scroll work finishes.
+2. [Article state actions](../services/articleStateActions.js) choose durable assignment, observation or direct server work. The [API adapter](../api/articles.js) supplies the HTTP request. Online Event expansion and duplicate resolution require server handling. An observation alone never assigns read or saved state.
+3. Check account identity across waits and the session epoch for durable writes. Publish local changes after enqueue succeeds. Apply server results with remaining queued intent overlaid. Cross-tab notifications belong to [offline coordination](../services/offlineCoordination.js).
+4. Treat the account session and the [collection generation](../components/articles/README.md#selection-and-replacement) separately. Navigation can invalidate the display while a write is still valid for the account. A session change invalidates both.
+
 ## Immediate count reconciliation
 
 The server overview is authoritative, but common mutations update cached counts immediately so navigation reacts without waiting for the next poll.
+
+The [Article counter module](articleCounters.js) decides how a completed read operation affects the overview. The overview store owns reactive totals, hierarchical arithmetic, request invalidation and refresh timers.
+
+- A confirmed single read counts each changed Article once. An empty `readArticles` list means no transition. A displayed Event contributes at most one local Briefing or active Smart Folder decrement.
+- Queued or offline changes invalidate outstanding Smart Folder counts and defer the refresh until synchronization. A direct bulk read refreshes the overview and Smart Folder counts together.
+- Only a matching originating unread-only folder receives an immediate decrement. Overlapping folders still need authoritative counts after navigation. A missing count stays unknown.
+- The [shared query builder](../services/smartFolderQuery.js) serves Settings and saving the current view. [Expression parsing](../services/smartFolderPresentation.js) distinguishes explicit `unread:true` for the Settings API from the effective unread filter used by search, where `read` takes precedence. Neither rule changes the result limit.
 
 Read-state transitions reconcile unread and read totals at three levels:
 
@@ -297,6 +321,10 @@ and 5,000. No credentials are stored in IndexedDB.
 visible controls change only after commit. Unsent assignments to the same field
 compact into a new UUID at the end of the queue. Dispatched actions remain immutable.
 Hydration overlays ordered pending intent on both online responses and downloads.
+Observations and queue changes look up affected Article IDs in the active and
+staged generations and skip unchanged rows. Activation verifies the staged
+Article count before switching generations in the same transaction. It keeps
+updates received while the download was in progress.
 The Article Feed captures the offline session ID before deferring read changes
 or attention observations. A session change cancels queued work and retries
 before they can use the next account. Changing folders within the same session
@@ -310,16 +338,56 @@ read request loses connectivity or receives a server failure before offline mode
 activates, only its explicit read assignment is queued; observations and Event
 expansion are never replayed. Authorization and validation failures do not queue.
 
+Automatic reads eligible for the durable queue commit locally immediately.
+Replay normally starts 600 ms after the first assignment. During rapid scrolling,
+the tab waits for a 150 ms pause, with a deadline of 1,500 ms from the first
+assignment. This groups writes and avoids refreshing overview and Smart Folder
+counts for each short burst. A manual action can start replay sooner. Peers schedule a fallback
+after two seconds in case the writing tab closes. Session teardown cancels the
+timers. Duplicate resolution, grouped Event reads and online observations keep
+their existing server contracts.
+
+An automatic read carries a local queue flag. Replay sends only the existing
+action ID, Article ID, kind and value. After acknowledging a short automatic
+batch, replay releases the lease and gives new reads 600 ms to accumulate.
+Full batches can continue draining the backlog. Explicit replay and retry
+deadlines keep their existing behavior.
+
+During continuous scrolling, each tab schedules a progress refresh one second after
+the first automatic acknowledgement. Later acknowledgements do not reset this
+timer. Each tab uses its own selection for overview counts. A tab with pending
+local read deltas keeps its optimistic overview and the Smart Folders it changed,
+while other folders refresh from the server with their normal result limits.
+Once those local reads are acknowledged the tab can refresh all counters, even
+while another tab is scrolling. Manual pending status changes and retry backoff
+block partial refreshes. Progress snapshots never complete synchronization.
+Session changes cancel the timer and invalidate outstanding responses.
+
+After initialization, overview polls preserve optimistic counters while a status
+assignment awaits acknowledgement. A local transition invalidates an older
+in-flight count response. Synchronization refreshes counts on the writing tab
+and peers coalesce completion notifications for 500 ms. Acknowledgements skip
+the arrival query unless an existing new-Article count needs reconciliation.
+Crawl completion and periodic overview polling still check for arrivals.
+A replay that finds the queue empty after acquiring the account lease rechecks
+the durable reconciliation flag. If a peer already completed the refresh, the
+waiting tab skips the redundant replay refresh. Peer views still refresh their
+own scoped counts. Observation-only patches update firstSeen and attentionBucket
+without reading pending status and saved actions or replacing unchanged Articles.
+
 `articleSynchronization.js` validates the captured account/token, sends at most 50
 ordered actions, acknowledges receipt outcomes atomically, preserves newer intent,
 then refreshes authoritative overview and Smart Folder counts. Only successful
-reconciliation with no remaining actions advances `lastSync`. Ambiguous requests
+reconciliation with no remaining retryable actions advances `lastSync`. Ambiguous requests
 retain their UUID and payload with exponential backoff/jitter (up to five minutes)
 and server Retry-After guidance. Startup, local actions, reconnect/recovery,
 foreground, existing polling and manual refresh trigger replay. An IndexedDB lease
 and epoch fence serialize replay and snapshot activation across tabs; BroadcastChannel
 notifies account-local collections and session invalidation. No Background Sync is
-required. Terminal rejections are retained separately and do not contribute overlays.
+required. Terminal rejections remain visible for review or discard. They neither
+contribute overlays nor trigger repeated reconciliation on their own. If another
+tab holds the lease after the last acknowledgement, the durable reconciliation
+flag keeps the count refresh eligible for retry even with an empty queue.
 
 The identity marker binds the validated account to the existing cookie's SHA-256
 fingerprint. Network failure can unlock a prepared snapshot; invalid authentication

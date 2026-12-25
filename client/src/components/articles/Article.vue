@@ -408,7 +408,6 @@ export default {
       this.updatedTags = tags;
       this.$emit('update-tags', { id: this.id, tags });
       void this.overviewStore.fetchTopTags();
-      this.overviewStore.scheduleSmartFolderCountsRefresh();
     },
     ...articleActionMethods,
     ...articleExpansionMethods,

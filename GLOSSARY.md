@@ -207,7 +207,7 @@ Date and age selections reset the competing control in the selection store.
 
 Evidence: [Date ranges](client/src/services/articleDateRange.js),
 [age cutoffs](client/src/services/articleAgeCutoff.js),
-[Smart Folder query builder](client/src/components/settings/smartFolders/smartFolderQuery.js).
+[Smart Folder query builder](client/src/services/smartFolderQuery.js).
 
 ## Reading presentation and content
 

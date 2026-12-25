@@ -1,6 +1,7 @@
 export const NULL_ARTICLE_CONTENT = '<html><head></head><body>null</body></html>';
 
 const YOUTUBE_VIDEO_ID_PATTERN = /^[A-Za-z0-9_-]{11}$/;
+const HIDDEN_VISIBILITY_VALUES = new Set(['hidden', 'collapse']);
 
 // Reads the rendered body without UI controls, hidden subtrees, or known publisher ad wrappers.
 export function getRenderedArticleText(root) {
@@ -8,7 +9,7 @@ export function getRenderedArticleText(root) {
   const hidden = element => {
     const style = getComputedStyle(element);
     return element.hidden || element.hasAttribute('inert') || element.getAttribute('aria-hidden') === 'true'
-      || style.display === 'none' || ['hidden', 'collapse'].includes(style.visibility) || style.opacity === '0';
+      || style.display === 'none' || HIDDEN_VISIBILITY_VALUES.has(style.visibility) || style.opacity === '0';
   };
   for (let element = root; element; element = element.parentElement) {
     if (hidden(element)) return '';

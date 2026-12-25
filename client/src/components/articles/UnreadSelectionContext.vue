@@ -341,6 +341,7 @@ export default {
   .unread-selection-context--headlines .unread-selection-context__date-group { justify-self: start; justify-content: flex-start; }
 }
 @container headline-context (width < 1084px) {
+  .unread-selection-context--headlines .unread-selection-context__summary { column-gap: min(24px, 3cqi); }
   .unread-selection-context--headlines .unread-selection-context__surface > :deep(.save-smart-folder) { display: none; }
 }
 </style>

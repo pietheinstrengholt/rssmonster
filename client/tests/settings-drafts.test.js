@@ -19,7 +19,7 @@ const navigate = async label => {
 };
 const open = async (section, smartFolders = []) => {
   const stores = createFocusedStores({
-    overview: { smartFolders, fetchSmartFolders: vi.fn().mockResolvedValue() }
+    overview: { smartFolders, smartFoldersRevision: 'initial', fetchSmartFolders: vi.fn().mockResolvedValue() }
   });
   wrapper = mount(Settings, { attachTo: document.body, props: { initialSection: section }, global: { plugins: [stores.pinia] } });
   await vi.waitFor(() => expect(button(section === 'actions' ? 'Add Action' : 'Add Smart Folder')).toBeDefined());
@@ -71,7 +71,7 @@ describe('Settings drafts', () => {
     expect(wrapper.find('input[type="text"]').element.value).toBe('Weekend reading');
     await navigate('Save and close');
     expect(saveSmartFolders).toHaveBeenCalledOnce();
-    expect(saveSmartFolders).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ name: 'Weekend reading' })]));
+    expect(saveSmartFolders).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ name: 'Weekend reading' })]), 'initial');
     await navigate('Smart Folders');
     expect(wrapper.text()).toContain('Weekend reading');
     await wrapper.get('[aria-label="Close settings"]').trigger('click');
@@ -90,7 +90,7 @@ describe('Settings drafts', () => {
     await navigate('Keep editing');
     await navigate('Smart Folders');
     await navigate('Save as copy');
-    expect(saveSmartFolders).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ name: 'Changed folder copy' })]));
+    expect(saveSmartFolders).toHaveBeenCalledWith(expect.arrayContaining([expect.objectContaining({ name: 'Changed folder copy' })]), 'initial');
     await navigate('Smart Folders');
     expect(wrapper.text()).toContain('Changed folder copy');
   });

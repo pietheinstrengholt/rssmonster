@@ -1,3 +1,4 @@
+import { currentViewSmartFolder } from '../src/services/currentViewSmartFolder.js';
 import { mount } from '@vue/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +27,19 @@ beforeEach(() => {
 });
 
 describe('SmartFolderEditor', () => {
+  it('prevents a blank name from deleting a saved folder through either save control', async () => {
+    const wrapper = mountEditor();
+    const name = wrapper.get('input[placeholder="e.g. Hot AI Articles"]');
+    await name.setValue('   ');
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('save')).toBeUndefined();
+    expect(wrapper.emitted('validation-change').at(-1)).toEqual([true]);
+    expect(wrapper.text()).toContain('Enter a folder name');
+    await name.setValue('Repaired');
+    expect(wrapper.emitted('validation-change').at(-1)).toEqual([false]);
+    wrapper.unmount();
+  });
+
   it.each([
     ['@today', 'Published: last 24 hours', '@today'],
     ['@yesterday', 'Published: yesterday', '@yesterday'],
@@ -87,12 +101,37 @@ describe('SmartFolderEditor', () => {
     expect(smartFolder.name).toBe('Configured');
   });
 
+  it.each(['quality:<0.80 freshness:<=0.75', 'quality:>=0.74749', 'quality:=0',
+    'seen:false climate', '"machine learning" "open source"'])('keeps %s intact across unrelated edits', async rules => {
+    const query = rules + ' sort:desc grouping:none limit:50';
+    const wrapper = mountEditor({ smartFolder: { id: 1, name: 'Existing', query, limitCount: 50 } });
+    wrapper.vm.draftConfig.name = 'Renamed';
+    expect(wrapper.vm.generatedSmartFolderQuery).toBe(query);
+    wrapper.vm.draftConfig.limitCount = 40;
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('save')[0][0].query).toBe(rules + ' sort:desc grouping:none limit:40');
+  });
+
+  it('changes only the selected score and text controls in a saved current view', async () => {
+    const smartFolder = currentViewSmartFolder({
+      status: 'unread', search: 'seen:false climate quality:<0.74749 freshness:<=0.75'
+    });
+    const wrapper = mountEditor({ smartFolder });
+    expect(wrapper.vm.draftConfig.content.text).toBe('climate');
+    wrapper.vm.draftConfig.scores.quality = 0.75;
+    wrapper.vm.draftConfig.content.text = 'science news';
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('save')[0][0].query).toBe(
+      'unread:true seen:false freshness:<=0.75 "science news" quality:>=0.75 sort:desc grouping:none limit:50'
+    );
+  });
+
   it('generates and validates the current editor query', () => {
     const wrapper = mountEditor();
 
     expect(wrapper.vm.generatedSmartFolderQuery).toBe(
       'read:true saved:true firstSeen:12h title:"Daily Brief" '
-      + '"free phrase" quality:>=0.80 eventCount:>=4 sort:asc grouping:none limit:75'
+      + 'quality:>=0.80 eventCount:>=4 "free phrase" sort:asc grouping:none limit:75'
     );
     expect(wrapper.vm.generatedQueryInvalid).toBe(false);
   });

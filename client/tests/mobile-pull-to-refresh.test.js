@@ -97,8 +97,8 @@ describe('MobilePullToRefresh', () => {
     expect(wrapper.text()).toContain('Reloading articles');
     expect(document.querySelector('.app-shell__main').style.getPropertyValue('--mobile-pull-article-duration')).toBe('160ms');
 
-    await wrapper.setProps({ refreshing: true });
-    await wrapper.setProps({ refreshing: false });
+    wrapper.emitted('refresh')[0][0]('success');
+    await wrapper.vm.$nextTick();
     expect(wrapper.vm.indicatorHeight).toBe(0);
     expect(document.querySelector('.app-shell__main').style.getPropertyValue('--mobile-pull-article-offset')).toBe('0px');
     wrapper.unmount();
@@ -154,20 +154,38 @@ describe('MobilePullToRefresh', () => {
     }
   );
 
-  it('shows refresh copy for a button-triggered refresh until the indicator collapses', async () => {
+  it.each([
+    ['success', 'Articles reloaded'],
+    ['failed', 'Could not reload articles'],
+    ['cancelled', 'Pull to reload articles']
+  ])('shows the explicit %s outcome after release', async (outcome, label) => {
     vi.useFakeTimers();
     const wrapper = mountPullToRefresh();
+    try {
+      wrapper.vm.handleTouchStart(touchEvent());
+      wrapper.vm.handleTouchMove(touchEvent({ y: 220 }));
+      wrapper.vm.handleTouchEnd();
+      await wrapper.vm.$nextTick();
+      expect(wrapper.text()).toContain('Reloading articles…');
+      wrapper.emitted('refresh')[0][0](outcome);
+      await wrapper.vm.$nextTick();
+      expect(wrapper.text()).toBe(label);
+      expect(wrapper.vm.indicatorHeight).toBe(0);
+      await vi.advanceTimersByTimeAsync(160);
+      expect(wrapper.text()).toBe('Pull to reload articles');
+    } finally {
+      wrapper.unmount();
+      vi.useRealTimers();
+    }
+  });
 
-    await wrapper.setProps({ refreshing: true });
-    expect(wrapper.text()).toContain('Reloading articles…');
-    expect(wrapper.text()).not.toContain('Pull to reload articles');
-
-    await wrapper.setProps({ refreshing: false });
-    expect(wrapper.text()).toContain('Articles reloaded');
-
-    await vi.advanceTimersByTimeAsync(160);
-    expect(wrapper.text()).toContain('Pull to reload articles');
+  it('ignores background activity without claiming a successful pull', async () => {
+    const wrapper = mountPullToRefresh();
+    await wrapper.setProps({ busy: true });
+    wrapper.vm.handleTouchStart(touchEvent());
+    expect(wrapper.vm.tracking).toBe(false);
+    await wrapper.setProps({ busy: false });
+    expect(wrapper.text()).toBe('Pull to reload articles');
     wrapper.unmount();
-    vi.useRealTimers();
   });
 });

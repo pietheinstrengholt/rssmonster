@@ -478,6 +478,7 @@ import FeedRefreshProgress from '../shared/FeedRefreshProgress.vue';
 import { formatCount } from './formatCount.js';
 import { formatTagName } from '../../utils/tags';
 import { withArticleDateFilters } from '../../services/articleDateRange.js';
+import { resolveMatchingReadSelection } from '../../services/articleCollectionState.js';
 import { notifyActionError } from '../../services/actionNotifications.js';
 import {
   SIDEBAR_STATUS_OPTIONS,
@@ -710,9 +711,7 @@ export default {
           return;
         }
         const selection = withArticleDateFilters(currentSelection, this.selectionStore);
-        // Event expansion can include siblings outside the chosen publication range.
-        if (selection.publishedAfter || selection.publishedBefore) selection.grouping = 'none';
-        await markAllAsRead(selection);
+        await markAllAsRead(resolveMatchingReadSelection(selection));
         await this.overviewStore.fetchSmartFolderCounts();
         this.$emit('forceReload');
       } catch (error) {

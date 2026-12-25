@@ -19,7 +19,7 @@
 
 <script>
 import { articleStateActions } from '../../services/articleStateActions.js';
-import { mergeArticlePatch } from '../../services/offlineDatabase.js';
+import { mergeArticlePatch, overlayPendingActions } from '../../services/offlineDatabase.js';
 import { OFFLINE_STATE_EVENT, sameOfflineAccount } from '../../services/offlineCoordination.js';
 import { useOfflineReadingStore } from '../../store/offlineReading.js';
 import { mapStores } from 'pinia';
@@ -47,13 +47,20 @@ import {
 import {
   createArticleFeedVisibilityState,
   articleFeedVisibilityMethods,
-  readingContentArea
+  resolveVisibleArticles
 } from './feed/visibilityTracking.js';
 import { notifyActionError } from '../../services/actionNotifications.js';
 import { diagnosticError, recordOfflineDiagnostic } from '../../services/actionErrorDiagnostics.js';
 import { isArticleKeyboardEventEligible } from '../../services/articleKeyboardCommands.js';
 import { useMediaQuery } from '../../composables/useMediaQuery.js';
-import { hasReachedArticleCollectionEnd } from '../../services/articleCollectionState.js';
+import { hasReachedArticleCollectionEnd, usesSnapshotReadScope } from '../../services/articleCollectionState.js';
+
+// Only collection rows contribute to completion. Expanded siblings can also be on screen.
+const loadedUnreadCount = (ids, articles) => {
+  const members = new Set(ids.map(String));
+  return new Set(articles.filter(article => members.has(String(article.id)) && article.status !== 'read')
+    .map(article => String(article.id))).size;
+};
 
 // This async boundary defers the desktop-only reader layout until it is selected.
 const ArticleReaderLayout = defineAsyncComponent(() => import("./ArticleReaderLayout.vue"));
@@ -169,17 +176,13 @@ export default {
     // Returns the unread count for the currently selected article scope.
     currentViewUnreadCount() {
       const selection = this.selectionStore.currentSelection;
-      if (selection.status === 'briefing') {
-        const collectionArticleIds = new Set(this.container.map(id => String(id)));
-        return this.articles.filter(article => (
-          collectionArticleIds.has(String(article.id))
-          && article.status !== 'read'
-        )).length;
-      }
+      if (selection.status === 'briefing') return loadedUnreadCount(this.container, this.articles);
 
       if (selection.status !== 'unread') return 0;
+      // The end action can only mark members of this bounded collection.
+      if (this.hasMore === false) return loadedUnreadCount(this.container, this.articles);
 
-      if (this.showingNewOnly || this.loadedSelection?.publishedAfter || this.loadedSelection?.publishedBefore) {
+      if (usesSnapshotReadScope(this.loadedSelection, this.showingNewOnly)) {
         const collectionIds = new Set(this.container.map(String));
         const readIds = new Set(this.articles.filter(article => (
           collectionIds.has(String(article.id)) && article.status === 'read'
@@ -189,7 +192,8 @@ export default {
 
       if (selection.smartFolderId !== null) {
         const smartFolder = this.overviewStore.smartFolders.find(folder => folder.id === selection.smartFolderId);
-        return smartFolder?.ArticleCount ?? 0;
+        if (!smartFolder) return 0;
+        return smartFolder.ArticleCount ?? loadedUnreadCount(this.container, this.articles);
       }
 
       const categoryId = Number(selection.categoryId);
@@ -231,7 +235,8 @@ export default {
         isLoading: this.isLoading || this.paginationRequestActive,
         isFlushed: this.isFlushed,
         showingNewOnly: this.showingNewOnly,
-        hasReachedEnd: hasReachedArticleCollectionEnd({
+        updatingReadStatus: !this.hasMore && Boolean(this.pendingSeenArticleIds?.size),
+        hasReachedEnd: !this.hasMore && !this.pendingSeenArticleIds?.size && !this.isLoading && !this.paginationRequestActive && !this.paginationError && hasReachedArticleCollectionEnd({
           articleCount: this.totalCount,
           distance: this.distance,
           status: this.selectionStore.currentSelection.status,
@@ -257,7 +262,8 @@ export default {
         isLoading: this.isLoading || this.paginationRequestActive,
         isFlushed: this.isFlushed,
         showingNewOnly: this.showingNewOnly,
-        hasReachedEnd: hasReachedArticleCollectionEnd({
+        updatingReadStatus: !this.hasMore && Boolean(this.pendingSeenArticleIds?.size),
+        hasReachedEnd: !this.hasMore && !this.pendingSeenArticleIds?.size && !this.isLoading && !this.paginationRequestActive && !this.paginationError && hasReachedArticleCollectionEnd({
           articleCount: this.totalCount,
           distance: this.distance,
           status: this.selectionStore.currentSelection.status,
@@ -366,6 +372,8 @@ export default {
   methods: {
     async reconcileOfflineState(event) {
       if (!sameOfflineAccount(event.detail?.account, this.offlineReadingStore.account)) return;
+      if (event.detail.foldersChanged || (event.detail.countsChanged && !event.detail.articles)) return;
+      if (!event.detail.articles && !event.detail.sent && !event.detail.discarded) return;
       // The initiating control owns its optimistic count delta. Broadcast/replay patches never repeat it.
       if (event.detail.local && !event.detail.remote) return;
       const deferred = document.visibilityState !== 'visible';
@@ -401,6 +409,12 @@ export default {
       recordOfflineDiagnostic('reconciliation-started', { ...timing, queueLength: this.pendingOfflineChanges.length });
       const records = new Map((event.detail.articles || []).map(article => [String(article.id), article]));
       try {
+        // Observations carry only firstSeen and attentionBucket. Pending read/save
+        // actions cannot override them, so no IndexedDB overlay is needed.
+        if (event.detail.firstSeenChanged !== undefined) {
+          for (const article of records.values()) this.updateArticleStatusLocal(article);
+          return;
+        }
         if (event.detail.discarded) {
           const cached = await this.offlineReadingStore.loadSnapshot();
           if (!cached || requestId !== this.activeRequestId || sessionId !== this.offlineReadingStore.sessionId) return;
@@ -417,10 +431,17 @@ export default {
           return;
         }
         const unavailable = new Set((event.detail.sent || []).filter(action => event.detail.results?.some(result => result.actionId === action.actionId && result.errorCode === 'ARTICLE_UNAVAILABLE')).map(action => String(action.articleId)));
-        const articles = await articleStateActions.overlay(this.articles.filter(article => !unavailable.has(String(article.id))).map(article => mergeArticlePatch(article, records.get(String(article.id)))));
+        const pending = await articleStateActions.pendingActions();
         if (requestId !== this.activeRequestId || sessionId !== this.offlineReadingStore.sessionId) return;
-        this.articles = articles;
-        this.container = this.container.filter(id => !unavailable.has(String(id)));
+        // A page may have arrived during the IndexedDB read. Patch the live list synchronously.
+        const articles = this.articles
+          .filter(article => !unavailable.has(String(article.id)))
+          .map(article => mergeArticlePatch(article, records.get(String(article.id))));
+        const updated = pending.length ? overlayPendingActions(articles, pending) : articles;
+        if (updated.length !== this.articles.length || updated.some((article, i) => article !== this.articles[i])) {
+          this.articles = updated;
+        }
+        if (unavailable.size) this.container = this.container.filter(id => !unavailable.has(String(id)));
         recordOfflineDiagnostic('reconciliation-complete', { ...timing, elapsedMs: Math.round(performance.now() - started) });
       } catch (error) {
         recordOfflineDiagnostic('reconciliation-failed', { ...timing, elapsedMs: Math.round(performance.now() - started),
@@ -645,24 +666,18 @@ export default {
     async markVisibleArticlesRead() {
       if (this.isLoading) return;
       const layout = this.$refs.articleLayout;
-      const visibleArticles = this.articles.filter(article => {
-        if (article.readerRecommendationInd) return false;
-        const elements = [layout?.getArticleListElement?.(article.id), this.getArticleElement(article.id)];
-        return elements.some(element => element && readingContentArea(element, 1));
-      });
+      const visibleArticles = resolveVisibleArticles(this.articles, id => [
+        layout?.getArticleListElement?.(id), this.getArticleElement(id)
+      ]);
       await this.markReaderArticlesRead(visibleArticles);
     },
 
     // Only articles intersecting the clipped viewport belong to the visible bulk scope.
     getVisibleReaderArticles() {
       const layout = this.$refs.articleLayout;
-      return this.articles.filter(article => {
-        if (article.readerRecommendationInd || article.clusterParentId) return false;
-        const element = layout?.getArticleListElement
-          ? layout.getArticleListElement(article.id)
-          : layout?.getArticleElement?.(article.id);
-        return element && readingContentArea(element, 1);
-      });
+      return resolveVisibleArticles(this.articles, id => [
+        layout?.getArticleListElement ? layout.getArticleListElement(id) : layout?.getArticleElement?.(id)
+      ], { excludeClusterMembers: true });
     },
 
     // Handles bulk actions from the active article layout.

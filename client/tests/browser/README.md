@@ -42,6 +42,75 @@ browser is missing. Headless Edge is the validated browser for this change.
 These tests establish measurement and persistence correctness. Whether a bucket
 matches a person's perceived engagement still requires a short manual trial.
 
+## Large unread collection benchmark
+
+See the [December 2026 multi-tab measurements](article-benchmark.md) for the real API runs.
+
+With the existing Playwright setup described above, run from `client/`:
+
+```sh
+npm run build
+npm run test:article-browser
+npm run test:article-browser -- --continuous
+```
+
+The script starts a Vite preview of the production build and launches an isolated
+Chromium profile. It uses `PLAYWRIGHT_MODULE` and `READING_BROWSER_EXECUTABLE`
+when set. All API requests use fixtures, including refresh completion and delayed
+read acknowledgements. No account or running backend is needed.
+
+The run starts empty, opens the full list after a simulated refresh, and scrolls
+through 247 Articles at a target interval of 125 ms. The last page has seven
+Articles. A second tab selects the Category to expose its feed. Both tabs check
+Unread, Category and capped Smart Folder counts during scrolling, at completion
+and after the first tab reloads. The peer also checks the feed. The test verifies
+ordered IDs, the exact remaining unread IDs after reload, synchronization batches,
+the Hot end message, empty seen requests and browser errors. It then returns
+to Unread and scrolls the last card past the viewport, checking zero counts in
+both tabs. Reader revisits the Read collection, first by scrolling the list and
+then by selecting each row. The final recommendation must load while rapid
+navigation avoids a request for every intermediate row.
+
+The continuous pass advances every 50 ms without waiting for counts to settle.
+Every 20 Articles it samples Unread and an overlapping Smart Folder in the
+active tab and its peer alongside the fixture count. It reports the largest gap
+across those values and the time to recover after scrolling. A gap of four
+pages (80 Articles) fails this fixture. Both passes require exact agreement at
+the end and after reload.
+
+Compare request totals, elapsed time, DOM size and the 95th percentile frame
+interval on the same machine and browser. Timing is diagnostic and has no fixed
+pass threshold. For end-to-end testing, separately exercise real crawl, count
+and read routes against an isolated database, including multiple tabs, pending
+writes during polling and a reload after reaching the final page.
+
+For long-session comparisons, use the same isolated copy of at least 1,000
+unread Articles per run. Compare desktop and mobile widths separately. Keep
+the fixture, browser, scroll interval, write delay and number of tabs fixed.
+Record the visible IDs, remaining unread IDs, count convergence, request totals
+by endpoint, frame intervals, DOM elements and sampled JS heap. On mobile,
+monitor feed counts in desktop peers while the sidebar is closed. Check compact
+counts such as 1K against exact API totals. Record the last visible Articles
+before resizing, since scrolling only marks Articles once they pass the top.
+
+## Offline Article writes
+
+With the client dev server running, run the following from `client/` using
+the installed Playwright and Chromium. Set `READING_TEST_BASE_URL` if the server
+uses a different address.
+
+```sh
+READING_TEST_BASE_URL=http://localhost:8080 OFFLINE_BENCHMARK=1 npm run test:offline-browser
+```
+
+The optional benchmark uses disposable IndexedDB snapshots of 1,000 and 5,000
+synthetic Articles. It measures a changed observation, an unchanged repeat,
+and queuing and acknowledging a read action. The table shows median elapsed
+milliseconds and total Article writes across three runs per operation, excluding
+setup and cleanup. Each change should write one Article and each unchanged
+repeat should write none. Only the write counts and resulting state are
+asserted because timings vary by machine.
+
 ## Article menu overlap
 
 With Vite running, execute `node scripts/test-article-menu-browser.js` from

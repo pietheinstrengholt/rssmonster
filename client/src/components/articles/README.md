@@ -148,6 +148,28 @@ with more results can be advanced explicitly with **Load more articles**; they d
 not automatically fill the viewport. The next-page request lock survives collection
 replacement, while the existing generation check rejects the old response.
 
+A failed continuation keeps the loaded Articles visible and blocks completion in
+both layouts. Retry uses the same cursor or legacy ID range after a network error.
+A missing detail invalidates the page before any progress is recorded. Retry
+reloads the collection for missing legacy IDs because a deleted ID may have
+disappeared from the results. An empty terminal cursor page with no listed IDs
+remains valid. The final action counts distinct unread collection members.
+
+While automatic reads are still being saved locally, the last page shows
+**Updating read status…** in place of completion. Both layouts and the action
+handler use the pending set for the current collection. Switching folders
+starts a fresh set. Earlier saves can finish without releasing the new guard.
+A failed save leaves the Article unread after the bounded retries finish.
+
+Expanded and Headlines retain the full list and its DOM positions for visibility
+tracking. Vue reuses unchanged cards across unrelated status updates. Replace
+the Article when changing its properties or include any new in-place field in
+the card's memo dependencies. Keep keyboard selection and focus in that list.
+
+When an empty unread snapshot gains arrivals, the banner and empty state both
+offer a way to open the updated collection. A refresh preserves the existing
+snapshot until the reader chooses to load the results.
+
 Regression coverage lives in `article-pagination-observer.test.js` and
 `article-feed-loading-races.test.js`. Unit tests exercise browser notifications and
 pagination state; they cannot establish real clipping, scroll anchoring or network
@@ -159,9 +181,26 @@ that stays intersecting needs an explicit load or an exit/re-entry. Also resize
 across layouts while a page is pending. Mobile Safari touch/viewport behavior and
 latency against real feeds require device verification.
 
-The collection keeps its complete ordered set separate from the articles currently rendered. This supports large selections without requiring every full article payload at once.
+### Selection and replacement
 
-Starting a new selection resets pagination, visible-article tracking, temporary related articles, and session-level read bookkeeping. The new collection is isolated from any request still completing for the old selection.
+[Article collection state](../../services/articleCollectionState.js) distinguishes
+the accepted selection from the current navigation filters. The collection
+`container` holds ordered, loaded IDs. Legacy pagination keeps the full ID list
+separately. Supplemental Articles can appear on screen without joining the snapshot.
+
+| Action | Selection and lifetime |
+| --- | --- |
+| Start a collection | Apply the current age and date filters. Retain the accepted selection for subsequent cursor pages. |
+| Mark matching Articles read from the sidebar | Resolve the current filters at the click, before waiting for the account lease. Disable Event expansion for publication boundaries. |
+| Complete the loaded collection | Capture the accepted selection and copy the loaded IDs before waiting. New-only and publication-bounded collections restrict local changes to those IDs and disable Event expansion. Keep the original grouping for reload. |
+| Mark visible Articles read | Use the clipped viewport at the gesture. Exclude recommendations. Reader list actions also exclude inserted cluster members. |
+
+Navigation resets visibility, read tracking, pending offline patches and pagination.
+A content-preserving refresh first prepares the replacement, including any legacy
+detail request, without writing into the displayed collection. Check the request
+generation after asynchronous preparation and reset before installing results.
+Only the owning request can release its loading flag. An earlier read can still
+require count reconciliation after navigation, but cannot flush the new collection.
 
 ## Article header
 
@@ -318,6 +357,11 @@ and no read-state change. Opening Headlines content starts timing only when that
 enters the viewport. Existing firstSeen values are preserved. Exposure is deduplicated
 locally per collection; hidden documents do not generate exposure writes.
 
+For ungrouped Articles, up to two first exposures for different Articles can be
+saved concurrently. These zero-second observations do not mark anything read.
+Later duration summaries and pass-based reads wait for the earlier observations.
+Grouped Articles retain sequential processing.
+
 Attention is saved when the active article changes, including already-read articles
 and when automatic mark-read-on-scroll is disabled. Read-state settings and the
 passed-article pool do not gate attention tracking. Outbound links retain their existing
@@ -337,6 +381,9 @@ unchanged summaries are not resent. An ambiguous network failure may still dupli
 an observation because the endpoint has no request identifier.
 
 The seen endpoint accepts independent `recordObservation` and `markRead` booleans.
+When both are false, leaving the viewport completes locally without a request or
+a retry. A first observation can still carry zero seconds. A later increase in
+rounded reading time still sends an attention update.
 Exposure/attention requests set the former; explicit read actions set only the latter
 and send zero seconds. Previously accumulated eligible time remains available for its
 own summary. Event siblings receive read-state changes only, never exposure or attention.
@@ -389,8 +436,14 @@ The article area always explains what is happening:
 
 - While a collection loads, a lightweight branded loading state and article-shaped placeholders preserve the expected layout.
 - When no articles match, the empty state offers clear filters, refresh feeds, and explore smart folders as recovery paths.
-- When every article has loaded, the end state confirms completion.
-- At the end of an unread collection, the user can explicitly mark the remaining reviewed articles as read or dismiss the suggestion.
+- When every article has loaded, the end state confirms completion. Expanded and Reader only say
+  "Everything is already read" when no loaded Article remains unread and the unread count is zero.
+  Hot and other collections without a bulk action can still have unread Articles. In that case
+  they show just the end heading.
+- At the end of an unread collection, the prompt reports how many Articles remain unread. Users can mark those Articles as read or dismiss the suggestion.
+- With scroll marking enabled, the final Expanded unread page reserves a viewport of space for completion. Scrolling past the last Article uses the normal visibility threshold. Loading the last page or stopping with the Article visible leaves it unread.
+- The Reader list keeps its rows mounted and reuses unchanged previews. Scrolling the list alone preserves selection. Selection changes still flush reading time immediately. The first recommendation request loads immediately and subsequent navigation within the list waits 200 ms for selection to settle. Changing selection cancels obsolete work.
+- Closed Article menus retain the associated menu element and mount actions only while open. This reduces the live DOM while preserving the trigger and keyboard navigation.
 - If new unread articles arrive after completion, the collection offers an explicit refresh instead of changing position unexpectedly.
 
 Motion in loading and completion states is restrained and respects reduced-motion preferences.

@@ -8,7 +8,9 @@
                     type="text"
                     class="app-form-control"
                     placeholder="e.g. Hot AI Articles"
+                    required
                 />
+                <span v-if="!draftConfig.name.trim()" role="alert">Enter a folder name before saving.</span>
             </label>
 
             <label class="smart-folder-field smart-folder-field--limit">
@@ -196,6 +198,11 @@
                     <BootstrapIcon icon="info-circle-fill" title="Filter by article-only overall quality and freshness. Source trust contributes separately to Quality & source trust sorting." />
                 </legend>
 
+                <p v-if="initialQuery && /(?:quality|freshness):/i.test(initialQuery)" class="app-form-help">
+                    The expression below keeps the original score comparisons and precision.
+                    Moving a slider replaces that rule with a minimum or clears it at zero.
+                </p>
+
                 <label class="smart-folder-range">
                     <span>Minimum overall quality</span>
                     <strong>{{ Math.round(draftConfig.scores.quality * 100) }}/100</strong>
@@ -352,7 +359,7 @@
                 Cancel
             </button>
 
-            <button type="button" class="app-button app-button--outline-secondary" @click="saveAsCopy">
+            <button type="button" class="app-button app-button--outline-secondary" :disabled="generatedQueryInvalid" @click="saveAsCopy">
                 Save as copy
             </button>
 
@@ -367,11 +374,11 @@
 import { validateSmartFolderQuery } from '../../../services/queryValidation';
 import ExpressionEditor from '../shared/ExpressionEditor.vue';
 import {
-    buildSmartFolderQuery,
+    editSmartFolderQuery,
     createEmptySmartFolderConfig,
     normalizeSmartFolderTag,
     parseSmartFolderQuery
-} from './smartFolderQuery.js';
+} from '../../../services/smartFolderQuery.js';
 
 // Builds an isolated editor draft from one stored Smart Folder.
 function createEditorDraft(smartFolder) {
@@ -395,6 +402,7 @@ export default {
     data() {
         return {
             draftConfig: createEditorDraft(this.smartFolder),
+            initialQuery: this.smartFolder.query,
             initialDraft: JSON.stringify(createEditorDraft(this.smartFolder))
         };
     },
@@ -404,7 +412,7 @@ export default {
         },
         // This function returns the stored query represented by the current draft.
         generatedSmartFolderQuery() {
-            return buildSmartFolderQuery(this.draftConfig);
+            return editSmartFolderQuery(this.initialQuery, JSON.parse(this.initialDraft), this.draftConfig);
         },
         // This function validates the generated query through the shared query contract.
         generatedQueryValidation() {
@@ -412,7 +420,7 @@ export default {
         },
         // This function reports whether the current draft prevents saving.
         generatedQueryInvalid() {
-            return !this.generatedQueryValidation.valid;
+            return !this.draftConfig.name.trim() || !this.generatedQueryValidation.valid;
         }
     },
     watch: {

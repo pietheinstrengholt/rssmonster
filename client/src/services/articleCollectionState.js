@@ -1,3 +1,25 @@
+// Cursor pages and completion use the accepted selection, including its original date boundaries.
+export const resolveCollectionSelection = ({ loadedSelection, selectionStore }) =>
+  loadedSelection || selectionStore.currentSelection;
+
+export const usesSnapshotReadScope = (selection, newOnly) =>
+  Boolean(newOnly || selection?.publishedAfter || selection?.publishedBefore);
+
+// Event expansion can include siblings outside a publication range or new-only boundary.
+export const resolveMatchingReadSelection = (selection, newOnly = false) =>
+  usesSnapshotReadScope(selection, newOnly) ? { ...selection, grouping: 'none' } : { ...selection };
+
+export function resolveSnapshotSelection(collection) {
+  const { showingNewOnly, container } = collection;
+  const selection = { ...resolveCollectionSelection(collection) };
+  return {
+    selection,
+    readSelection: resolveMatchingReadSelection(selection, showingNewOnly),
+    restrictToSnapshot: usesSnapshotReadScope(selection, showingNewOnly),
+    snapshotArticleIds: [...container]
+  };
+}
+
 // This function reports whether the unfiltered all-sources Briefing introduction is visible.
 export function shouldShowDailyBriefingIntro({ status, categoryId, feedId, tag }) {
   return status === 'briefing'

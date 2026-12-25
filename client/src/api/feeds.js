@@ -1,3 +1,4 @@
+import { articleStateActions } from '../services/articleStateActions.js';
 import api from './client';
 
 /**
@@ -97,7 +98,7 @@ export const rediscoverRss = (feedId) =>
  * Delete a feed
  */
 export const deleteFeed = (feedId) =>
-  api.delete(`/feeds/${feedId}`);
+  articleStateActions.changeMembership(() => api.delete(`/feeds/${feedId}`));
 
 /**
  * Start a feed refresh job

@@ -1,3 +1,4 @@
+import { tokenizeSmartFolderQuery } from '../services/smartFolderPresentation.js';
 import { defineStore } from 'pinia';
 import { offlineReading, offlineAccount } from '../services/offlineReading.js';
 import { setOfflineReadOnly } from '../api/client.js';
@@ -10,7 +11,7 @@ import { articleStateActions } from '../services/articleStateActions.js';
 
 const refreshSynchronizedCounts = () => {
   const overview = useOverviewStore();
-  return Promise.all([overview.fetchOverviewCounts({ forceUpdate: true }), overview.fetchSmartFolderCounts()]);
+  return Promise.all([overview.fetchOverviewCounts({ forceUpdate: true, checkArrivals: false }), overview.fetchSmartFolderCounts()]);
 };
 
 export const useOfflineReadingStore = defineStore('offlineReading', {
@@ -22,7 +23,9 @@ export const useOfflineReadingStore = defineStore('offlineReading', {
       this.account = offlineAccount(userId);
       this.setReadOnly(readOnly);
       try {
-        if (typeof indexedDB !== 'undefined') {
+        if (typeof indexedDB === 'undefined') {
+          articleStateActions.setSession(this.account, 0, () => this.readOnly);
+        } else {
           const state = await offlineDatabase.getSyncState(this.account);
           if (this.sessionId !== sessionId) return;
           articleStateActions.setSession(this.account, state.epoch, () => this.readOnly);
@@ -64,10 +67,35 @@ export const useOfflineReadingStore = defineStore('offlineReading', {
     synchronize(force = false) { return articleSynchronization.request(force); },
     handleStateChange(event) {
       if (!sameOfflineAccount(event.detail?.account, this.account)) return;
+      if (event.detail.foldersChanged) {
+        if (event.detail.remote) return useOverviewStore().fetchSmartFolders().catch(() => false);
+        return;
+      }
+      if (event.detail.firstSeenChanged) {
+        const overview = useOverviewStore();
+        const dependsOnSeen = overview.smartFolders.some(folder =>
+          tokenizeSmartFolderQuery(folder.query).some(token => /^(seen:(true|false)|firstSeen:\d+[hd])[.;]*$/i.test(token))
+        );
+        if (dependsOnSeen) overview.scheduleSmartFolderCountsRefresh();
+      }
+      // Observations carry no queue or profile changes.
+      if (event.detail.firstSeenChanged !== undefined) return;
+      if (event.detail.countsChanged) {
+        useOverviewStore().scheduleMembershipRefresh();
+        if (!event.detail.articles) return;
+      }
       if (event.detail.discarded && event.detail.remote) { void this.initialize(this.account.userId, this.readOnly); return; }
       void this.refreshSynchronizationState().catch(error => { this.syncError = error.message; });
-      if (event.detail.remote && event.detail.synchronized) return refreshSynchronizedCounts();
-      if (event.detail.local) void this.synchronize();
+      if (event.detail.sent?.some(action => action.automatic)) useOverviewStore().scheduleCountProgress();
+      if (event.detail.synchronized) useOverviewStore().cancelCountProgress();
+      if (event.detail.remote && event.detail.synchronized) {
+        useOverviewStore().scheduleMembershipRefresh({ checkArrivals: false });
+      }
+      if (event.detail.local) {
+        // The originating tab leads replay. Peers can take over if it closes.
+        if (event.detail.automatic || event.detail.remote) articleSynchronization.schedule(event.detail.remote);
+        else void this.synchronize();
+      }
     },
     handleSessionChange(event) {
       if (!event.detail?.remote || !sameOfflineAccount(event.detail.account, this.account)) return;

@@ -37,7 +37,6 @@ import { useSelectionStore } from '../../store/selection.js';
 import { useOverviewStore } from '../../store/overview.js';
 import { currentViewSmartFolder, smartFolderRulePreview } from '../../services/currentViewSmartFolder.js';
 import { validateSmartFolderQuery } from '../../services/queryValidation.js';
-import { saveSmartFolders } from '../../api/smartfolders.js';
 import { notifyActionError, notifyActionSuccess } from '../../services/actionNotifications.js';
 
 defineProps({ menuItem: { type: Boolean, default: false } });
@@ -91,10 +90,7 @@ async function save() {
     // The Settings API replaces the complete collection: never append to a stale snapshot.
     if (!await overviewStore.fetchSmartFolders()) throw new Error('Smart Folders changed while loading. Please try again.');
     const folders = overviewStore.smartFolders;
-    const { data } = await saveSmartFolders([...folders, { ...draft.value, name: folderName.value.trim() }]);
-    const activeId = selectionStore.currentSelection.smartFolderId;
-    if (activeId != null) selectionStore.setSmartFolder(data.smartFolders[folders.findIndex(folder => folder.id === activeId)] ?? null);
-    overviewStore.setSmartFolders(data.smartFolders);
+    await overviewStore.saveSmartFolders([...folders, { ...draft.value, name: folderName.value.trim() }], overviewStore.smartFoldersRevision);
     dropdown.value?.close(true);
     notifyActionSuccess('Smart Folder saved.');
     try {

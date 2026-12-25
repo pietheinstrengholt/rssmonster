@@ -18,6 +18,16 @@ try {
   console.log(await page.evaluate(() => window.testOfflineToneMigration()));
   console.log(await page.evaluate(() => window.testOfflineDatabase()));
   assert.deepEqual(errors, []);
+  if (process.env.OFFLINE_BENCHMARK === '1') {
+    const results = await page.evaluate(async () => {
+      const { benchmarkOfflineWrites } = await import('/tests/browser/offline-benchmark.js');
+      return benchmarkOfflineWrites();
+    });
+    console.table(results);
+    for (const { operation, writes } of results) {
+      assert.equal(writes, operation === 'repeat unchanged' ? 0 : 3, 'only changed Articles are written');
+    }
+  }
   const secondTab = await page.context().newPage();
   await secondTab.goto(`${process.env.READING_TEST_BASE_URL || 'http://localhost:8080'}/tests/browser/offline.html`);
   await secondTab.waitForFunction(() => Boolean(window.testOfflineDatabase));

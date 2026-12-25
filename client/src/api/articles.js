@@ -64,8 +64,9 @@ export const fetchArticleDetails = async (articleIds, sort) =>
   }));
 
 // This function fetches semantic recommendations for one selected Reader article.
-export const fetchArticleRecommendations = articleId =>
+export const fetchArticleRecommendations = (articleId, signal) =>
   api.get(`/articles/${articleId}/recommendations`, {
+    signal,
     suppressGlobalError: true
   });
 
@@ -88,57 +89,37 @@ export const fetchDuplicateArticles = articleId =>
 /**
  * Mark article as seen
  */
-const disconnected = () => navigator.onLine === false || articleStateActions.offline();
-const articlesFor = (ids, articles = []) => ids.map(id => articles.find(article => String(article.id) === String(id)) || { id });
-const stateOnlyReadFallback = articles => error => {
-  if (!articleStateActions.available() || articles.some(article => article.duplicateOfArticleId != null) ||
-    !(['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT'].includes(error.code) || error.response?.status >= 500)) throw error;
-  return bulkAssignment(articles, 'set-status', 'read');
-};
-const bulkAssignment = async (articles, kind, value) => {
-  const response = await articleStateActions.assign(articles, kind, value);
-  return { ...response, data: { articles: response.data.articles || [response.data] } };
-};
+export const markArticleSeen = (id, payload, article = { id }, automatic = false) =>
+  articleStateActions.markSeen(article, payload, () =>
+    api.post(`/articles/markasseen/${id}`, payload, { suppressGlobalError: true, timeout: 30000 }), automatic);
 
-export const markArticleSeen = (id, payload, article = { id }) => {
-  if (articleStateActions.available() && (article.duplicateOfArticleId == null || disconnected()) && payload.markRead && (disconnected() || (payload.recordObservation === false && payload.grouping !== 'event'))) {
-    return articleStateActions.assign([article], 'set-status', 'read');
-  }
-  const send = () => api.post(`/articles/markasseen/${id}`, payload, { suppressGlobalError: true, timeout: 30000 });
-  if (payload.markRead === false) return articleStateActions.observe(send);
-  return articleStateActions.online(send,
-    payload.markRead ? async error => {
-      const response = await stateOnlyReadFallback([article])(error);
-      return { ...response, data: response.data.articles[0] };
-    } : undefined);
-};
-export const markArticleUnread = (id, article = { id }) => articleStateActions.available() && (article.duplicateOfArticleId == null || disconnected())
-  ? articleStateActions.assign([article], 'set-status', 'unread')
-  : articleStateActions.online(() => api.post(`/articles/marktounread/${id}`));
-export const markAsSaved = (id, update, article = { id }) => articleStateActions.available() && (article.duplicateOfArticleId == null || disconnected())
-  ? articleStateActions.assign([article], 'set-saved', update === 'mark')
-  : articleStateActions.online(() => api.post(`/articles/mark-saved/${id}`, { update }));
-export const markManyAsSaved = (articleIds, update, articles) => articleStateActions.available() && (!articles?.some(article => article.duplicateOfArticleId != null) || disconnected())
-  ? bulkAssignment(articlesFor(articleIds, articles), 'set-saved', update === 'mark')
-  : articleStateActions.online(() => api.post('/articles/mark-saved', { articleIds, update }));
+export const markArticleUnread = (id, article = { id }) =>
+  articleStateActions.markUnread(article, () => api.post(`/articles/marktounread/${id}`));
+
+export const markAsSaved = (id, update, article = { id }) =>
+  articleStateActions.setSaved(article, update === 'mark', () => api.post(`/articles/mark-saved/${id}`, { update }));
+
+export const markManyAsSaved = (articleIds, update, articles) =>
+  articleStateActions.setManySaved(articleIds, articles, update === 'mark', () =>
+    api.post('/articles/mark-saved', { articleIds, update }));
 
 /**
  * Mark article as opened original
  */
 export const markOpenedOriginal = (articleId) =>
-  api.post(`/articles/mark-opened-original/${articleId}`);
+  articleStateActions.changeMembership(() => api.post(`/articles/mark-opened-original/${articleId}`));
 
 /**
  * Mark / unmark an article as opened original
  */
 export const updateOpenedOriginalStatus = (articleId, update) =>
-  api.post(`/articles/mark-opened-original/${articleId}`, { update });
+  articleStateActions.changeMembership(() => api.post(`/articles/mark-opened-original/${articleId}`, { update }));
 
 /**
  * Mark multiple articles as opened original
  */
 export const markManyOpenedOriginal = (articleIds) =>
-  api.post('/articles/mark-opened-original', { articleIds });
+  articleStateActions.changeMembership(() => api.post('/articles/mark-opened-original', { articleIds }));
 
 /**
  * Mark article as not interested
@@ -156,7 +137,7 @@ export const markMoreLikeThis = (articleId) =>
  * Delete article
  */
 export const deleteArticle = (articleId) =>
-  api.delete(`/articles/${articleId}`);
+  articleStateActions.changeMembership(() => api.delete(`/articles/${articleId}`));
 
 /**
  * Mark all matching articles as read
@@ -171,6 +152,6 @@ export const markAllAsRead = (currentSelection, snapshotArticleIds) => {
 /**
  * Mark selected articles as read
  */
-export const markArticlesAsRead = (articleIds, grouping = 'none', articles) => articleStateActions.available() && (disconnected() || (grouping !== 'event' && !articles?.some(article => article.duplicateOfArticleId != null)))
-  ? bulkAssignment(articlesFor(articleIds, articles), 'set-status', 'read')
-  : articleStateActions.online(() => api.post('/articles/markasread', { articleIds, grouping }), stateOnlyReadFallback(articlesFor(articleIds, articles)));
+export const markArticlesAsRead = (articleIds, grouping = 'none', articles) =>
+  articleStateActions.markManyRead(articleIds, articles, grouping, () =>
+    api.post('/articles/markasread', { articleIds, grouping }));

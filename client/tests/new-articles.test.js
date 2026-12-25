@@ -229,7 +229,7 @@ describe('new unread articles', () => {
     fetchArticlePage.mockResolvedValueOnce(page(ids.slice(20), false));
     await wrapper.vm.getContent();
     await flushPromises();
-    expect(wrapper.text()).toContain('40 unread articles were reviewed.');
+    expect(wrapper.text()).toContain('40 unread articles remain in this collection.');
     expect(button('Mark 40 as read')).toBeDefined();
     expect(button('Mark 473 as read')).toBeUndefined();
     fetchArticlePage.mockResolvedValueOnce(page([], false));
@@ -247,10 +247,10 @@ describe('new unread articles', () => {
     fetchArticleIds.mockResolvedValueOnce(result([105, 106, 107, 108]));
     await wrapper.vm.showNewArticles();
     await flushPromises();
-    expect(wrapper.text()).toContain('4 unread articles were reviewed.');
+    expect(wrapper.text()).toContain('4 unread articles remain in this collection.');
     expect(button('Mark 4 as read')).toBeDefined();
     expect(button('Mark 473 as read')).toBeUndefined();
-    expect(wrapper.text()).not.toContain('473 unread articles were reviewed.');
+    expect(wrapper.text()).not.toContain('473 unread articles remain in this collection.');
     fetchNewerArticleCount.mockResolvedValueOnce({ data: { newerArticleCount: 8 } });
     await wrapper.vm.checkForNewerArticles();
     await flushPromises();

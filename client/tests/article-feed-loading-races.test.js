@@ -277,6 +277,98 @@ describe('ArticleFeed loading races', () => {
     expect(context.paginationError).toBeNull();
   });
 
+  it.each(['cursor', 'legacy'])('retries an incomplete %s page without claiming completion', async mode => {
+    const context = createLoadingContext();
+    Object.assign(context, {
+      articles: [{ id: 1, status: 'unread' }], container: [1], distance: 1, totalCount: 3,
+      hasLoadedContent: true, hasMore: true, usesCursorPagination: mode === 'cursor',
+      nextCursor: 'last', legacyItemIds: [1, 2, 3]
+    });
+    if (mode === 'legacy') context.selectionStore.currentSelection.sort = 'recommended';
+    const details = [{ id: 2 }];
+    if (mode === 'cursor') {
+      fetchArticlePage.mockResolvedValueOnce({ data: { page: { itemIds: [2, 3], articles: details, hasMore: false } } });
+    } else fetchArticleDetails.mockResolvedValueOnce({ data: details });
+    await context.getContent();
+    expect(context.paginationError).toBeTruthy();
+    expect(context.container).toEqual([1]);
+    expect(context.distance).toBe(1);
+    for (const layout of ['streamCollectionProgress', 'readerCollectionProgress']) {
+      expect(ArticleFeed.computed[layout].call(context).hasReachedEnd).toBe(false);
+    }
+    if (mode === 'cursor') {
+      fetchArticlePage.mockResolvedValueOnce({ data: { page: { itemIds: [2, 3], articles: [{ id: 2 }, { id: 3 }], hasMore: false } } });
+    } else {
+      fetchArticleIds.mockResolvedValueOnce({ data: { itemIds: [1, 2], firstPage: [{ id: 1 }, { id: 2 }] } });
+    }
+    await context.retryPagination();
+    expect(context.container).toEqual(mode === 'cursor' ? [1, 2, 3] : [1, 2]);
+    expect(context.paginationError).toBeNull();
+  });
+
+  it('waits for automatic reads before offering completion in either layout', async () => {
+    const context = createLoadingContext();
+    const read = deferred();
+    Object.assign(context, { hasLoadedContent: true, totalCount: 2, distance: 2,
+      container: [1, 2], articles: [{ id: 1 }, { id: 2 }], markArticleSeen: () => read.promise });
+    const saving = ArticleFeed.methods.addToPool.call(context, 1);
+    const progress = () => ['streamCollectionProgress', 'readerCollectionProgress']
+      .map(layout => ArticleFeed.computed[layout].call(context));
+    for (const state of progress()) expect(state).toMatchObject({ hasReachedEnd: false, updatingReadStatus: true });
+    read.resolve(true);
+    await saving;
+    for (const state of progress()) expect(state).toMatchObject({ hasReachedEnd: true, updatingReadStatus: false });
+  });
+
+  it('keeps the new folder protected when both folders are saving the same Article', async () => {
+    const context = createLoadingContext();
+    const previous = deferred();
+    const current = deferred();
+    context.markArticleSeen = vi.fn().mockReturnValueOnce(previous.promise).mockReturnValueOnce(current.promise);
+    const first = ArticleFeed.methods.addToPool.call(context, 1);
+    context.resetReadTracking();
+    const second = ArticleFeed.methods.addToPool.call(context, 1);
+    previous.resolve(true);
+    await first;
+    expect(ArticleFeed.computed.streamCollectionProgress.call(context).updatingReadStatus).toBe(true);
+    expect(context.pool.has(1)).toBe(false);
+    current.resolve(true);
+    await second;
+    expect(ArticleFeed.computed.streamCollectionProgress.call(context).updatingReadStatus).toBe(false);
+  });
+
+  it.each([19, 20, 21, 40, 41, 50, 60, 70])('only completes after all %i Articles arrive', async count => {
+    for (const cursor of [true, false]) {
+      const context = createLoadingContext();
+      const ids = Array.from({ length: count }, (_, i) => i + 1);
+      Object.assign(context, { hasLoadedContent: true, hasMore: true, totalCount: count,
+        legacyItemIds: ids, usesCursorPagination: cursor });
+      for (let offset = 0; offset < count; offset += 20) {
+        const itemIds = ids.slice(offset, offset + 20);
+        const articles = itemIds.map(id => ({ id }));
+        const hasMore = offset + 20 < count;
+        if (cursor) fetchArticlePage.mockResolvedValueOnce({ data: { totalCount: count,
+          page: { articles, itemIds, hasMore, nextCursor: hasMore ? String(offset + 20) : null } } });
+        else fetchArticleDetails.mockResolvedValueOnce({ data: articles });
+        const pending = context.getContent();
+        expect(ArticleFeed.computed.streamCollectionProgress.call(context).hasReachedEnd).toBe(false);
+        await pending;
+        expect(context.container).toEqual(ids.slice(0, offset + 20));
+        expect(ArticleFeed.computed.streamCollectionProgress.call(context).hasReachedEnd).toBe(!hasMore);
+      }
+    }
+  });
+
+  it('rejects a cursor with no continuation token before replacing visible content', async () => {
+    const context = createLoadingContext();
+    context.articles = [{ id: 1 }];
+    fetchArticlePage.mockResolvedValueOnce({ data: { paginationVersion: 1,
+      page: { itemIds: [2], articles: [{ id: 2 }], hasMore: true, nextCursor: null }
+    } });
+    await expect(context.refreshArticleIds(context.selectionStore.currentSelection)).rejects.toThrow();
+    expect(context.articles).toEqual([{ id: 1 }]);
+  });
+
   it('stops sentinel retries and exposes a manual retry after a continuation failure', async () => {
     const failure = new Error('temporary cursor failure');
     fetchArticlePage
@@ -305,13 +397,14 @@ describe('ArticleFeed loading races', () => {
     ArticleFeed.methods.handleLoadMoreIntersections.call(context, [{ isIntersecting: true }]);
 
     expect(fetchArticlePage).toHaveBeenCalledOnce();
-    expect(context.hasMore).toBe(false);
-    expect(context.nextCursor).toBeNull();
+    expect(context.hasMore).toBe(true);
+    expect(context.nextCursor).toBe('failed-cursor');
     expect(context.paginationError).toBe('Could not load more articles.');
 
     await context.retryPagination();
 
     expect(fetchArticlePage).toHaveBeenCalledTimes(2);
+    expect(fetchArticlePage.mock.calls[1][1].cursor).toBe('failed-cursor');
     expect(context.container).toEqual([4]);
     expect(context.paginationError).toBeNull();
   });
@@ -432,7 +525,7 @@ describe('ArticleFeed loading races', () => {
       }
     });
     fetchArticleDetails.mockResolvedValueOnce({
-      data: [{ id: 2, title: 'Fetched legacy article' }]
+      data: [{ id: 2, title: 'Fetched legacy article' }, { id: 3 }]
     });
     const context = createLoadingContext();
     const componentInstance = new Proxy(context, {
@@ -447,8 +540,8 @@ describe('ArticleFeed loading races', () => {
     );
 
     expect(fetchArticleDetails).toHaveBeenCalledWith([2, 3], 'desc');
-    expect(context.container).toEqual([2]);
-    expect(context.articles).toEqual([{ id: 2, title: 'Fetched legacy article' }]);
+    expect(context.container).toEqual([2, 3]);
+    expect(context.articles).toEqual([{ id: 2, title: 'Fetched legacy article' }, { id: 3 }]);
     expect(context.legacyItemIds).toEqual([2, 3]);
     expect(context.distance).toBe(2);
     expect(context.hasMore).toBe(false);
@@ -544,6 +637,7 @@ describe('ArticleFeed loading races', () => {
       }
     });
     const context = createLoadingContext();
+    context.fetchCount = 1;
     context.container = [1, 2, 3];
     context.articles = [{ id: 1 }, { id: 2 }];
     context.pool = new Set([1]);
@@ -694,7 +788,7 @@ describe('ArticleFeed loading races', () => {
     expect(context.distance).toBe(1);
   });
 
-  it('finishes loading when an ID response needs a separate empty detail page', async () => {
+  it('keeps an empty detail response for nonempty IDs retryable', async () => {
     fetchArticleIds.mockResolvedValueOnce({ data: { itemIds: [1, 2] } });
     fetchArticleDetails.mockResolvedValueOnce({ data: [] });
     const context = createLoadingContext();
@@ -702,8 +796,9 @@ describe('ArticleFeed loading races', () => {
     await ArticleFeed.methods.fetchArticleIds.call(context, { categoryId: '%' });
 
     expect(fetchArticleDetails).toHaveBeenCalledWith([1, 2], 'desc');
-    expect(context.distance).toBe(2);
-    expect(context.hasLoadedContent).toBe(true);
+    expect(context.distance).toBe(0);
+    expect(context.hasLoadedContent).toBe(false);
+    expect(context.paginationError).toBeTruthy();
     expect(context.isLoading).toBe(false);
   });
 
@@ -754,7 +849,8 @@ describe('ArticleFeed loading races', () => {
       context.hasMore = true;
       context.usesCursorPagination = mode === 'cursor';
       context.nextCursor = 'first-cursor';
-      context.legacyItemIds = Array.from({ length: 60 }, (_, i) => i + 1);
+      context.legacyItemIds = [1, 21, 41];
+      if (mode === 'legacy') context.fetchCount = 1;
       context.observedLoadMoreSentinel = document.createElement('div');
       const intersect = (isIntersecting, extra = {}) => ArticleFeed.methods.handleLoadMoreIntersections.call(context, [{
         target: context.observedLoadMoreSentinel, time: performance.now(), isIntersecting, ...extra
@@ -791,11 +887,12 @@ describe('ArticleFeed loading races', () => {
       await flushPromises();
       expect(api).toHaveBeenCalledTimes(2);
       if (mode === 'cursor') expect(api.mock.calls[1][1].cursor).toBe('next-cursor');
-      else expect(api.mock.calls[1][0]).toEqual(context.legacyItemIds.slice(20, 40));
+      else expect(api.mock.calls[1][0]).toEqual([21]);
     });
 
     it('allows an explicit load after an empty rendered page without automatically filling the viewport', async () => {
       const { context, intersect, api, response } = prepare();
+      if (mode === 'legacy') context.legacyItemIds = [21, 41];
       api.mockResolvedValueOnce(response([]));
       intersect(true);
       await flushPromises();
@@ -834,8 +931,8 @@ describe('ArticleFeed loading races', () => {
       expect(context.paginationRequestActive).toBe(false);
       expect(context.loadMoreArmed).toBe(false);
       expect(api).toHaveBeenCalledOnce();
-      expect(context.hasMore).toBe(mode === 'legacy');
-      if (mode === 'cursor') expect(context.paginationError).toBe('Could not load more articles.');
+      expect(context.hasMore).toBe(true);
+      expect(context.paginationError).toBe('Could not load more articles.');
     });
 
     it('keeps the request lock across a collection reset and ignores the stale response', async () => {

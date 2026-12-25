@@ -16,12 +16,12 @@
   },
   "vueVendor": {
     "label": "Vue vendor chunk",
-    "rawBytes": 121000,
-    "gzipBytes": 46500
+    "rawBytes": 126000,
+    "gzipBytes": 48000
   },
   "axiosVendor": {
     "label": "Axios vendor chunk",
-    "rawBytes": 49000,
-    "gzipBytes": 19000
+    "rawBytes": 58000,
+    "gzipBytes": 21300
   }
 }

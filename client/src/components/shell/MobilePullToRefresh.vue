@@ -20,7 +20,7 @@
       ></span>
       <BootstrapIcon
         v-else
-        :icon="refreshFeedbackVisible ? 'check2' : 'arrow-down'"
+        :icon="indicatorIcon"
         class="mobile-pull-to-refresh__icon"
         :class="{ 'mobile-pull-to-refresh__icon--ready': isReady }"
         aria-hidden="true"
@@ -51,7 +51,7 @@ const getScrollTop = element => Math.max(
 
 export default {
   props: {
-    refreshing: {
+    busy: {
       type: Boolean,
       default: false
     },
@@ -67,17 +67,18 @@ export default {
       pullDistance: 0,
       gestureScrollRoot: null,
       refreshFeedbackTimer: null,
-      refreshFeedbackVisible: false,
-      refreshRequested: false,
+      refreshOutcome: null,
+      isRefreshActive: false,
       startX: 0,
       startY: 0,
       tracking: false
     };
   },
   computed: {
-    // This computed state keeps the indicator active until the parent acknowledges the request.
-    isRefreshActive() {
-      return this.refreshing || this.refreshRequested;
+    indicatorIcon() {
+      if (this.refreshOutcome === 'success') return 'check2';
+      if (this.refreshOutcome === 'failed') return 'exclamation-triangle-fill';
+      return 'arrow-down';
     },
     // This computed state indicates that releasing the gesture should refresh articles.
     isReady() {
@@ -99,7 +100,8 @@ export default {
     // This computed label communicates the current gesture or refresh state.
     statusLabel() {
       if (this.isRefreshActive) return 'Reloading articles…';
-      if (this.refreshFeedbackVisible) return 'Articles reloaded';
+      if (this.refreshOutcome === 'success') return 'Articles reloaded';
+      if (this.refreshOutcome === 'failed') return 'Could not reload articles';
       if (this.isReady) return 'Release to reload articles';
       return 'Pull to reload articles';
     }
@@ -119,21 +121,6 @@ export default {
     // This watcher removes easing while the article content follows an active finger gesture.
     tracking() {
       this.updateArticleDisplacement();
-    },
-    // This watcher transfers pending ownership to the parent once refreshing starts.
-    refreshing(value, previousValue) {
-      if (value) {
-        clearTimeout(this.refreshFeedbackTimer);
-        this.refreshFeedbackVisible = true;
-        this.refreshRequested = false;
-        this.pullDistance = REFRESH_INDICATOR_HEIGHT;
-        return;
-      }
-
-      if (previousValue) {
-        this.resetGesture();
-        this.finishRefreshFeedback();
-      }
     }
   },
   // This hook attaches gesture handling to the shared mobile scroll surface.
@@ -144,6 +131,7 @@ export default {
   // This hook removes every gesture listener owned by the indicator.
   beforeUnmount() {
     clearTimeout(this.refreshFeedbackTimer);
+    this.isRefreshActive = false;
     this.clearArticleDisplacement(this.scrollRoot);
     this.detachScrollRoot(this.scrollRoot);
   },
@@ -178,23 +166,28 @@ export default {
       scrollRoot?.removeEventListener('touchcancel', this.handleTouchCancel);
     },
     // This method preserves refresh copy while the completed indicator collapses out of view.
-    finishRefreshFeedback() {
-      clearTimeout(this.refreshFeedbackTimer);
+    finishRefreshFeedback(outcome) {
+      if (!this.isRefreshActive) return;
+      this.resetGesture();
+      if (outcome === 'cancelled') return;
+      this.refreshOutcome = outcome;
       this.refreshFeedbackTimer = setTimeout(() => {
-        this.refreshFeedbackVisible = false;
+        this.refreshOutcome = null;
         this.refreshFeedbackTimer = null;
       }, REFRESH_COLLAPSE_DURATION);
     },
     // This method starts a single-touch pull only from article content at the top of the page.
     handleTouchStart(event) {
+      if (this.busy || this.isRefreshActive) return;
+      clearTimeout(this.refreshFeedbackTimer);
+      this.refreshOutcome = null;
       const ignoredTarget = event.target?.closest?.(
         '.mobile-toolbar-container, .mobile-options-overlay, [role="dialog"], input, textarea, select'
       );
       const gestureScrollRoot = event.target?.closest?.(NESTED_SCROLL_ROOT_SELECTOR)
         || this.scrollRoot;
       if (
-        this.isRefreshActive
-        || isViewportZoomed()
+        isViewportZoomed()
         || event.touches.length !== 1
         || getScrollTop(gestureScrollRoot) > 0
         || ignoredTarget
@@ -253,9 +246,9 @@ export default {
       this.gestureScrollRoot = null;
 
       if (shouldRefresh) {
-        this.refreshRequested = true;
+        this.isRefreshActive = true;
         this.pullDistance = REFRESH_INDICATOR_HEIGHT;
-        this.$emit('refresh');
+        this.$emit('refresh', this.finishRefreshFeedback);
         return;
       }
 
@@ -263,14 +256,14 @@ export default {
     },
     // This method cancels an interrupted gesture without requesting a refresh.
     handleTouchCancel() {
-      if (!this.refreshing) this.resetGesture();
+      if (!this.isRefreshActive) this.resetGesture();
     },
     // This method returns gesture state to its idle position.
     resetGesture() {
       this.axis = null;
       this.gestureScrollRoot = null;
       this.pullDistance = 0;
-      this.refreshRequested = false;
+      this.isRefreshActive = false;
       this.tracking = false;
     }
   }

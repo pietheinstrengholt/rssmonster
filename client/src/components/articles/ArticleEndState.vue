@@ -10,7 +10,7 @@
           You've reached the end.
         </h3>
 
-        <p class="article-end-state-text">
+        <p v-if="endStateText" class="article-end-state-text">
           {{ endStateText }}
         </p>
       </div>
@@ -37,6 +37,7 @@ export default {
       type: Number,
       required: true
     },
+    hasUnreadArticles: Boolean,
     showActions: {
       type: Boolean,
       required: true
@@ -49,10 +50,11 @@ export default {
   computed: {
     // Returns the supporting text for the current article end state.
     endStateText() {
-      if (!this.showActions) return 'Everything is already read.';
+      // Hot and other non-actionable collections can still contain unread Articles.
+      if (!this.showActions) return this.hasUnreadArticles || this.unreadCount > 0 ? '' : 'Everything is already read.';
 
-      const articleLabel = this.unreadCount === 1 ? 'article was' : 'articles were';
-      return `${this.unreadCount} unread ${articleLabel} reviewed.`;
+      const articleLabel = this.unreadCount === 1 ? 'article remains' : 'articles remain';
+      return `${this.unreadCount} unread ${articleLabel} in this collection.`;
     }
   }
 }

@@ -30,6 +30,13 @@ beforeEach(() => {
 });
 
 describe('ArticleFeed final read reconciliation', () => {
+  it.each([{ isLoading: true }, { pendingSeenArticleIds: new Set([1]) }, { paginationError: 'Failed' }, { hasMore: true }, { paginationRequestActive: true }])(
+    'blocks completion while pagination is incomplete (%j)', async state => {
+      await ArticleFeed.methods.flushPool.call({ container: [1], ...state });
+      expect(markAllAsRead).not.toHaveBeenCalled();
+    }
+  );
+
   it.each([0, 2])('refreshes Smart Folder sidebar counts to %i after marking the collection as read', async remainingCount => {
     const context = {
       ...createFocusedStores({

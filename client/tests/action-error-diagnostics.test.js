@@ -10,10 +10,28 @@ import { createActionErrorDiagnostics, recordOfflineDiagnostic } from '../src/se
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); document.body.innerHTML = ''; });
 
 describe('shareable action error diagnostics', () => {
+  it('applies repeated observations without reading pending actions or replacing unchanged cards', async () => {
+    const pending = vi.spyOn(articleStateActions, 'pendingActions').mockResolvedValue([]);
+    const account = { apiOrigin: 'https://reader.example', userId: 1 };
+    const context = {
+      ...ArticleFeed.methods, pendingOfflineChanges: [], reconcilingOfflineChanges: false,
+      articles: [{ id: 41, status: 'unread', savedInd: true }], activeRequestId: 1,
+      offlineReadingStore: { account, sessionId: 1 }
+    };
+    const patch = { id: 41, firstSeen: '2026-01-01T10:00:00Z', attentionBucket: 1 };
+    const event = { detail: { account, articles: [patch], firstSeenChanged: true } };
+    await context.reconcileOfflineState(event);
+    const updated = context.articles[0];
+    expect(updated).toEqual({ ...patch, status: 'unread', savedInd: true });
+    await context.reconcileOfflineState(event);
+    expect(context.articles[0]).toBe(updated);
+    expect(pending).not.toHaveBeenCalled();
+  });
+
   // Article reconciliation adds counts and layout context without copying article or account data.
   it('captures the original reconciliation failure and its reading context', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(articleStateActions, 'overlay').mockRejectedValue(new DOMException('Storage interrupted', 'UnknownError'));
+    vi.spyOn(articleStateActions, 'pendingActions').mockRejectedValue(new DOMException('Storage interrupted', 'UnknownError'));
     const listener = vi.fn();
     window.addEventListener(ACTION_ERROR_EVENT, listener, { once: true });
     const account = { apiOrigin: 'https://reader.example', userId: 1 };
