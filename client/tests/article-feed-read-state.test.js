@@ -601,6 +601,7 @@ describe('article feed read-state reconciliation', () => {
     });
     const entry = { target: { id: 'article-1' }, isIntersecting: true,
       boundingClientRect: { bottom: 40 } };
+    context.observedArticleElements.set("1", entry.target);
     context.handleArticleIntersections([entry]);
     expect(markArticleSeen).not.toHaveBeenCalled();
 

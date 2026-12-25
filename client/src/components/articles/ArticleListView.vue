@@ -1,7 +1,8 @@
 <template>
   <div
-    class="article-list-view"
-    ref="expandedArticleScrollRef"
+    class="article-list-view" :data-loaded-count="articles.length"
+    ref="expandedArticleScrollRef" @focusin="focusRow" @focusout="releaseRow"
+    @play.capture="trackPlayback" @pause.capture="trackPlayback" @ended.capture="trackPlayback"
     :class="{
       'article-list-view--expanded': viewMode === 'expanded',
       'article-list-view--empty': isCollectionEmpty
@@ -12,9 +13,9 @@
         <template v-if="useRefinedTopbars" #actions>
           <ArticleBulkActionMenu
             :selected-article-id="bulkSelectedArticleId"
-            :selected-article-index="articles.findIndex(article => String(article.id) === String(bulkSelectedArticleId))"
+            :selected-article-index="bulkSelectedIndex"
             :article-count="articles.length"
-            :close-key="`${viewMode}:${container.join(',')}`"
+            :close-key="bulkCloseKey"
             @open="bulkSelectedArticleId = articles[selectedArticleIndex()]?.id ?? closestArticleIdToViewport()"
             @bulk-action="$emit('bulk-action', $event)"
           />
@@ -30,16 +31,16 @@
           :article-count="collectionSummary.totalCount ?? currentViewUnreadCount"
           :source-count="currentViewSourceCount ?? 0"
           :oldest-published-at="collectionSummary.oldestPublishedAt"
-          :articles="articles"
+          :articles="renderedArticles"
           :get-article-element="getArticleElement"
           :hide-save-smart-folder="useRefinedTopbars"
         >
           <template v-if="useRefinedTopbars" #actions>
             <ArticleBulkActionMenu
               :selected-article-id="bulkSelectedArticleId"
-              :selected-article-index="articles.findIndex(article => String(article.id) === String(bulkSelectedArticleId))"
+              :selected-article-index="bulkSelectedIndex"
               :article-count="articles.length"
-              :close-key="`${viewMode}:${container.join(',')}`"
+              :close-key="bulkCloseKey"
               @open="bulkSelectedArticleId = articles[selectedArticleIndex()]?.id ?? closestArticleIdToViewport()"
               @bulk-action="$emit('bulk-action', $event)"
             />
@@ -48,17 +49,22 @@
         <ArticleBulkActionMenu
           v-if="useRefinedTopbars && !showSelectionContext"
           :selected-article-id="bulkSelectedArticleId"
-          :selected-article-index="articles.findIndex(article => String(article.id) === String(bulkSelectedArticleId))"
+          :selected-article-index="bulkSelectedIndex"
           :article-count="articles.length"
-          :close-key="`${viewMode}:${container.join(',')}`"
+          :close-key="bulkCloseKey"
           @open="bulkSelectedArticleId = articles[selectedArticleIndex()]?.id ?? closestArticleIdToViewport()"
           @bulk-action="$emit('bulk-action', $event)"
         />
       </div>
       <!-- Include in-place Article edits and keyboard state alongside immutable page patches. -->
+      <div ref="windowStart" aria-hidden="true"></div>
       <ArticleItem
-        v-for="article in articles"
-        v-memo="[article, article.status, article.savedInd, article.openedOriginalCount, article.tags,
+        v-for="{ article, index, space } in rows"
+        v-measure-row="virtualizer"
+        :data-index="index"
+        :data-article-id="article.id"
+        :style="space ? { marginTop: space + 'px' } : undefined"
+        v-memo="[index, space, article, article.status, article.savedInd, article.openedOriginalCount, article.tags,
           viewMode, isArticleSelected(article.id), headlinesArticleTabindex(article.id),
           String(article.id) === String(activeHeadlinesArticleId)]"
         v-bind="article"
@@ -86,6 +92,7 @@
         @article-deleted="$emit('article-deleted', $event)"
         @inspect-interest="$emit('inspect-interest', $event)"
       />
+      <div v-if="trailingSpace" aria-hidden="true" :style="{ height: trailingSpace + 'px' }"></div>
     </div>
     <div id="article-load-sentinel" ref="loadMoreSentinel" class="article-load-sentinel" aria-hidden="true"></div>
     <button
@@ -172,7 +179,13 @@ import BriefingScopeNotice from "../briefing/BriefingScopeNotice.vue";
 import UnreadSelectionContext from "./UnreadSelectionContext.vue";
 import ArticleBulkActionMenu from "./ArticleBulkActionMenu.vue";
 
+import { measureRow, useArticleWindow } from '../../composables/useArticleWindow.js';
+
 export default {
+  directives: { measureRow },
+  setup(props) {
+    return useArticleWindow(props);
+  },
   components: {
     ArticleItem,
     ArticleEmptyState,
@@ -185,6 +198,8 @@ export default {
     ArticleBulkActionMenu
   },
   emits: [
+    'before-article-window-change',
+    'rendered-articles-changed',
     'update-tags',
     'update-saved',
     'update-opened-original',
@@ -259,6 +274,13 @@ export default {
   },
   computed: {
     ...mapStores(useOverviewStore, useSelectionStore, useFeedRefreshStore, useUiStore),
+    bulkSelectedIndex() {
+      if (this.bulkSelectedArticleId == null) return -1;
+      return this.articles.findIndex(article => String(article.id) === String(this.bulkSelectedArticleId));
+    },
+    bulkCloseKey() {
+      return this.viewMode + ':' + this.container.join(',');
+    },
     showSelectionContext() {
       const selection = this.selectionStore;
       return (selection.currentSelection.smartFolderId == null && this.currentSelection !== 'briefing')
@@ -345,6 +367,15 @@ export default {
     }
   },
   watch: {
+    renderedArticles: [
+      function beforeScrollUpdate(next) {
+        if (this.virtualizer.scrollDirection === 'forward') this.$emit('before-article-window-change', next);
+      },
+      {
+        flush: 'post',
+        handler() { this.$emit('rendered-articles-changed'); }
+      }
+    ],
     container() {
       this.isArticleEndStateDismissed = false;
     },
@@ -429,7 +460,7 @@ export default {
     headlinesArticleTabindex(articleId) {
       if (this.viewMode !== 'headlines') return null;
       const hasActiveArticle = this.activeHeadlinesArticleId !== null;
-      const isInitialArticle = !hasActiveArticle && String(articleId) === String(this.articles[0]?.id);
+      const isInitialArticle = !hasActiveArticle && String(articleId) === String((this.renderedArticles ?? this.articles)[0]?.id);
       return this.isHeadlinesArticleSelected(articleId) || isInitialArticle ? 0 : -1;
     },
     // Hides the article end state until the current article session changes.
@@ -491,7 +522,7 @@ export default {
       let closestArticleId = null;
       let closestDistance = Infinity;
 
-      for (const article of this.articles) {
+      for (const article of this.renderedArticles ?? this.articles) {
         const element = this.articleRefs[article.id]?.$el;
         if (!element) continue;
 
@@ -508,6 +539,7 @@ export default {
     selectArticleByIndex(index) {
       const article = this.articles[index];
       if (!article) return;
+      this.ensureRow?.(index);
 
       if (this.viewMode === 'headlines') {
         this.$emit('headlines-article-opened', { id: article.id, status: article.status });
@@ -622,10 +654,10 @@ export default {
 }
 
 .article-list-topbars { display: contents; }
-.article-list-view__items > :deep(:nth-child(1 of .article-card).article-list-card) {
+.article-list-view__items > :deep(.article-card[data-index="0"].article-list-card) {
   border-top: 1px solid var(--border-subtle);
 }
-.article-list-view__items > :deep(:nth-child(1 of .article-card):not(.article-list-card))::before {
+.article-list-view__items > :deep(.article-card[data-index="0"]:not(.article-list-card))::before {
   content: '';
   display: block;
   height: 1px;
@@ -633,7 +665,7 @@ export default {
   background-color: var(--border-subtle);
 }
 @media (max-width: 767px), (max-width: 879px) and (orientation: portrait) {
-  .article-list-view__items > :deep(:nth-child(1 of .article-card):not(.article-list-card))::before {
+  .article-list-view__items > :deep(.article-card[data-index="0"]:not(.article-list-card))::before {
     display: none;
   }
 }
@@ -648,6 +680,7 @@ export default {
   .headline-list-topbars { margin-inline: 0.5rem; }
 }
 
+.article-list-view { overflow-anchor: none; }
 .article-list-view__items {
   padding-top: 0;
   right: 0;

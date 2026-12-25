@@ -44,7 +44,7 @@ const bootstrapIconsSprite = () => {
           .replace(/<\/svg>\s*$/, '')
           .trim()
 
-        return `<symbol class="bi bi-${iconName}" viewBox="${viewBox}" id="${iconName}">${body}</symbol>`
+        return `<symbol viewBox="${viewBox}" id="${iconName}">${body}</symbol>`
       }).join('')
 
       return `export default ${JSON.stringify(`<svg xmlns="http://www.w3.org/2000/svg">${symbols}</svg>`)}`

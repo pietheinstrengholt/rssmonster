@@ -113,6 +113,34 @@ setup and cleanup. Each change should write one Article and each unchanged
 repeat should write none. Only the write counts and resulting state are
 asserted because timings vary by machine.
 
+## Long collection rendering
+
+Run against the same production build with one benchmark active at a time.
+The arguments after `--scale` are collection size (200, 1000 or 5000), stored
+view mode and viewport width.
+
+```sh
+npm run test:article-browser -- --scale 5000 expanded 1366
+npm run test:article-browser -- --scale 5000 headlines 1366
+npm run test:article-browser -- --scale 5000 reader 1366
+npm run test:article-browser -- --scale 1000 summarized 390
+npm run test:article-browser -- --scale 1000 summaryBullets 390
+```
+
+This fixture disables automatic scroll marking, jumps one cursor page at a
+time, verifies the final ID and returns to the start in 80 jumps. It reports
+sampled document element count, post-GC JS heap in MiB, cumulative browser
+task time and p95 backward frame latency in milliseconds. It also grows and
+collapses the row above the reading line by inserting a 175 px block. More
+than 4,000 elements, a missing page, an anchor shift over 8 px or a page
+error fails the run. Check timing separately on an idle host.
+
+Use `data-index` and `data-article-id` to locate mounted rows. The list's
+`data-loaded-count` tracks logical rows, including offscreen rows. Keep
+the cursor, Reader selection, bulk scopes and Smart Folder limits independent
+of the mounted count. Reader excludes related cluster members and temporary
+recommendations from its middle pane. Its detail view owns reading evidence.
+
 ## Article menu overlap
 
 With Vite running, execute `node scripts/test-article-menu-browser.js` from

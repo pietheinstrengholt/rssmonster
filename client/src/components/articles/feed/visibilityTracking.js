@@ -1,10 +1,15 @@
 import { markRaw } from 'vue';
 import { articleStateActions } from '../../../services/articleStateActions.js';
 
-const ARTICLE_PREFETCH_MARGIN = '0px 0px 800px 0px';
+const ARTICLE_PREFETCH_DISTANCE = 800;
 
 const MAX_SEEN_PERSISTENCE_ATTEMPTS = 3;
 const SEEN_RETRY_BASE_DELAY_MS = 200;
+
+// Reader observes its detail panel and related Articles, independently of the middle pane.
+function observationArticles(feed) {
+  return feed.isReaderLayoutActive ? feed.articles : feed.$refs?.articleLayout?.renderedArticles ?? feed.articles;
+}
 
 export function resolveVisibleArticles(articles, elementsFor, { excludeClusterMembers = false } = {}) {
   return articles.filter(article => {
@@ -25,6 +30,8 @@ export function readingContentArea(content, minimumVisibleHeight = 48) {
   const viewport = window.visualViewport;
   let top = viewport?.offsetTop || 0;
   let bottom = top + (viewport?.height || window.innerHeight);
+  // Most rows in the render buffer are outside the browser altogether.
+  if (rect.bottom <= top || rect.top >= bottom) return null;
   let readingTop = top;
   let readingBottom = bottom;
   let left = viewport?.offsetLeft || 0;
@@ -120,7 +127,7 @@ export const articleFeedVisibilityMethods = {
     if (this.offlineReadingStore?.readOnly || navigator.onLine === false) return false;
     if (this.visibleDuration.has(articleId)) return false;
     this.visibleDuration.set(articleId, 0);
-    if (this.articles.find(article => Number(article.id) === articleId)?.firstSeen) {
+    if (observationArticles(this).find(article => Number(article.id) === articleId)?.firstSeen) {
       this.persistedVisibleDuration.set(articleId, 0);
       return false;
     }
@@ -316,11 +323,29 @@ export const articleFeedVisibilityMethods = {
     this.visibleDuration.clear();
   },
 
+  // Vue can remove a row before IntersectionObserver delivers its exit.
+  // Read its last live geometry only if it was visible and remains in this
+  // collection at the same position. An unmount alone never marks it read.
+  beforeArticleWindowChange(next) {
+    const retained = new Set(next.map(article => String(article.id)));
+    const passed = [];
+    for (const [id, target] of this.observedArticleElements) {
+      if (retained.has(id) || !this.visibleMap.get(Number(id))) continue;
+      if (String(this.articles[target.dataset.index]?.id) !== id) continue;
+      const boundingClientRect = target.getBoundingClientRect();
+      if (boundingClientRect.bottom <= this.getReadingViewportTop()) {
+        passed.push({ target, boundingClientRect, isIntersecting: false });
+      }
+    }
+    if (passed.length) this.handleArticleIntersections(passed);
+  },
+
   // Observes rendered articles and removes observers for stale elements.
   observeArticles() {
     if (!this.visibilityObserver) return;
 
-    const activeIds = new Set(this.articles.map(article => String(article.id)));
+    const mounted = observationArticles(this);
+    const activeIds = new Set(mounted.map(article => String(article.id)));
 
     for (const [articleId, element] of this.observedArticleElements.entries()) {
       if (!activeIds.has(articleId) || this.getArticleElement(Number(articleId)) !== element) {
@@ -332,17 +357,20 @@ export const articleFeedVisibilityMethods = {
       }
     }
 
-    for (const article of this.articles) {
+    let added = false;
+    for (const article of mounted) {
       const articleId = String(article.id);
       if (this.observedArticleElements.has(articleId)) continue;
 
       const element = this.getArticleElement(article.id);
       if (!element) continue;
 
+      added = true;
       this.visibilityObserver.observe(element);
       this.observedArticleElements.set(articleId, element);
     }
-    if (this.readingTrackingStarted) this.refreshReadingTime();
+    // Newly observed elements already deliver their initial geometry this frame.
+    if (!added && this.readingTrackingStarted) this.refreshReadingTime();
   },
 
   // Observes the sentinel that triggers loading the next article page.
@@ -351,7 +379,15 @@ export const articleFeedVisibilityMethods = {
 
     const sentinel = this.getLoadMoreSentinel();
     const root = sentinel ? this.getPaginationScrollRoot() : null;
-    if (sentinel === this.observedLoadMoreSentinel && root === this.loadMoreRoot) return;
+    if (sentinel === this.observedLoadMoreSentinel && root === this.loadMoreRoot) {
+      // A fast jump can cross an entire newly appended page between observer
+      // frames. Only rearm on a measured exit from the existing prefetch zone.
+      if (!sentinel || !this.hasMore || this.loadMoreArmed || !this.loadMoreIntersecting || this.isLoading) return;
+      const bottom = root ? root.getBoundingClientRect().bottom : window.innerHeight;
+      if (sentinel.getBoundingClientRect().top <= bottom + ARTICLE_PREFETCH_DISTANCE) return;
+      this.loadMoreArmed = true;
+      this.loadMoreIntersecting = false;
+    }
 
     this.loadMoreObserver?.disconnect();
     this.loadMoreObserver = null;
@@ -364,7 +400,7 @@ export const articleFeedVisibilityMethods = {
       // Ignore notifications queued by a layout that has already been replaced.
       if (this.loadMoreObserver !== observer) return;
       this.handleLoadMoreIntersections(entries);
-    }, { root, rootMargin: ARTICLE_PREFETCH_MARGIN, threshold: 0 });
+    }, { root, rootMargin: `0px 0px ${ARTICLE_PREFETCH_DISTANCE}px 0px`, threshold: 0 });
     this.loadMoreObserver = observer;
     observer.observe(sentinel);
   },
@@ -375,16 +411,17 @@ export const articleFeedVisibilityMethods = {
       const articleId = Number(entry.target.id.replace('article-', ''));
       if (!Number.isFinite(articleId)) continue;
 
+      // Intersection callbacks can outlive a row or arrive for overscan above the viewport.
+      if (this.observedArticleElements && this.observedArticleElements.get(String(articleId)) !== entry.target) continue;
       if (entry.isIntersecting) {
         this.visibleMap.set(articleId, true);
         continue;
       }
 
-      if (this.visibleMap.get(articleId)) {
-        this.finalizeVisibleDuration(articleId);
-      }
-
+      const wasVisible = this.visibleMap.get(articleId);
       this.visibleMap.set(articleId, false);
+      if (this.observedArticleElements && !wasVisible) continue;
+      if (wasVisible) this.finalizeVisibleDuration(articleId);
 
       const selection = this.selectionStore.currentSelection;
       const effectiveMarkAsReadOnScroll = this.selectionStore.effectiveMarkAsReadOnScroll

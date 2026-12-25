@@ -62,6 +62,17 @@ describe('pagination observer', () => {
     expect(observers[0].disconnect).not.toHaveBeenCalled();
   });
 
+  it('captures an append moving the sentinel out and back between observer frames', () => {
+    const context = createContext();
+    context.observeLoadMoreSentinel();
+    notify(context, observers[0], true);
+    const target = context.getLoadMoreSentinel();
+    target.getBoundingClientRect = () => ({ top: window.innerHeight + 801 });
+    context.observeLoadMoreSentinel();
+    notify(context, observers.at(-1), true);
+    expect(context.getContent).toHaveBeenCalledTimes(2);
+  });
+
   it('changes the root without granting another page or accepting stale observer callbacks', () => {
     const context = createContext();
     context.observeLoadMoreSentinel();

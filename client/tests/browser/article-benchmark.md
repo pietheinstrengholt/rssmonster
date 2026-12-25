@@ -314,3 +314,153 @@ requests. The comparisons use the isolated long runs above.
 
 The agreed traffic and responsiveness thresholds passed. Further reductions
 in cross-tab traffic and rendering changes are outside this workstream.
+
+## Rendering long collections
+
+The baseline is `166e7129`, after observation batching and count request
+sharing. The rendering change keeps the cursor pages and Article objects in
+memory and bounds mounted components. It does not impose a new collection
+limit, evict offline records or change a Smart Folder limit.
+
+`useArticleWindow` measures keyed rows in their existing scroll surface. Up to
+24 rows stay mounted for small collections. Larger collections render the
+viewport with two extra rows on each side (one in the inset desktop Headlines
+pane), retaining focused controls, open
+Headlines, playing media and keyboard targets as needed. The layout preserves
+normal flow, including the Reader item margin and stream divider spacing.
+Check those measurements when changing card CSS. The sticky date and stream
+visibility observers follow mounted rows. Reader keeps a separate selected
+detail panel. A stale intersection or a row first mounted above the viewport
+cannot mark an Article read.
+
+The cursor sentinel stays after the trailing space. Fast navigation can move
+the sentinel out of the 800 px prefetch zone and back between browser frames.
+After an append, a measured exit from the current root allows the next entry.
+The existing request lock, error handling and manual Load more action remain
+in force.
+
+### Controlled Chromium stress check
+
+See the [scale commands](README.md#long-collection-rendering). Both builds
+used the same generated content and page size. The baseline could address a
+permanently mounted row directly. The new probe jumps to the end of each
+loaded page, then returns by scroll offset because most rows are unmounted.
+Compare the magnitude of the changes. Timings depend on the machine, other
+active tabs and the navigation method. Task time covers forward traversal,
+including collection updates, and excludes the backward jumps.
+
+| Desktop, 5,000 Articles | Expanded before | Expanded after | Headlines after | Reader after |
+| --- | ---: | ---: | ---: | ---: |
+| Sampled document elements | 165,707 | 1,354 | 1,207 | 939 |
+| Heap after GC, MiB | 481 | 24 | 23 | 23 |
+| Cumulative task time, ms | 98,561 | 9,397 | 5,126 | 8,941 |
+| Backward p95, ms | 98 | 31 | 42 | 23 |
+| Late content drift, px | — | 0 | 0 | 0.03 |
+
+The 5,000-Article baseline was measured in Expanded only. The targets were
+at most 4,000 elements, 180 MiB after GC, 40 ms backward p95,
+8 px drift and at least 40% less cumulative task time in Expanded. The
+backward check is sensitive to competing CPU load. Measure one layout at a
+time. The controlled probe checks rendering and pagination. The separate
+real API runs check read state and counts.
+
+The 1,000-Article checks covered every stored mode on desktop and a 390 px
+portrait viewport. Reader falls back to the stream on that viewport.
+The table compares document elements at the end of the original run with
+the maximum sampled after windowing. Post-GC heap was 9–10 MiB. Additional
+200-Article checks covered widths 767, 768, 820, 879, 880, 1023 and 1024 px.
+
+| Mode | Desktop before → after | Portrait before → after |
+| --- | ---: | ---: |
+| Expanded | 33,707 → 1,354 | 33,540 → 1,187 |
+| Headlines | 32,692 → 1,175 | 29,525 → 933 |
+| Reader | 9,772 → 868 | 33,529 → 1,176 |
+| Summarized | 32,707 → 1,334 | 32,540 → 1,167 |
+| Summary bullets | 35,692 → 1,394 | 35,525 → 1,227 |
+
+The client pins `@tanstack/vue-virtual` at 3.13.12. Version 3.14.4 exceeded
+the precache budget in the prototype. The generated icon sprite now omits
+redundant symbol classes. Icon IDs, paths and classes on rendered icons are
+unchanged. The precache grew from 1,372.09 to 1,383.46 KiB, within the
+existing 1,420,000-byte limit. Check both bundle and precache sizes on upgrade.
+
+### Real API comparison
+
+The same 21 scenarios as the previous network benchmark ran against isolated
+SQLite databases with the real Express Article, Feed, overview and Smart Folder
+routes. Settings, authentication and RSS sources were controlled. Three fresh
+crawl sequences each returned 480, 12 and zero new Articles. The navigation
+harness now addresses logical indexes and returns to the start before
+replaying the Reader list. It compares all traversed IDs with the database,
+including after reloads at 100, 220 and 400 Articles. The numbers below include
+scripted waits and 350 ms delayed writes. Crawl setup and the 1,008-Article
+runs are separate. Browser suites and client coverage shared the host for
+portions of the run.
+
+| Measure | Before | After |
+| --- | ---: | ---: |
+| Settled count checkpoints | 411 | 411 |
+| API requests | 5,164 | 5,223 |
+| Overview and Smart Folder count requests | 1,627 | 1,696 |
+| Observation batch requests | 475 | 472 |
+| Sum of timed traversals, seconds | 1,042.0 | 1,052.3 |
+| Moving FPS across active runs | 58.5 | 58.6 |
+| Count settling p95, ms | 1,832 | 1,897 |
+| Slowest continuous recovery, ms | 1,984 | 1,872 |
+| Peak sampled JS heap, MiB | 89 | 39 |
+
+Traffic increased 1.1% and traversal time increased 1.0%, within the 10%
+allowance. All 8,147 submitted observation rows referenced Articles with
+persisted first exposure. Read and Reader list-only runs made no state
+writes. There were no missing or out-of-scope IDs, incorrect settled counts
+or HTTP failures. During continuous scrolling, peer tabs briefly trailed by
+up to 59 Articles. The final visible Article still waits for a pass above
+the viewport or an explicit action. Reader still marks on selection change.
+
+| 1,008 Articles, three tabs | Expanded before → after | Portrait before → after |
+| --- | ---: | ---: |
+| Peak document elements | 36,038 → 1,444 | 35,827 → 1,233 |
+| Peak sampled JS heap, MiB | 129 → 40 | 131 → 33 |
+| API requests | 551 → 505 | 534 → 517 |
+| Timed traversal, seconds | 78.0 → 87.8 | 79.5 → 80.1 |
+| Moving FPS | 59.0 → 58.8 | 58.5 → 59.9 |
+| Wait p95, ms | 1,481 → 2,212 | 1,320 → 1,686 |
+
+Both long runs loaded 50 cursor pages in addition to the first, traversed
+all 1,008 IDs in order, recorded first exposure for all of them and reached
+zero unread after scrolling and reloading. All 48 checkpoints passed.
+
+Two timings warranted isolated repeats. Expanded took 75.9 seconds for
+1,008 Articles at 60.0 FPS with 41 MiB peak heap, 532 requests and a
+1,316 ms settling p95. Reader continuous scrolling went from 50.8 FPS in
+the shared run to 59.7 FPS in isolation (32.2 seconds). The tables retain
+the original multi-scenario results. The targets were 55 moving FPS and
+at most 90 MiB peak sampled JS heap at 1,000 Articles.
+
+The 21-scenario run started before the final rendering adjustments. A collapsing row
+now retains the mounted range until the corrected scroll offset arrives.
+Mobile and tablet Headlines checks reproduced a temporary row replacement
+before the change and kept the anchor mounted afterwards. In the desktop
+Headlines pane, reducing the buffer from two rows to one brought backward
+p95 from 44, 42 and 40 ms to 35, 40 and 34 ms in repeated runs. A smaller
+buffer in the mobile shell removed the preceding row too early, so shell
+scrolling keeps two rows. The table uses the first measurements after the final read-state change.
+Desktop Headlines measured 42, 45 and 39 ms in the final series, missing
+the 40 ms target in two runs. Keep this as an open performance finding.
+The other stress limits passed.
+The scale probes, isolated API repeats and client CI cover the collapse
+adjustment. The smaller buffer applies only to desktop Headlines, outside
+the three real API layouts. It was checked separately in Chromium.
+
+Forward scrolling also checks the last live position of previously visible
+rows leaving the render window. This catches a pass above the viewport
+before Vue removes the row and its observer. Only the same Article at the
+same logical position qualifies. In a separate 247-Article Headlines pass
+at 50 ms per row, desktop retained the last 13 unread and mobile retained
+the last 14. Both sets were contiguous with no earlier unread IDs. The
+additional geometry check runs only in the forward direction.
+
+The final real API checks repeated 492-Article rapid scrolling on desktop
+and mobile. They ran at 59.8 and 60.0 FPS respectively, with all IDs in
+order, all exposures recorded, zero remaining unread and six additional
+settled count checks. These repeats are excluded from the comparison totals.

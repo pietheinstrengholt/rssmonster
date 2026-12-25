@@ -26,6 +26,7 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
+    "@tanstack/vue-virtual": "3.13.12",
     "@vue/server-renderer": "^3.5.46",
     "axios": "^1.21.1",
     "js-cookie": "^3.0.8",

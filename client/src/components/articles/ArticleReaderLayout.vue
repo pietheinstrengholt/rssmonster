@@ -37,8 +37,8 @@
   </template>
   <div v-else class="article-reader" :class="{ 'article-reader--expanded': readerExpanded }">
     <aside
-      ref="articleListScrollRef"
-      class="article-reader__list"
+      ref="articleListScrollRef" @focusin="focusRow" @focusout="releaseRow"
+      class="article-reader__list" :data-loaded-count="readerListArticles.length"
       aria-label="Article list"
       :inert="readerExpanded ? '' : null"
       :aria-hidden="readerExpanded"
@@ -60,7 +60,7 @@
               :article-count="collectionSummary.totalCount ?? currentViewUnreadCount"
               :source-count="currentViewSourceCount ?? 0"
               :oldest-published-at="collectionSummary.oldestPublishedAt"
-              :articles="readerListArticles"
+              :articles="renderedArticles"
               :get-article-element="getArticleListElement"
               reader-mode
               hide-save-smart-folder
@@ -97,9 +97,14 @@
         />
       </div>
 
+      <div ref="windowStart" aria-hidden="true"></div>
       <article
-        v-for="article in readerListArticles"
-        v-memo="[article, article.id === selectedArticleId, article.status, article.savedInd,
+        v-for="{ article, index, space } in rows"
+        v-measure-row="virtualizer"
+        :data-index="index"
+        :data-article-id="article.id"
+        :style="space ? { marginTop: space + 'px' } : undefined"
+        v-memo="[index, space, article, article.id === selectedArticleId, article.status, article.savedInd,
           article.hotInd, article.eventArticleCountTotal, article.isDevelopingStory, highlightTerms]"
         :key="article.id"
         class="article-reader__item"
@@ -155,6 +160,7 @@
         </span>
         <img v-if="thumbnailUrl(article)" class="article-reader__thumbnail" :src="thumbnailUrl(article)" alt="" loading="lazy" />
       </article>
+      <div v-if="trailingSpace" aria-hidden="true" :style="{ height: trailingSpace + 'px' }"></div>
 
       <div id="article-load-sentinel" ref="loadMoreSentinel" class="article-load-sentinel" aria-hidden="true"></div>
       <button
@@ -252,6 +258,7 @@
 </template>
 
 <script>
+import { isReaderListArticle, measureRow, useArticleWindow } from '../../composables/useArticleWindow.js';
 import { useOfflineReadingStore } from '../../store/offlineReading.js';
 import { mapStores } from 'pinia';
 import { useSelectionStore } from '../../store/selection.js';
@@ -294,6 +301,10 @@ import { READER_TEXT_SIZES, readReaderTextSize, saveReaderTextSize } from '../..
 const PREVIEW_LENGTH = 150;
 
 export default {
+  directives: { measureRow },
+  setup(props) {
+    return useArticleWindow(props, true);
+  },
   components: {
     ArticleItem,
     ArticleDevelopingStoryPopover,
@@ -551,9 +562,7 @@ export default {
     articles: {
       immediate: true,
       handler(articles) {
-        const selectableArticles = articles.filter(article => (
-          !article.clusterParentId && !article.readerRecommendationInd
-        ));
+        const selectableArticles = articles.filter(isReaderListArticle);
 
         if (!selectableArticles.length) {
           this.selectedArticleId = null;
@@ -633,9 +642,7 @@ export default {
     },
     // Returns the primary collection articles that belong in the reader's middle pane.
     getReaderListArticles() {
-      return this.articles.filter(article => (
-        !article.clusterParentId && !article.readerRecommendationInd
-      ));
+      return this.readerArticles ?? this.articles.filter(isReaderListArticle);
     },
     // Fetches recommendations without blocking or surfacing failures in the article pane.
     async loadRecommendations(articleId, signal) {
@@ -704,6 +711,7 @@ export default {
     selectArticleByIndex(index) {
       const readerListArticles = this.getReaderListArticles();
       if (index < 0 || index >= readerListArticles.length) return;
+      this.ensureRow?.(index);
       const article = readerListArticles[index];
       this.selectArticle(article.id);
       this.$nextTick(() => this.focusSelectedListItem());
@@ -851,6 +859,7 @@ export default {
 }
 
 .article-reader__list {
+  overflow-anchor: none;
   --article-list-scrollbar-thumb: var(--scrollbar-thumb-strong);
   border-right: 1px solid var(--border-subtle);
   min-width: 0;

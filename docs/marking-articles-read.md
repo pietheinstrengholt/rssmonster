@@ -39,6 +39,13 @@ it has been visible and you scroll past it above the viewport. An article that
 temporarily disappears below the viewport is not considered read merely
 because you have not reached it yet.
 
+For long collections, the browser keeps a small set of articles around the
+viewport. Scrolling back restores earlier articles. Jumping over an article
+that never appeared on screen leaves it unread. The final visible article
+can remain unread until you scroll past it or explicitly mark it read.
+Browser Find can search only the text currently on the page. Use RSSMonster
+search to look through the collection.
+
 Disable the option if you want articles in the unread selection to remain
 unread while scrolling. Headlines also supports this preference for rows you
 scroll past; expanding an article does not by itself mark that current article
@@ -52,7 +59,8 @@ lets you work through a collection without manually changing the status of
 each article. Reader selection behavior is independent of the **Mark as read
 while scrolling** preference.
 
-Keyboard shortcuts make this workflow faster:
+Scrolling the Reader list by itself leaves the selected article open, even
+when its row scrolls out of view. Keyboard shortcuts make this workflow faster.
 
 - Press `J` or the Down Arrow to select the next article.
 - Press `K` or the Up Arrow to select the previous article.

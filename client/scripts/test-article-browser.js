@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { preview } from 'vite';
+import { measureArticleWindow } from './measure-article-window.js';
 
 // Use a disposable browser profile and intercept every API request. No live account is required.
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -8,7 +9,8 @@ const browser = await chromium.launch({ executablePath: process.env.READING_BROW
 const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: false } });
 const url = `http://127.0.0.1:${server.httpServer.address().port}`;
 // A partial last page catches premature completion at the preceding page boundary.
-const total = 247;
+const scale = process.argv.indexOf('--scale');
+const total = scale < 0 ? 247 : Number(process.argv[scale + 1]);
 const continuous = process.argv.includes('--continuous');
 const feed = { id: 2, categoryId: 1, feedName: 'Benchmark' };
 const articles = Array.from({ length: total }, (_, index) => ({
@@ -42,7 +44,7 @@ async function respond(route) {
   if (path === 'auth/configuration') json = { localAuthEnabled: true };
   if (path === 'auth/validate') json = { user: { id: 1, role: 'user' } };
   if (path === 'setting') json = { onboardingCompleted: true, status: 'unread', viewMode,
-    sort: 'desc', grouping: 'none', markAsReadOnScroll: true };
+    sort: 'desc', grouping: 'none', markAsReadOnScroll: scale < 0 };
   if (path === 'feeds/refresh') json = { jobId: 'test' };
   if (path === 'feeds/refresh/test/events') {
     available = true;
@@ -102,7 +104,7 @@ async function respond(route) {
   await route.fulfill({ json });
 }
 
-try {
+async function testReading() {
   const context = await browser.newContext({ viewport: { width: 1366, height: 850 }, serviceWorkers: 'block' });
   await context.addCookies([{ name: 'token', value: 'test', url }]);
   await context.route('**/api/**', respond);
@@ -163,7 +165,7 @@ try {
     requestAnimationFrame(frame);
     const start = performance.now();
     for (let i = 0; i < count; i++) {
-      const card = document.querySelectorAll('.article-card')[i];
+      const card = document.querySelector('.article-card[data-index="' + i + '"]');
       if (!card) throw new Error(`Missing Article at position ${i + 1}`);
       card.scrollIntoView({ block: 'start', behavior: 'instant' });
       ids.push(card.id);
@@ -172,9 +174,9 @@ try {
       if (!continuous && (i === 100 || i === 220)) {
         const top = document.querySelector('.article-list-view').getBoundingClientRect().top;
         const passed = [...document.querySelectorAll('.article-card')].filter(row => row.getBoundingClientRect().bottom <= top);
-        await window.checkProgress(count - passed.length);
+        await window.checkProgress(count - (Number(passed.at(-1).dataset.index) + 1));
       }
-      if (document.querySelector('.article-end-state-primary') && document.querySelectorAll('.article-card').length < count) {
+      if (document.querySelector('.article-end-state-primary') && !document.querySelector('.article-list-view[data-loaded-count="' + count + '"]')) {
         throw new Error('Completion offered before the last page');
       }
     }
@@ -187,6 +189,7 @@ try {
     return { ids, remainingIds, duration, frameP95: frames[Math.floor(frames.length * 0.95)], nodes: document.getElementsByTagName('*').length };
   }, { count: total, continuous });
   assert.deepEqual(metrics.ids, articles.map(article => 'article-' + article.id));
+  assert.ok(metrics.nodes <= 4000, 'Stream retained too many nodes');
   const remaining = metrics.remainingIds.length;
   assert.ok(remaining > 0 && remaining < 20);
   const maxGap = Math.max(0, ...samples.map(values => Math.max(...values) - Math.min(...values)));
@@ -227,20 +230,28 @@ try {
   viewMode = 'reader';
   await page.reload();
   await page.locator('.sidebar-scroll').getByText('Read', { exact: true }).click();
-  const rows = page.locator('.article-reader__selection');
-  for (let i = 19; i < total; i += 20) {
-    await rows.nth(i).evaluate(row => row.scrollIntoView({ block: 'start' }));
+  const list = page.locator('.article-reader__list');
+  const row = index => list.locator('[data-index="' + index + '"] .article-reader__selection');
+  await row(0).waitFor();
+  // Allow the existing delayed iOS navigation reset to complete before scrolling.
+  await sleep(300);
+  for (let i = 0; i < total; i += 3) {
+    await row(i).evaluate(button => button.scrollIntoView({ block: 'start', behavior: 'instant' }));
   }
-  await rows.nth(total - 1).waitFor();
-  assert.equal(await rows.first().getAttribute('aria-current'), 'true');
+  await row(total - 1).waitFor({ state: 'attached' });
+  assert.ok(await list.locator('.article-reader__selection').count() < 40);
+  await list.evaluate(element => { element.scrollTop = 0; });
+  assert.equal(await row(0).getAttribute('aria-current'), 'true');
   const settled = page.waitForResponse(response => response.url().endsWith('/articles/1/recommendations'), { timeout: 60000 });
-  await rows.evaluateAll(async buttons => {
-    for (const button of buttons) {
+  await list.evaluate(async (element, count) => {
+    for (let index = 0; index < count; index++) {
+      const button = element.querySelector('[data-index="' + index + '"] .article-reader__selection');
+      button.scrollIntoView({ block: 'start', behavior: 'instant' });
       button.click();
       await new Promise(resolve => setTimeout(resolve, 65));
       if (button.getAttribute('aria-current') !== 'true') throw new Error('Reader selection did not follow navigation');
     }
-  });
+  }, total);
   await settled;
   assert.equal(recommended.at(-1), 1);
   assert.ok(recommended.length < total / 2);
@@ -253,6 +264,21 @@ try {
   assert.deepEqual(errors, []);
   console.log({ total, continuous, maxGap, recoveryMs, remaining, recommendations: recommended.length, batches: batches.length, requests, durationMs: metrics.duration,
     frameP95Ms: metrics.frameP95, nodes: metrics.nodes });
+}
+
+try {
+  if (scale < 0) await testReading();
+  else {
+    assert.ok([200, 1000, 5000].includes(total));
+    available = true;
+    viewMode = process.argv[scale + 2] || 'expanded';
+    const width = Number(process.argv[scale + 3] || 1366);
+    for (const article of articles) {
+      article.contentText = article.contentHtml.slice(3, -4);
+      article.contentSummaryBullets = ['First point', 'Second point', 'Third point'];
+    }
+    await measureArticleWindow({ browser, url, respond, total, viewMode, width });
+  }
 } finally {
   await browser.close();
   await server.close();

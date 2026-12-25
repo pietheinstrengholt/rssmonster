@@ -120,7 +120,7 @@ describe('Article rendering containment', () => {
 
   // Verifies Reader selection and original navigation are sibling controls rather than nested interactions.
   it('uses a native Reader selection control beside the original link', () => {
-    expect(readerLayoutSource).toContain('<article\n        v-for="article in readerListArticles"');
+    expect(readerLayoutSource).toContain('<article\n        v-for="{ article, index, space } in rows"');
     expect(readerLayoutSource).toContain('class="article-reader__selection"');
     expect(readerLayoutSource).not.toContain('role="button"');
     expect(readerLayoutSource).not.toMatch(/<button[^>]*article-reader__selection(?:(?!<\/button>)[\s\S])*<a[^>]*article-preview-empty__link/s);

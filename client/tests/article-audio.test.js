@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import ArticleContent from '../src/components/articles/ArticleContent.vue';
 import Article from '../src/components/articles/Article.vue';
 import { createFocusedStores } from './helpers/focusedStores.js';
 
@@ -37,6 +38,7 @@ describe('Article audio presentation', () => {
     const wrapper = mountArticle(viewMode, { isHeadlinesContentOpen });
     expect(wrapper.find('[aria-label="Audio article"]').exists()).toBe(true);
     expect(wrapper.find('audio').exists()).toBe(hasPlayer);
+    if (viewMode === 'headlines') expect(wrapper.findComponent(ArticleContent).exists()).toBe(isHeadlinesContentOpen);
     expect(wrapper.find('select[aria-label="Playback speed"]').exists()).toBe(hasPlayer);
   });
 
