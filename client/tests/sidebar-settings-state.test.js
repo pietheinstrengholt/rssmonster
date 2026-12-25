@@ -44,7 +44,6 @@ describe('Saved sidebar settings', () => {
     fetchSettings.mockImplementation(() => new Promise(done => { resolve = done; }));
     const selection = useSelectionStore();
     const pending = selection.fetchSettings();
-    selection.invalidateSessionRequests();
     selection.resetSessionState();
     useUiStore().resetSessionState();
     resolve({ data: { sidebarSettings: saved } });

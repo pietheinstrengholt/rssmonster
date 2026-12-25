@@ -29,6 +29,26 @@ There is no monolithic compatibility store. Consumers should use the focused own
 
 A small shared resource contract converts transport failures into stable diagnostics containing a message, optional error code, and optional HTTP status. This prevents UI surfaces from depending on raw client-library error shapes.
 
+## Store dependencies
+
+`readingSession.js` coordinates authentication, offline reading and overview
+actions. It holds no state of its own. The offline store owns the local
+profile, queue status and download operations. It imports neither the
+authentication store nor the overview store.
+
+| Caller | Direct store dependencies | Responsibility |
+| --- | --- | --- |
+| Reading session functions | Auth, offline reading, overview | Activate an account, attach replay, route account notifications and validate recovery |
+| Auth | Offline reading, selection, overview, UI, Feed refresh | End the departing session before accepting another account |
+| Overview | Offline reading, selection | Scope requests and interpret counts for the active selection |
+| Selection | Overview, UI | Refresh Top Tags and grouping-dependent data and close the assistant on navigation |
+| Offline reading, UI, Feed refresh | None | Reset local state and stop owned work |
+
+Selection and overview retain a mutual dependency. Selection changes can
+require new tags or counts, and server-owned Briefing filters and Smart
+Folder updates can change the selection. Resolve these stores inside actions
+or getters. Avoid reading the other store during state initialization.
+
 ## Initialization and lifetime
 
 Pinia is installed before any stateful component mounts. Each focused domain is created from the same Pinia instance and remains independently mutable and observable.
@@ -40,7 +60,17 @@ Store state is in memory for the current browser session. No Pinia persistence p
 - The theme preference is also mirrored through the theme service and browser storage.
 - Article search requests may persist supported reading preferences on the server.
 
-On application startup, a saved token is validated before authenticated state is accepted. After authentication, persisted settings load before the initial overview so the first counts, status-scoped tags, and article query use the user's effective configuration.
+The root component validates a saved token or completes sign-in. If the
+server is unreachable, a matching remembered identity and an active download
+allow read-only startup. All three paths call `activateSession`. The shell
+opens only after reading initialization settles for the current authentication
+generation. A storage failure leaves online reading available. Replay runs
+in the background and validates the account before sending pending changes.
+
+The shell owns browser listeners, polling and visible recovery state.
+Recovery validates the active identity before synchronizing and loading
+the overview. A notification from another account cannot initiate recovery.
+The initial overview waits for settings and structure before applying them.
 
 ## Authentication and session isolation
 
@@ -48,13 +78,17 @@ Authentication state contains the current token, role, and user identifier. The 
 
 Every authentication attempt belongs to a session generation. If an older validation or login response arrives after a newer attempt, logout, or user change, it is ignored.
 
-Changing from one non-empty token to another first clears the previous user's state. Logout or session expiry performs one coordinated reset:
+Logout, expiry and account replacement use `auth.clearSession()`. Changing
+either the token or the account identifier on an active session triggers
+the same cleanup.
 
-- Authentication and role are cleared.
-- Selection returns to defaults.
-- Categories, feeds, counts, Smart Folders, and tags are removed.
-- Dialog, assistant, search, theme, and fatal-error presentation state are reset.
-- All in-flight settings and overview resource generations are invalidated.
+1. Invalidate authentication attempts and stop replay and Article mutations.
+2. Reset offline state, invalidate the departing account's durable session and
+   clear its download. Pending read and saved actions remain account-scoped.
+3. Clear the remembered identity, API authorization and authentication state.
+4. Reset selection, overview, UI and Feed refresh. Each domain invalidates its
+   own pending requests and timers during reset. Callers need no separate
+   invalidation step.
 
 Request-generation counters survive the state reset at their newer values. This is essential: a late response from the previous user must never repopulate a cleared store or overwrite the next user's state.
 
@@ -432,6 +466,10 @@ of cache enable/disable, configuration, generation replacement and download clea
 Explicit discard invalidates in-flight local completions and cannot reverse already
 accepted server effects. Browser eviction remains a durability limitation.
 
+The production build groups the reading session and its static dependencies
+in `reading-session-*.js`. Vendor and settings chunks remain separate. Verify
+the shell import graph and existing size budgets with `npm run verify:build`.
+
 Run `npm run test:coverage`, `npm run lint` and `npm run build` from `client/`.
 Native IndexedDB coverage uses `npm run test:offline-browser` against Vite's configured
 port 8080 (override `READING_TEST_BASE_URL`), with an existing Playwright module
@@ -442,7 +480,7 @@ cold startup, durable controls across offline reload, replay and expired-session
 Offline implementation files:
 
 - Added: `services/offlineDatabase.js`, `services/offlineReading.js`,
-  `services/offlineIdentity.js`, `store/offlineReading.js`,
+  `services/offlineIdentity.js`, `store/offlineReading.js`, `store/readingSession.js`,
   `components/settings/SettingsOfflineReading.vue`.
 - Integrated: `App.vue`, `AppShell.vue`, `api/client.js`, `store/auth.js`,
   `components/articles/ArticleFeed.vue`, `components/articles/ArticleReaderLayout.vue`,

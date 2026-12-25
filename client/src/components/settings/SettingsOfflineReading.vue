@@ -281,6 +281,7 @@
 
 <script>
 import { mapStores } from 'pinia';
+import { initializeReading, discardPendingChanges } from '../../store/readingSession.js';
 import { useAuthStore } from '../../store/auth.js';
 import { useOfflineReadingStore } from '../../store/offlineReading.js';
 import { OFFLINE_ARTICLE_LIMITS } from '../../services/offlineReading.js';
@@ -302,12 +303,12 @@ export default {
     lastRefresh() { return this.profile.lastRefresh ? new Date(this.profile.lastRefresh).toLocaleString() : 'Never'; }
   },
   async mounted() {
-    if (!this.offlineReadingStore.account) await this.offlineReadingStore.initialize(this.authStore.userId);
+    if (!this.offlineReadingStore.account) await initializeReading(this.authStore);
   },
   methods: {
     async discard() {
       this.saving = true;
-      try { await this.offlineReadingStore.discardPendingChanges(); this.confirmDiscard = false; } catch (error) { this.error = error.message; } finally { this.saving = false; }
+      try { await discardPendingChanges(); this.confirmDiscard = false; } catch (error) { this.error = error.message; } finally { this.saving = false; }
     },
     async configure(changes) {
       this.saving = true;

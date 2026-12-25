@@ -2,6 +2,7 @@ import { flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { handleReadingChange } from '../src/store/readingSession.js';
 import { useOfflineReadingStore } from '../src/store/offlineReading.js';
 import { useOverviewStore } from '../src/store/overview.js';
 import { useSelectionStore } from '../src/store/selection.js';
@@ -703,9 +704,9 @@ describe('data store overview and count behavior', () => {
     fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [] } });
     fetchSmartFolders.mockResolvedValueOnce({ data: { revision: 'new', smartFolders: [{ id: 1, query: 'unread:true' }] } })
       .mockResolvedValueOnce({ data: { revision: 'empty', smartFolders: [] } });
-    await offline.handleStateChange(event);
+    await handleReadingChange(offline, event);
     expect(selection.currentSelection.search).toContain('unread:true');
-    await offline.handleStateChange(event);
+    await handleReadingChange(offline, event);
     expect(selection.currentSelection.smartFolderId).toBeNull();
     expect(store.smartFoldersRevision).toBe('empty');
   });
@@ -763,11 +764,11 @@ describe('data store overview and count behavior', () => {
     const schedule = vi.spyOn(store, 'scheduleSmartFolderCountsRefresh').mockImplementation(() => {});
     const detail = { account, remote: true, firstSeenChanged: true };
     store.smartFolders = [{ query: 'title:"seen:true" "seen:false"' }];
-    offline.handleStateChange({ detail });
+    handleReadingChange(offline, { detail });
     expect(schedule).not.toHaveBeenCalled();
     for (const query of ['seen:false', 'seen:true', 'firstSeen:7d']) {
       store.smartFolders = [{ query }];
-      offline.handleStateChange({ detail });
+      handleReadingChange(offline, { detail });
     }
     expect(schedule).toHaveBeenCalledTimes(3);
   });
@@ -808,10 +809,10 @@ describe('data store overview and count behavior', () => {
     useUiStore().setChatAssistantOpen(true);
     store.unreadsSinceLastUpdate = 3;
     const detail = { account, remote: true, articles: [{ id: 1, attentionBucket: 1 }] };
-    offline.handleStateChange({ detail });
+    handleReadingChange(offline, { detail });
     await vi.advanceTimersByTimeAsync(500);
     expect(fetchOverviewCounts).not.toHaveBeenCalled();
-    for (let i = 0; i < 3; i++) offline.handleStateChange({ detail: { ...detail, countsChanged: true } });
+    for (let i = 0; i < 3; i++) handleReadingChange(offline, { detail: { ...detail, countsChanged: true } });
     await vi.advanceTimersByTimeAsync(500);
     expect(fetchOverviewCounts).toHaveBeenCalledOnce();
     expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
@@ -829,7 +830,7 @@ describe('data store overview and count behavior', () => {
     fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [] } });
     const detail = { account, remote: true, synchronized: true };
     const revision = store.articleAvailabilityRevision;
-    for (let i = 0; i < 3; i++) offline.handleStateChange({ detail });
+    for (let i = 0; i < 3; i++) handleReadingChange(offline, { detail });
     await vi.advanceTimersByTimeAsync(500);
     expect(fetchOverviewCounts).toHaveBeenCalledOnce();
     expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
@@ -853,7 +854,7 @@ describe('data store overview and count behavior', () => {
     try {
       for (let i = 0; i < 10; i++) {
         expect(fetchSmartFolderCounts).not.toHaveBeenCalled();
-        offline.handleStateChange({ detail: { account, remote: true, sent } });
+        handleReadingChange(offline, { detail: { account, remote: true, sent } });
         await vi.advanceTimersByTimeAsync(100);
       }
       expect(store.unreadCount).toBe(4);
@@ -876,7 +877,7 @@ describe('data store overview and count behavior', () => {
     store.decreaseActiveSmartFolderCount(7, { deferRefresh: true });
     const read = { kind: 'set-status', automatic: true, value: 'read', articleId: 42 };
     const pending = vi.spyOn(articleStateActions, 'pendingActions').mockResolvedValue([read]);
-    const acknowledge = () => offline.handleStateChange({ detail: { account, remote: true, sent: [read] } });
+    const acknowledge = () => handleReadingChange(offline, { detail: { account, remote: true, sent: [read] } });
     fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [{ id: 7, ArticleCount: 5 }, { id: 8, ArticleCount: 3 }] } });
     try {
       acknowledge();
@@ -905,10 +906,10 @@ describe('data store overview and count behavior', () => {
       .mockResolvedValue([]);
     const event = { detail: { account, remote: true, sent: [{ kind: 'set-status', value: 'read', automatic: true }] } };
     try {
-      offline.handleStateChange(event);
+      handleReadingChange(offline, event);
       await vi.advanceTimersByTimeAsync(1000);
       expect(store.smartFolders[0].ArticleCount).toBe(9);
-      offline.handleStateChange(event);
+      handleReadingChange(offline, event);
       store.resetSessionState();
       await vi.advanceTimersByTimeAsync(1000);
       expect(fetchSmartFolderCounts).not.toHaveBeenCalled();
@@ -925,13 +926,13 @@ describe('data store overview and count behavior', () => {
     store.smartFolders = [{ id: 7, ArticleCount: 0 }];
     fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [{ id: 7, ArticleCount: 4 }] } });
 
-    offline.handleStateChange({ detail: { account, synchronized: true } });
-    offline.handleStateChange({ detail: { account, remote: true, synchronized: false } });
-    offline.handleStateChange({ detail: { account: { ...account, userId: 2 }, remote: true, synchronized: true } });
+    handleReadingChange(offline, { detail: { account, synchronized: true } });
+    handleReadingChange(offline, { detail: { account, remote: true, synchronized: false } });
+    handleReadingChange(offline, { detail: { account: { ...account, userId: 2 }, remote: true, synchronized: true } });
     expect(fetchSmartFolderCounts).not.toHaveBeenCalled();
     expect(fetchOverviewCounts).not.toHaveBeenCalled();
 
-    offline.handleStateChange({ detail: { account, remote: true, synchronized: true } });
+    handleReadingChange(offline, { detail: { account, remote: true, synchronized: true } });
     await vi.advanceTimersByTimeAsync(500);
     expect(store.smartFolders[0].ArticleCount).toBe(4);
     expect(store.unreadCount).toBe(5);

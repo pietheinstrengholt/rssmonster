@@ -252,3 +252,33 @@ describe('coordinated Pinia session reset', () => {
     expect(uiStore.themeMode).toBe('dark');
   });
 });
+
+it('invalidates in-flight resources when their owning stores reset independently', async () => {
+  const selection = useSelectionStore();
+  const overview = useOverviewStore();
+  const settings = deferred();
+  const tags = deferred();
+  fetchSettings.mockReturnValueOnce(settings.promise);
+  fetchTopTags.mockReturnValueOnce(tags.promise);
+  const loading = selection.fetchSettings();
+  const tagging = overview.fetchTopTags();
+  selection.resetSessionState();
+  overview.resetSessionState();
+  settings.resolve({ data: { viewMode: 'reader', onboardingCompleted: true } });
+  tags.resolve({ data: { tags: [{ name: 'previous account', count: 2 }] } });
+  await Promise.all([loading, tagging]);
+  expect(selection.currentSelection.viewMode).toBe('expanded');
+  expect(selection.onboardingCompleted).toBe(false);
+  expect(overview.topTags).toEqual([]);
+  expect(overview.topTagsStatus).toBe('idle');
+});
+
+it('clears private selection and counts on a change of account identity', () => {
+  const auth = useAuthStore();
+  auth.setSession({ token: 'active', userId: 1 });
+  useSelectionStore().currentSelection.search = 'private query';
+  useOverviewStore().unreadCount = 93;
+  auth.setSession({ token: 'active', userId: 2 });
+  expect(useSelectionStore().currentSelection.search).toBeNull();
+  expect(useOverviewStore().unreadCount).toBe(0);
+});

@@ -50,6 +50,7 @@ describe('PWA cache policy', () => {
       'assets/index-*.js',
       'assets/AppShell-*.js',
       'assets/settings-api-*.js',
+      'assets/reading-session-*.js',
       'assets/authenticatedShell-*.js',
       'assets/Sidebar-*.js',
       'assets/DesktopToolbar-*.js',

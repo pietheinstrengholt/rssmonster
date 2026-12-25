@@ -190,20 +190,12 @@ export const useSelectionStore = defineStore('selection', {
       this.setCurrentSelection(DEFAULT_ARTICLE_FILTERS);
     },
 
-    // This action makes every settings request from the previous session obsolete.
-    invalidateSessionRequests() {
-      this.settingsRequestId++;
-      this.viewModeSessionId++;
-    },
-
-    // This action clears user selection and resource state while retaining its invalidation generation.
+    // Invalidate pending settings and preference writes in the same reset.
     resetSessionState() {
-      const settingsRequestId = this.settingsRequestId;
-      const viewModeSessionId = this.viewModeSessionId;
       this.$patch({
         ...initialSelectionState(),
-        settingsRequestId,
-        viewModeSessionId
+        settingsRequestId: this.settingsRequestId + 1,
+        viewModeSessionId: this.viewModeSessionId + 1
       });
     },
 

@@ -234,35 +234,19 @@ export const useOverviewStore = defineStore('overview', {
       this.currentSelectionNewArticleCount = count;
     },
 
-    // This action makes every overview resource request from the previous session obsolete.
-    invalidateSessionRequests() {
-      this.cancelCountProgress();
-      this.cancelScheduledSmartFolderCountsRefresh();
-      clearTimeout(getSmartFolderCountRefreshRuntime(this).overviewTimer);
-      smartFolderCountRefreshRuntimeByStore.delete(this.$state);
-      this.overviewStructureRequestId++;
-      this.overviewCountsRequestId++;
-      this.smartFoldersRequestId++;
-      this.smartFolderCountsRequestId++;
-      this.topTagsRequestId++;
-    },
-
-    // This action clears user overview data and resource state while retaining invalidation generations.
+    // Cancel scheduled work and invalidate every in-flight resource in one reset.
     resetSessionState() {
       this.cancelCountProgress();
       this.cancelScheduledSmartFolderCountsRefresh();
       clearTimeout(getSmartFolderCountRefreshRuntime(this).overviewTimer);
       smartFolderCountRefreshRuntimeByStore.delete(this.$state);
-      const requestIds = {
-        overviewStructureRequestId: this.overviewStructureRequestId,
-        overviewCountsRequestId: this.overviewCountsRequestId,
-        smartFoldersRequestId: this.smartFoldersRequestId,
-        smartFolderCountsRequestId: this.smartFolderCountsRequestId,
-        topTagsRequestId: this.topTagsRequestId
-      };
       this.$patch({
         ...initialOverviewState(),
-        ...requestIds
+        overviewStructureRequestId: this.overviewStructureRequestId + 1,
+        overviewCountsRequestId: this.overviewCountsRequestId + 1,
+        smartFoldersRequestId: this.smartFoldersRequestId + 1,
+        smartFolderCountsRequestId: this.smartFolderCountsRequestId + 1,
+        topTagsRequestId: this.topTagsRequestId + 1
       });
     },
 

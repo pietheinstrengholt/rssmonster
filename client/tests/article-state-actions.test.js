@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useAuthStore } from '../src/store/auth.js';
+import { discardPendingChanges } from '../src/store/readingSession.js';
 import { createArticleStateActions } from '../src/services/articleStateActions.js';
 import { overlayPendingActions } from '../src/services/offlineDatabase.js';
 
@@ -59,6 +61,7 @@ it('keeps durable controls usable after an explicit discard transaction fails', 
   setActivePinia(createPinia());
   vi.stubGlobal('indexedDB', {});
   const store = useOfflineReadingStore();
+  useAuthStore().userId = account.userId;
   store.account = account;
   store.readOnly = true;
   const enqueue = vi.spyOn(offlineDatabase, 'enqueueActions').mockResolvedValue([]);
@@ -67,7 +70,7 @@ it('keeps durable controls usable after an explicit discard transaction fails', 
   vi.spyOn(offlineDatabase, 'getActions').mockResolvedValue([]);
   vi.spyOn(offlineReading, 'getProfile').mockResolvedValue(null);
   try {
-    await expect(store.discardPendingChanges()).rejects.toThrow('Storage transaction failed');
+    await expect(discardPendingChanges()).rejects.toThrow('Storage transaction failed');
     expect((await articleStateActions.assign([article], 'set-status', 'read')).data.status).toBe('read');
     expect(enqueue).toHaveBeenCalledOnce();
   } finally {

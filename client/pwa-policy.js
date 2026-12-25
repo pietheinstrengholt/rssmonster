@@ -9,6 +9,7 @@ export const PRECACHE_GLOB_PATTERNS = Object.freeze([
   'assets/vue-vendor-*.js',
   'assets/axios-vendor-*.js',
   'assets/settings-api-*.js',
+  'assets/reading-session-*.js',
   'assets/tags-*.js',
   'assets/AppShell-*.js',
   'assets/AppShell-*.css',

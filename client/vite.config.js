@@ -96,12 +96,15 @@ export default defineConfig(({ mode }) => ({
       manifest: true,
       rollupOptions: {
         output: {
-          manualChunks(id) {
-            if (id.endsWith('/src/api/settings.js')) return 'settings-api';
-            if (id.includes('node_modules')) {
-              if (id.includes('/vue/') || id.includes('/@vue/') || id.includes('/pinia/')) return 'vue-vendor';
-              if (id.includes('/axios/')) return 'axios-vendor';
-            }
+          // Keep the session's static dependencies available for cold offline startup.
+          // Vendor and settings chunks take precedence over their importing session.
+          codeSplitting: {
+            groups: [
+              { name: 'vue-vendor', test: /\/node_modules\/(vue|@vue|pinia)\//, priority: 2 },
+              { name: 'axios-vendor', test: /\/node_modules\/axios\//, priority: 2 },
+              { name: 'settings-api', test: /\/src\/api\/settings\.js$/, priority: 1 },
+              { name: 'reading-session', test: /\/src\/store\/readingSession\.js$/ }
+            ]
           }
         }
       },

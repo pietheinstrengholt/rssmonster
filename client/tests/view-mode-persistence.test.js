@@ -59,7 +59,6 @@ it('does not save a queued choice after the session ends', async () => {
   const selection = useSelectionStore();
   const saving = selection.setViewMode('reader');
   await selection.setViewMode('headlines');
-  selection.invalidateSessionRequests();
   selection.resetSessionState();
   finishSave({});
   await saving;

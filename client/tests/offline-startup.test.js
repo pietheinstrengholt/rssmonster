@@ -5,6 +5,7 @@ import App from '../src/App.vue';
 import AppShell from '../src/AppShell.vue';
 import * as authApi from '../src/api/auth.js';
 import api, { setOfflineReadOnly } from '../src/api/client.js';
+import { initializeReading } from '../src/store/readingSession.js';
 import { useAuthStore } from '../src/store/auth.js';
 import { useOfflineReadingStore } from '../src/store/offlineReading.js';
 import { offlineReading, offlineAccount } from '../src/services/offlineReading.js';
@@ -84,7 +85,7 @@ describe('offline authentication', () => {
     Cookies.set('token', 'other-account-token');
     const ctx = context();
     ctx.authStore.setSession({ token: 'other-account-token', userId: 2, role: 'user', offline: true });
-    await useOfflineReadingStore().initialize(2, true);
+    await initializeReading(ctx.authStore, true);
     App.methods.logout.call(ctx);
     expect(offlineReading.clearSnapshot).toHaveBeenCalledWith(offlineAccount(2));
     expect(offlineReading.clearSnapshot).not.toHaveBeenCalledWith(offlineAccount(1));
@@ -102,7 +103,7 @@ describe('offline lifecycle', () => {
     const authStore = useAuthStore();
     authStore.setSession({ token: 'validated-token', userId: 1, role: 'user', offline: true });
     const offlineReadingStore = useOfflineReadingStore();
-    await offlineReadingStore.initialize(1, true);
+    await initializeReading(authStore, true);
     const validate = vi.spyOn(authApi, 'validateSession').mockResolvedValue({ user: { id: 1, role: 'user' } });
     const refreshArticles = vi.fn().mockResolvedValue(true);
     const ctx = {
@@ -127,7 +128,7 @@ describe('offline lifecycle', () => {
     const authStore = useAuthStore();
     authStore.setSession({ token: 'validated-token', userId: 1, role: 'user', offline: true });
     const offlineReadingStore = useOfflineReadingStore();
-    await offlineReadingStore.initialize(1, true);
+    await initializeReading(authStore, true);
     vi.spyOn(authApi, 'validateSession').mockRejectedValue({ response: { status: 503 } });
     const ctx = { authStore, offlineReadingStore, connectivityRecoveryPromise: null, isUnmounting: false,
       overviewLoaded: true, overviewStore: { fetchOverviewSplit: vi.fn() }, handleOverviewFailure: vi.fn() };
@@ -141,7 +142,7 @@ describe('offline lifecycle', () => {
     const authStore = useAuthStore();
     authStore.setSession({ token: 'validated-token', userId: 1, role: 'user', offline: true });
     const offlineReadingStore = useOfflineReadingStore();
-    await offlineReadingStore.initialize(1, true);
+    await initializeReading(authStore, true);
     vi.spyOn(authApi, 'validateSession').mockRejectedValue({ response: { status: 401 } });
     const expired = vi.fn();
     window.addEventListener('auth:expired', expired);
@@ -152,4 +153,52 @@ describe('offline lifecycle', () => {
     expect(offlineReading.refreshSnapshot).not.toHaveBeenCalled();
     window.removeEventListener('auth:expired', expired);
   });
+});
+
+it('waits for the reading account before showing a fresh login and respects logout during setup', async () => {
+  const pending = Promise.withResolvers();
+  offlineReading.getProfile.mockReturnValueOnce(pending.promise);
+  const ctx = context();
+  const login = App.methods.establishSession.call(ctx, {
+    token: 'new-session', user: { id: 8, role: 'user' }
+  });
+  const visibleDuringSetup = ctx.isAuthenticated;
+  ctx.logout();
+  pending.resolve(profile);
+  await login;
+  expect(visibleDuringSetup).toBe(false);
+  expect(ctx.isAuthenticated).toBe(false);
+  expect(useOfflineReadingStore().account).toBeNull();
+  expect(useOfflineReadingStore().profile).toBeNull();
+});
+
+it('activates a validated replacement after clearing the previous account', async () => {
+  const ctx = context();
+  ctx.authStore.setSession({ token: 'old-token', userId: 7, role: 'admin' });
+  vi.spyOn(authApi, 'validateSession').mockResolvedValue({ user: { id: 8, role: 'user' } });
+  await App.methods.checkSession.call(ctx);
+  expect(ctx.isAuthenticated).toBe(true);
+  expect(ctx.authStore.userId).toBe(8);
+  expect(useOfflineReadingStore().account).toEqual(offlineAccount(8));
+});
+
+it('ignores a delayed invalid recovery after another account signs in', async () => {
+  const authStore = useAuthStore();
+  authStore.setSession({ token: 'validated-token', userId: 1, role: 'user', offline: true });
+  const pending = Promise.withResolvers();
+  vi.spyOn(authApi, 'validateSession').mockReturnValueOnce(pending.promise);
+  const expired = vi.fn();
+  window.addEventListener('auth:expired', expired);
+  try {
+    const recovery = AppShell.methods.recoverConnectivity.call({
+      authStore, offlineReadingStore: useOfflineReadingStore(), isUnmounting: false
+    });
+    authStore.setSession({ token: 'replacement', userId: 2, role: 'user' });
+    pending.reject({ response: { status: 401 } });
+    expect(await recovery).toBe(false);
+    expect(expired).not.toHaveBeenCalled();
+    expect(authStore.userId).toBe(2);
+  } finally {
+    window.removeEventListener('auth:expired', expired);
+  }
 });

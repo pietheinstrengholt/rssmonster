@@ -340,7 +340,7 @@
 import { OFFLINE_STATE_EVENT, OFFLINE_SESSION_EVENT } from './services/offlineCoordination.js';
 import { useOfflineReadingStore } from './store/offlineReading.js';
 import { useAuthStore } from './store/auth.js';
-import { validateSession } from './api/auth.js';
+import { handleReadingChange, validateRecovery } from './store/readingSession.js';
 import { notifyActionError } from './services/actionNotifications.js';
 import { mapStores } from 'pinia';
 import { useSelectionStore } from './store/selection.js';
@@ -373,8 +373,9 @@ const refreshableFeeds = feed => (Array.isArray(feed) ? feed : [feed])
   .filter(ref => typeof ref?.refreshArticleIds === 'function');
 
 const sessionGuard = shell => {
+  const token = shell.authStore?.token;
   const sessionId = shell.authStore?.sessionRequestId;
-  return () => !shell.isUnmounting && shell.authStore?.sessionRequestId === sessionId;
+  return () => !shell.isUnmounting && shell.authStore?.token === token && shell.authStore?.sessionRequestId === sessionId;
 };
 
 // This function identifies request timeouts that should preserve the current online state.
@@ -522,7 +523,7 @@ export default {
   },
   methods: {
     handleOfflineStateChange(event) {
-      this.offlineReadingStore?.handleStateChange(event);
+      if (handleReadingChange(this.offlineReadingStore, event) === false) return;
       // Backend outages can recover while the browser still reports online; successful replay is another recovery opportunity.
       if (!event.detail?.local && this.offlineReadingStore?.readOnly && ['idle', 'failed'].includes(this.offlineReadingStore.syncStatus) && navigator.onLine !== false) void this.recoverConnectivity();
     },
@@ -604,7 +605,7 @@ export default {
       const sessionId = store.sessionId;
       if (!store.profile?.enabled || !store.profile.activeGeneration) return;
       const articles = await store.loadSnapshot().catch(() => null);
-      if (store.sessionId !== sessionId || articles === null || !this.connectivityStatus) return;
+      if (this.isUnmounting || store.sessionId !== sessionId || articles === null || !this.connectivityStatus) return;
       store.setReadOnly(true);
       this.overviewLoaded = true;
     },
@@ -842,30 +843,14 @@ export default {
 
       this.connectivityStatus = 'backend-unreachable';
       this.connectivityRecovering = true;
-      const token = this.authStore?.token;
-      const sessionRequestId = this.authStore?.sessionRequestId;
+      const isCurrent = sessionGuard(this);
       const wasOfflineReading = this.offlineReadingStore?.readOnly;
       // This operation owns the single overview-and-article recovery sequence.
       const recoveryPromise = (async () => {
         try {
-          if (this.authStore?.token) {
-            try {
-              const data = await validateSession(token);
-              if (this.isUnmounting || token !== this.authStore.token || sessionRequestId !== this.authStore.sessionRequestId) return false;
-              if (data.user.id !== this.authStore.userId) {
-                window.dispatchEvent(new Event('auth:expired'));
-                return false;
-              }
-              this.authStore.setSession({ token: this.authStore.token, role: data.user.role, userId: data.user.id });
-            } catch (error) {
-              if (this.isUnmounting || token !== this.authStore.token || sessionRequestId !== this.authStore.sessionRequestId) return false;
-              if (error.response?.status === 401 || error.response?.status === 403) window.dispatchEvent(new Event('auth:expired'));
-              throw error;
-            }
-          }
+          if (this.authStore?.token && !await validateRecovery(this.authStore, isCurrent)) return false;
           await this.offlineReadingStore?.synchronize(true);
-          if (this.isUnmounting || token !== this.authStore?.token || sessionRequestId !== this.authStore?.sessionRequestId) return false;
-          const isCurrent = sessionGuard(this);
+          if (!isCurrent()) return false;
           const acceptRefresh = applied => {
             if (!isCurrent()) return false;
             if (!applied && wasOfflineReading) this.offlineReadingStore.setReadOnly(true);
@@ -891,7 +876,7 @@ export default {
           void this.offlineReadingStore?.refreshSnapshot();
           return true;
         } catch (error) {
-          if (this.isUnmounting || token !== this.authStore?.token || sessionRequestId !== this.authStore?.sessionRequestId) return false;
+          if (!isCurrent()) return false;
           if (!isOverviewTimeout(error)) console.error('Error recovering application connectivity:', error);
           if (![401, 403].includes(error.response?.status)) {
             if (wasOfflineReading) this.offlineReadingStore.setReadOnly(true);

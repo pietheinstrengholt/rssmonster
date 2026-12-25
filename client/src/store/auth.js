@@ -28,7 +28,7 @@ export const useAuthStore = defineStore('auth', {
     },
     // This function applies every authenticated-session field from login or validation.
     setSession({ token, role, userId = null, offline = false }) {
-      if (this.token && this.token !== token) {
+      if (this.token && (this.token !== token || this.userId !== userId)) {
         this.clearSession();
       }
       setAuthToken(token);
@@ -37,13 +37,8 @@ export const useAuthStore = defineStore('auth', {
       this.userId = userId;
       if (!offline && userId != null) void rememberOfflineIdentity({ token, role, userId }).catch(() => {});
     },
-    // This function invalidates all requests before atomically clearing every user-owned store.
+    // Stop replay for the departing account before clearing identity and resetting each domain.
     clearSession() {
-      const selectionStore = useSelectionStore();
-      const overviewStore = useOverviewStore();
-      const uiStore = useUiStore();
-      const feedRefreshStore = useFeedRefreshStore();
-
       this.sessionRequestId++;
       const offlineStore = useOfflineReadingStore();
       if (this.userId == null && !offlineStore.account) {
@@ -52,16 +47,14 @@ export const useAuthStore = defineStore('auth', {
       offlineStore.resetSession(this.userId == null ? offlineStore.account : offlineAccount(this.userId));
       forgetOfflineIdentity();
       setAuthToken(null);
-      selectionStore.invalidateSessionRequests();
-      overviewStore.invalidateSessionRequests();
 
       this.token = null;
       this.role = null;
       this.userId = null;
-      selectionStore.resetSessionState();
-      overviewStore.resetSessionState();
-      uiStore.resetSessionState();
-      feedRefreshStore.resetSessionState();
+      useSelectionStore().resetSessionState();
+      useOverviewStore().resetSessionState();
+      useUiStore().resetSessionState();
+      useFeedRefreshStore().resetSessionState();
     }
   },
 });

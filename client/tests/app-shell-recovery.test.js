@@ -1,3 +1,4 @@
+import { useOfflineReadingStore } from '../src/store/offlineReading.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises } from '@vue/test-utils';
 import AppShell from '../src/AppShell.vue';
@@ -442,8 +443,17 @@ describe('AppShell connectivity recovery', () => {
 
 
 it('recovers an offline collection after successful replay while the browser already reports online', () => {
-  const context = { offlineReadingStore: { readOnly: true, syncStatus: 'idle', handleStateChange: vi.fn() }, recoverConnectivity: vi.fn() };
-  AppShell.methods.handleOfflineStateChange.call(context, { detail: {} });
+  const { pinia } = createFocusedStores();
+  const offlineReadingStore = useOfflineReadingStore(pinia);
+  const account = { apiOrigin: 'https://reader.example', userId: 1 };
+  offlineReadingStore.$patch({ account, readOnly: true, syncStatus: 'idle' });
+  const context = { offlineReadingStore, recoverConnectivity: vi.fn() };
+  const replay = owner => AppShell.methods.handleOfflineStateChange.call(context, {
+    detail: { account: owner, synchronized: true }
+  });
+  replay({ ...account, userId: 2 });
+  expect(context.recoverConnectivity).not.toHaveBeenCalled();
+  replay(account);
   expect(context.recoverConnectivity).toHaveBeenCalledOnce();
 });
 

@@ -166,7 +166,7 @@
 </template>
 
 <script>
-import { useOfflineReadingStore } from './store/offlineReading.js';
+import { activateSession } from './store/readingSession.js';
 import { offlineReading, offlineAccount } from './services/offlineReading.js';
 import { loadOfflineIdentity } from './services/offlineIdentity.js';
 import Cookies from 'js-cookie';
@@ -307,7 +307,7 @@ export default {
           return true;
         }
         if (response.token) {
-          this.establishSession(response);
+          if (!await this.establishSession(response)) return true;
           if (response.oidcLinked) this.oidcMessage = 'Provider account linked. You can now use provider sign-in.';
           return true;
         }
@@ -386,14 +386,8 @@ export default {
         const data = await authApi.validateSession(token);
         if (!this.authStore.isSessionRequestCurrent(requestId)) return;
 
-        this.authStore.setSession({
-          token,
-          role: data.user.role,
-          userId: data.user.id
-        });
-        await useOfflineReadingStore().initialize(data.user.id);
-        if (!this.authStore.isSessionRequestCurrent(requestId)) return;
-        this.isAuthenticated = true;
+        const ready = await activateSession(this.authStore, { token, role: data.user.role, userId: data.user.id });
+        if (ready) this.isAuthenticated = true;
       } catch (error) {
         if (!this.authStore.isSessionRequestCurrent(requestId)) return;
         console.error('Session validation error:', error);
@@ -403,15 +397,14 @@ export default {
             const profile = identity && await offlineReading.getProfile(offlineAccount(identity.userId));
             if (!this.authStore.isSessionRequestCurrent(requestId)) return;
             if (profile?.enabled && profile.activeGeneration) {
-              this.authStore.setSession({ token, ...identity, offline: true });
-              await useOfflineReadingStore().initialize(identity.userId, true);
-              if (!this.authStore.isSessionRequestCurrent(requestId)) return;
-              this.isAuthenticated = true;
+              const ready = await activateSession(this.authStore, { token, ...identity, offline: true });
+              if (ready) this.isAuthenticated = true;
               return;
             }
           } catch (storageError) {
             console.warn('Offline startup unavailable:', storageError);
           }
+          if (!this.authStore.isSessionRequestCurrent(requestId)) return;
           // An unreachable validation endpoint does not revoke the saved identity.
           this.message = 'Cannot validate your session. Connect to RSSMonster and reload to sign in.';
           return;
@@ -427,7 +420,7 @@ export default {
       try {
         const response = await authApi.developmentLogin();
         if (!this.authStore.isSessionRequestCurrent(requestId)) return;
-        this.establishSession(response);
+        await this.establishSession(response);
       } catch (error) {
         if (!this.authStore.isSessionRequestCurrent(requestId)) return;
         this.logout({ preservePasswordReset: Boolean(this.passwordResetMode) });
@@ -539,7 +532,7 @@ export default {
         }
 
         if (!response?.token) return;
-        this.establishSession(response);
+        if (!await this.establishSession(response)) return;
 
         // clear form
         this.username = '';
@@ -644,7 +637,7 @@ export default {
       this.message = '';
     },
     // This function persists the standard server authentication response for every login flow.
-    establishSession(response) {
+    async establishSession(response) {
       const expiresInDays = (response.expiresInSeconds || 86400) / 86400;
 
       Cookies.set('token', response.token, {
@@ -652,13 +645,13 @@ export default {
         sameSite: 'strict',
         secure: window.location.protocol === 'https:'
       });
-      this.authStore.setSession({
+      const ready = await activateSession(this.authStore, {
         token: response.token,
         role: response.user.role,
         userId: response.user.id
       });
-      void useOfflineReadingStore().initialize(response.user.id);
-      this.isAuthenticated = true;
+      if (ready) this.isAuthenticated = true;
+      return ready;
     },
     // This function creates an account and returns to sign-in after confirmed success.
     async register() {
