@@ -9,10 +9,11 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 
 export function benchmarkPlan(suite, workers, capacity = availableParallelism()) {
   if (suite === 'inference') {
-    if (workers !== undefined) throw new Error('Inference measurements run serially');
+    if (workers !== undefined && workers !== 'worker') throw new Error('Inference measurements run serially');
+    const flags = workers === 'worker' ? ['--worker'] : [];
     const budgets = ['auto', ...[4, 6, 8].filter(n => n <= capacity)];
     return { workers: 1, reserve: 3 * GiB, cases: ['embedding', 'scoring', 'generation']
-      .flatMap(model => budgets.map(n => ['scripts/benchmark-local.js', model, String(n)])) };
+      .flatMap(model => budgets.map(n => ['scripts/benchmark-local.js', model, String(n), ...flags])) };
   }
   if (suite !== 'browser') throw new Error('Choose browser or inference');
   const count = workers === undefined ? 2 : Number(workers);

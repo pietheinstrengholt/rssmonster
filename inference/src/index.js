@@ -1,3 +1,4 @@
+import { modelExecutor } from './modelExecutor.js';
 import { startResourceMonitor } from './resourceMonitor.js';
 import dotenv from 'dotenv';
 import { pathToFileURL } from 'node:url';
@@ -55,20 +56,33 @@ export const startServer = async (options = {}) => {
     });
   };
 
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
+  // Keep the signal handlers installed until native work drains. Restoring
+  // default signal handling mid-call can abort the process during shutdown.
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
 
   await listening;
   console.log(`[INFERENCE] Listening on http://${host}:${server.address?.()?.port ?? port}`);
   options.onListening?.(server);
   server.removeListener?.('error', rejectListening);
   server.once('close', startResourceMonitor());
+  server.once('close', async () => {
+    await modelExecutor.close();
+    process.off('SIGTERM', shutdown);
+    process.off('SIGINT', shutdown);
+  });
   app.locals.readiness.announce();
   void checkGenerationHandshake();
   void checkAssistantHandshake();
 
   try {
     await initializeConfiguredModels({ embeddingService: app.locals.embeddingService });
+    modelExecutor.onFailure(() => {
+      app.locals.readiness.transitionTo('failed');
+      console.error('[INFERENCE] Local model worker stopped unexpectedly');
+      process.exitCode = 1;
+      server.close();
+    });
     app.locals.readiness.transitionTo('ready');
   } catch (error) {
     app.locals.readiness.transitionTo('failed');

@@ -12,6 +12,7 @@ vi.mock('../../services/crawl/enrichment/analyzeArticleContent.js', () => ({
 }));
 
 import db from '../../models/index.js';
+import { hashVisibleText } from '../../utils/articleContentHashes.js';
 import {
   buildArticleAnalysisInputHash
 } from '../../services/crawl/enrichment/articleEnrichmentJobs.js';
@@ -169,12 +170,17 @@ describe('article_enrichment processing-job handler', () => {
     expect((await job.reload()).status).toBe('dead');
   });
 
-  it('does not reopen a different failed article version when retrying stale work', async () => {
+  it.each([
+    ['title', { title: 'A newer version' }],
+    ['description', { description: 'Updated publisher description' }],
+    ['language', { language: 'nl' }],
+    ['text', { contentText: 'Revised text', contentTextHash: hashVisibleText('Revised text') }]
+  ])('does not reopen failed analysis after the Article %s changes', async (_, revision) => {
     const { article, job } = await createTarget({
       articleOverrides: { aiAnalysisStatus: 'failed' },
       jobOverrides: { status: 'dead', attempts: 5 }
     });
-    await article.update({ title: 'A newer version' });
+    await article.update(revision);
     await requeueDeadProcessingJobs({ userId: feed.userId, jobIds: [job.id] });
     expect((await article.reload()).aiAnalysisStatus).toBe('failed');
     await expect(handleArticleEnrichmentJob(await job.reload())).resolves.toEqual({

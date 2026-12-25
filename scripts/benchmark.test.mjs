@@ -30,6 +30,9 @@ test('native cases run serially and skip unsupported thread counts', () => {
   const native = benchmarkPlan('inference', undefined, 5);
   assert.equal(native.workers, 1);
   assert.deepEqual(native.cases.map(args => args.at(-1)), ['auto', '4', 'auto', '4', 'auto', '4']);
+  const isolated = benchmarkPlan('inference', 'worker', 5);
+  assert.equal(isolated.workers, 1);
+  assert.deepEqual(isolated.cases, native.cases.map(args => [...args, '--worker']));
   assert.throws(() => benchmarkPlan('inference', '2'));
 });
 

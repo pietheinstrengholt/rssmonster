@@ -1,3 +1,4 @@
+import { modelExecutor } from '../../modelExecutor.js';
 import { pipeline } from '@huggingface/transformers';
 import { getLocalSessionOptions, getArticleScoringConfig } from '../../config/config.js';
 import { configureModelCache } from '../../embeddings/modelCache.js';
@@ -61,6 +62,7 @@ const defaultDependencies = environment => ({
 });
 
 export const createModernBertArticleScoringProvider = ({
+  execution,
   environment = process.env,
   dependencies = defaultDependencies(environment)
 } = {}) => {
@@ -122,7 +124,7 @@ export const createModernBertArticleScoringProvider = ({
   const score = ({ signal, requestId, operation = 'article-scoring', ...input }) =>
     scoringQueue.enqueue(
       () => runLocalInference(
-        () => runScoring(input),
+        () => execution ? execution.run(input) : runScoring(input),
         {
           priority: LOCAL_INFERENCE_PRIORITIES.scoring,
           signal,
@@ -134,7 +136,7 @@ export const createModernBertArticleScoringProvider = ({
     );
 
   return Object.freeze({
-    initialize,
+    initialize: execution?.initialize ?? initialize,
     score,
     getQueueSnapshot: scoringQueue.getSnapshot,
     getMetadata: () => Object.freeze({
@@ -144,8 +146,8 @@ export const createModernBertArticleScoringProvider = ({
       device: MODEL_DEVICE,
       task: 'zero-shot-classification'
     }),
-    isLoaded: () => Boolean(classifier)
+    isLoaded: execution?.isLoaded ?? (() => Boolean(classifier))
   });
 };
 
-export default createModernBertArticleScoringProvider();
+export default createModernBertArticleScoringProvider({ execution: modelExecutor.model('scoring') });

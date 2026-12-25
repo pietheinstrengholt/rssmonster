@@ -45,6 +45,23 @@ The server and inference service now use an explicit reliability contract:
 Production startup loads `inference/.env` before provider singletons are
 created, ensuring model, dtype, provider, and queue settings take effect.
 
+## Local execution and readiness
+
+The HTTP service starts one Node worker thread on the first configured local
+model initialization. It loads the selected models serially and reuses them
+for embedding, generation and Article scoring. Remote-only configurations
+do not start a model worker. The HTTP thread owns admission, queue limits,
+priority, request cancellation and health responses. Only model inputs and
+results cross the worker boundary. Cancelling a running request still holds
+the shared execution slot until the native operation finishes.
+
+Readiness waits for all configured models. A model call error rejects its
+request. An unexpected worker exit fails readiness, rejects outstanding work
+and closes the listener with a failing process exit code. Restart the service
+through its supervisor. A normal shutdown drains HTTP connections before
+terminating the worker. Worker threads share process memory and CPU resources.
+A process-wide out-of-memory kill still takes down both threads.
+
 ## Resource diagnostics
 
 Local model startup logs the capability, elapsed milliseconds and change
@@ -57,10 +74,10 @@ contains no request IDs, Article data, prompts, model output or credentials.
 
 - `elapsedMs` is the actual sample duration. `cpuCores` divides process user
   and system CPU time by elapsed time, including work on native threads.
-- `rss`, `heapUsed` and `external` are process memory samples in bytes.
-  They overlap and must not be summed.
+- `rss` covers the process including the worker. `heapUsed` and `external`
+  describe the HTTP thread only. These byte measurements overlap.
 - `loopUtilization` is a fraction. `loopDelayP95Ms` and `loopDelayMaxMs`
-  measure event-loop delay at 20 ms resolution.
+  measure HTTP event-loop delay at 20 ms resolution.
 - `local` groups operations that settled during the interval by embedding,
   scoring or generation. `executions` includes failed work that started.
   Divide by elapsed time for throughput. `waitMs` and `executionMs` are

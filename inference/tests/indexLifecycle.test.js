@@ -18,7 +18,7 @@ vi.mock('../src/configuredModelStartup.js', () => ({
 }));
 
 describe('inference server lifecycle', () => {
-  let onceSpy;
+  let signalSpy;
   let logSpy;
   let errorSpy;
   let handlers;
@@ -31,7 +31,7 @@ describe('inference server lifecycle', () => {
     mocks.app.locals.readiness = mocks.readiness;
     mocks.readiness.announce.mockReset();
     mocks.readiness.transitionTo.mockReset();
-    mocks.server.close.mockReset().mockImplementation(callback => callback());
+    mocks.server.close.mockReset().mockImplementation(callback => callback?.());
     mocks.server.once.mockReset();
     mocks.app.listen.mockReset().mockImplementation((_port, _host, callback) => {
       callback();
@@ -39,7 +39,7 @@ describe('inference server lifecycle', () => {
     });
     mocks.getConfig.mockClear();
     mocks.initializeConfiguredModels.mockReset().mockResolvedValue(undefined);
-    onceSpy = vi.spyOn(process, 'once').mockImplementation((signal, handler) => {
+    signalSpy = vi.spyOn(process, 'on').mockImplementation((signal, handler) => {
       handlers[signal] = handler;
       return process;
     });
@@ -50,7 +50,7 @@ describe('inference server lifecycle', () => {
   afterEach(() => {
     delete process.env.pm_id;
     process.exitCode = undefined;
-    onceSpy.mockRestore();
+    signalSpy.mockRestore();
     logSpy.mockRestore();
     errorSpy.mockRestore();
   });
@@ -73,6 +73,44 @@ describe('inference server lifecycle', () => {
     expect(mocks.readiness.transitionTo.mock.invocationCallOrder[1])
       .toBeLessThan(mocks.server.close.mock.invocationCallOrder[0]);
     expect(process.exitCode).toBeUndefined();
+  });
+
+  it('retains both signal handlers until the model worker finishes draining', async () => {
+    signalSpy.mockRestore();
+    const { startServer } = await import('../src/index.js');
+    const { modelExecutor } = await import('../src/modelExecutor.js');
+    const drain = Promise.withResolvers();
+    vi.spyOn(modelExecutor, 'close').mockReturnValue(drain.promise);
+    const signals = ['SIGTERM', 'SIGINT'];
+    const previous = new Set(signals.flatMap(signal => process.rawListeners(signal)));
+    await startServer();
+    const installed = signal => process.rawListeners(signal).filter(handler => !previous.has(handler));
+    try {
+      for (const signal of signals) installed(signal)[0](signal);
+      const closing = mocks.server.once.mock.calls
+        .filter(([event]) => event === 'close')
+        .map(([, callback]) => callback());
+      for (const signal of signals) expect(installed(signal)).toHaveLength(1);
+      drain.resolve();
+      await Promise.all(closing);
+      for (const signal of signals) expect(installed(signal)).toHaveLength(0);
+    } finally {
+      drain.resolve();
+      for (const signal of signals) {
+        for (const handler of installed(signal)) process.off(signal, handler);
+      }
+    }
+  });
+
+  it('withdraws readiness and closes the listener after losing the model worker', async () => {
+    const { modelExecutor } = await import('../src/modelExecutor.js');
+    const onFailure = vi.spyOn(modelExecutor, 'onFailure');
+    const { startServer } = await import('../src/index.js');
+    await startServer();
+    onFailure.mock.calls[0][0]();
+    expect(mocks.readiness.transitionTo).toHaveBeenLastCalledWith('failed');
+    expect(mocks.server.close).toHaveBeenCalledOnce();
+    expect(process.exitCode).toBe(1);
   });
 
   it('sets a failing exit code when shutdown fails', async () => {

@@ -715,6 +715,17 @@ Start inference before a crawl or semantic job that needs embeddings. Do not
 run multiple local inference processes or PM2 cluster instances: the local
 provider is designed to reuse one model instance and serialize inference work.
 
+The service runs all local models in one shared worker thread. Requests,
+health checks and queue admission stay on the HTTP thread. Readiness remains
+false until local models have loaded. If the worker exits unexpectedly, the
+service stops accepting work and exits with an error so its supervisor can
+restart it. Remote-only setups need no model worker.
+
+The optional `INFERENCE_CPU_THREADS` setting controls intra-operation threads
+per local ONNX session. Leave it empty for automatic selection. It does not
+limit total process CPU or memory. Monitor process RSS alongside health
+latency, queue age and completion rate during recovery.
+
 ## PM2 Production Setup
 
 The root `ecosystem.config.cjs` includes `rssmonster-inference`. It runs

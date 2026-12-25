@@ -1,3 +1,4 @@
+import { modelExecutor } from '../../modelExecutor.js';
 import {
   AutoProcessor,
   Qwen3_5ForConditionalGeneration
@@ -38,6 +39,7 @@ const defaultDependencies = environment => ({
 });
 
 export const createQwenGenerationProvider = ({
+  execution,
   environment = process.env,
   dependencies = defaultDependencies(environment)
 } = {}) => {
@@ -101,7 +103,7 @@ export const createQwenGenerationProvider = ({
 
   const generate = ({ signal, requestId, operation, ...input }) => generationQueue.enqueue(
     () => runLocalInference(
-      () => runGeneration(input),
+      () => execution ? execution.run(input) : runGeneration(input),
       {
         priority: LOCAL_INFERENCE_PRIORITIES.generation,
         signal,
@@ -113,7 +115,7 @@ export const createQwenGenerationProvider = ({
   );
 
   return Object.freeze({
-    initialize,
+    initialize: execution?.initialize ?? initialize,
     generate,
     getQueueSnapshot: generationQueue.getSnapshot,
     getMetadata: () => Object.freeze({
@@ -123,8 +125,8 @@ export const createQwenGenerationProvider = ({
       device: MODEL_DEVICE,
       task: 'text-generation'
     }),
-    isLoaded: () => Boolean(processor && model)
+    isLoaded: execution?.isLoaded ?? (() => Boolean(processor && model))
   });
 };
 
-export default createQwenGenerationProvider();
+export default createQwenGenerationProvider({ execution: modelExecutor.model('generation') });

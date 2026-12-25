@@ -102,7 +102,9 @@ or opening browsers.
   Reader breakpoints. API responses use fixtures. These timings include browser
   work and test instrumentation and cannot measure database or API latency.
 - `npm run benchmark -- inference` runs cached local models in separate, serial
-  processes without downloading weights. Export `INFERENCE_MODEL_CACHE_DIR`
+  processes without downloading weights. Repeat with
+  `npm run benchmark -- inference worker` to include message passing and worker
+  startup with identical inputs and thread settings. Export `INFERENCE_MODEL_CACHE_DIR`
   if needed. The script reads the shell environment directly. It compares
   automatic threading with 4, 6 and 8 threads where supported. Each run reports
   load time, three timed calls after warm-up, average CPU cores during those

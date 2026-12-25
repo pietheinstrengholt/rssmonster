@@ -363,3 +363,15 @@ The operator command performs no automatic scan, unbounded repair, migration,
 or semantic rebuild. Requeued handlers still enforce ownership, eligibility,
 and version guards, so obsolete work completes without overwriting current
 state.
+
+When verifying a retry, compare the job status with the owned Article's
+`aiAnalysisStatus`. A successful job may have discarded obsolete work.
+A changed `contentTextHash` identifies a change to the visible text. The
+analysis input hash also covers title, description, language and normalized
+provider tags. An input hash mismatch alone cannot identify the changed field.
+
+Publisher revisions preserve retained analysis and do not automatically
+enqueue fresh enrichment. If the current Article is still failed, check for a newer job for that same
+Article and owner. Retrying an obsolete job cannot analyze a newer version.
+Keep the version guards intact and treat scheduling a fresh analysis of the
+current version as a separate recovery decision.
