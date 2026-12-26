@@ -16,10 +16,10 @@ It assumes a fresh Mac and installs:
 * Git
 * Node.js 24
 * npm
-* MySQL 8.4
+* PostgreSQL 18
 * RSSMonster client dependencies
 * RSSMonster server dependencies
-* Local MySQL database and user
+* Local PostgreSQL database and user
 
 The instructions below are primarily written for Apple Silicon Macs.
 
@@ -110,108 +110,23 @@ For this guide, verify that Node.js reports `v24.x.x`.
 
 npm is included with Node.js and does not need to be installed separately.
 
-## 5. Install MySQL 8.4
-
-Install MySQL 8.4:
+## 5. Install PostgreSQL 18
 
 ```bash
-brew install mysql@8.4
+brew install postgresql@18
+export PATH="$(brew --prefix postgresql@18)/bin:$PATH"
+brew services start postgresql@18
 ```
 
-Add MySQL to your shell path:
+## 6. Create the RSSMonster Database
 
 ```bash
-echo 'export PATH="/opt/homebrew/opt/mysql@8.4/bin:$PATH"' >> ~/.zshrc
-source ~/.zshrc
+createuser --pwprompt rssmonster
+createdb -O rssmonster rssmonster
+psql -h localhost -U rssmonster -d rssmonster -c 'SELECT current_user'
 ```
 
-Start MySQL:
-
-```bash
-brew services start mysql@8.4
-```
-
-Verify:
-
-```bash
-mysql --version
-brew services list
-```
-
-## 6. Secure MySQL
-
-Run:
-
-```bash
-mysql_secure_installation
-```
-
-For a local development environment, reasonable choices are:
-
-* Set a root password
-* Remove anonymous users
-* Disable remote root login
-* Remove the test database
-* Reload privilege tables
-
-Afterwards, log in as root:
-
-```bash
-mysql -u root -p
-```
-
-## 7. Create the RSSMonster Database
-
-From the MySQL prompt, create the RSSMonster database:
-
-```sql
-CREATE DATABASE rssmonster;
-```
-
-Create a local RSSMonster database user:
-
-```sql
-CREATE USER 'rssmonster'@'localhost'
-IDENTIFIED BY 'rssmonster';
-```
-
-Grant access:
-
-```sql
-GRANT ALL PRIVILEGES ON rssmonster.*
-TO 'rssmonster'@'localhost'
-WITH GRANT OPTION;
-```
-
-Reload privileges:
-
-```sql
-FLUSH PRIVILEGES;
-```
-
-Exit MySQL:
-
-```sql
-exit;
-```
-
-Verify that the RSSMonster user can connect:
-
-```bash
-mysql -u rssmonster -p -h localhost rssmonster
-```
-
-Enter the password:
-
-```text
-rssmonster
-```
-
-You should now enter the MySQL prompt successfully.
-
-> The password `rssmonster` is convenient for a local development environment. Use a stronger password for any non-local or production installation.
-
-## 8. Clone RSSMonster
+## 7. Clone RSSMonster
 
 Choose a directory for your projects:
 
@@ -223,7 +138,7 @@ cd ~/Projects
 Clone RSSMonster:
 
 ```bash
-git clone https://github.com/pietheinstrengholt/rssmonster.git
+git clone --branch rssmonster-3.0 https://github.com/pietheinstrengholt/rssmonster.git
 cd rssmonster
 ```
 
@@ -234,7 +149,7 @@ git status
 git remote -v
 ```
 
-## 9. Install Client Dependencies
+## 8. Install Client Dependencies
 
 Enter the client directory:
 
@@ -266,7 +181,7 @@ Return to the repository root:
 cd ..
 ```
 
-## 10. Install Server Dependencies
+## 9. Install Server Dependencies
 
 Enter the server directory:
 
@@ -292,302 +207,11 @@ Create the server environment configuration:
 cp .env.example .env
 ```
 
-## 11. Configure the Server Environment
-
-Open:
-
-```text
-server/.env
-```
-
-For a standard local MySQL installation, configure:
-
-```env
-NODE_ENV=development
-
-DB_HOSTNAME=localhost
-DB_PORT=3306
-DB_DATABASE=rssmonster
-DB_USERNAME=rssmonster
-DB_PASSWORD=rssmonster
-
-FEED_MAX_COUNT=100
-CRAWL_RUN_HEARTBEAT_INTERVAL_MS=30000
-CRAWL_RUN_STALE_AFTER_MS=120000
-
-JWT_EXPIRES_IN=604800
-JWT_SECRET=replace-with-a-long-random-secret
-FEVER_CREDENTIAL_SECRET=replace-with-a-different-long-random-secret
-
-API_RATE_LIMIT_WINDOW_MS=900000
-API_RATE_LIMIT_MAX=600
-
-MCP_RATE_LIMIT_WINDOW_MS=900000
-MCP_RATE_LIMIT_MAX=100
-
-INFERENCE_AI_ENABLED=true
-INFERENCE_ASSISTANT_ENABLED=true
-INFERENCE_AGENT_TIMEOUT_MS=300000
-
-ENABLE_HTTPS=false
-EVENT_RECLUSTER_DEBUG=false
-
-# Space-separated host[:port] or CIDR exceptions for trusted internal feeds.
-RSSMONSTER_INTERNAL_HOST_ALLOWLIST=
-```
-
-The important MySQL settings are:
-
-```env
-DB_HOSTNAME=localhost
-DB_PORT=3306
-DB_DATABASE=rssmonster
-DB_USERNAME=rssmonster
-DB_PASSWORD=rssmonster
-```
-
-Make sure these values match the database and MySQL account created earlier.
-
-Install and configure the separate inference service from the repository root:
-
-```bash
-cd ../inference
-npm install
-cp .env.example .env
-```
-
-For chat, put `ASSISTANT_API_KEY`, `ASSISTANT_BASE_URL`,
-`ASSISTANT_PROVIDER=openai-compatible`, and `ASSISTANT_MODEL` in
-`inference/.env`. Provider credentials never belong in `server/.env`. Then
-return with `cd ../server` before running the database commands below.
-
-## 12. Test the Database Connection
-
-Before running migrations, test MySQL directly:
-
-```bash
-mysql -u rssmonster -p -h localhost rssmonster
-```
-
-If this works, the database, username, password, and hostname are valid.
-
-Exit MySQL again:
-
-```sql
-exit;
-```
-
-## 13. Run the Database Migrations
-
-From the `server` directory:
-
-```bash
-npm run db
-```
-
-This runs the Sequelize migrations:
-
-```text
-npm run db
-```
-
-A successful migration should show Sequelize applying the RSSMonster database migrations without authentication errors.
-
-If you receive:
-
-```text
-Access denied for user 'rssmonster'@'localhost'
-```
-
-first verify that this command works:
-
-```bash
-mysql -u rssmonster -p -h localhost rssmonster
-```
-
-Then check that `server/.env` contains the same credentials:
-
-```env
-DB_HOSTNAME=localhost
-DB_DATABASE=rssmonster
-DB_USERNAME=rssmonster
-DB_PASSWORD=rssmonster
-```
-
-## 14. Start the Inference Service
-
-Open a Terminal window and start inference from the repository:
-
-```bash
-cd ~/Projects/rssmonster/inference
-npm run dev
-```
-
-Wait until the service reports that configured on-device models are loaded and
-that it is listening on `http://127.0.0.1:3001`. Keep this process running
-before starting a crawl or using AI-backed features.
-
-## 15. Start the RSSMonster Server
-
-From:
-
-```bash
-cd server
-```
-
-Check the available npm commands:
-
-```bash
-npm run
-```
-
-Start the development server using the appropriate development script defined in `server/package.json`.
-
-For example:
-
-```bash
-npm run dev
-```
-
-## 16. Start the RSSMonster Client
-
-Open another Terminal window:
-
-```bash
-cd ~/Projects/rssmonster/client
-```
-
-Start the Vue development server:
-
-```bash
-npm run dev
-```
-
-Vite will print the local URL to open in your browser.
-
-Typically this resembles:
-
-```text
-http://localhost:8080
-```
-
-## 17. Useful MySQL Commands
-
-Start MySQL:
-
-```bash
-brew services start mysql@8.4
-```
-
-Stop MySQL:
-
-```bash
-brew services stop mysql@8.4
-```
-
-Restart MySQL:
-
-```bash
-brew services restart mysql@8.4
-```
-
-Check its status:
-
-```bash
-brew services list
-```
-
-Log into the RSSMonster database:
-
-```bash
-mysql -u rssmonster -p -h localhost rssmonster
-```
-
-Log into MySQL as root:
-
-```bash
-mysql -u root -p
-```
-
-Check whether MySQL is listening on port 3306:
-
-```bash
-lsof -nP -iTCP:3306 -sTCP:LISTEN
-```
-
-## 18. Useful Version Checks
-
-Check the complete local development environment:
-
-```bash
-node --version
-npm --version
-mysql --version
-git --version
-brew --version
-```
-
-RSSMonster development should use Node.js 24.
-
-## Intel Macs
-
-The instructions above assume Apple Silicon and therefore use:
-
-```text
-/opt/homebrew
-```
-
-On an Intel Mac, Homebrew normally uses:
-
-```text
-/usr/local
-```
-
-For example, the Node.js path becomes:
-
-```bash
-echo 'export PATH="/usr/local/opt/node@24/bin:$PATH"' >> ~/.zshrc
-```
-
-And MySQL:
-
-```bash
-echo 'export PATH="/usr/local/opt/mysql@8.4/bin:$PATH"' >> ~/.zshrc
-```
-
-## Quick Installation Summary
-
-For a fresh Apple Silicon Mac, the main installation commands are:
-
-```bash
-xcode-select --install
-
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-
-echo 'eval "$(/opt/homebrew/bin/brew shellenv)"' >> ~/.zprofile
-eval "$(/opt/homebrew/bin/brew shellenv)"
-
-brew update
-brew install git node@24 mysql@8.4
-
-echo 'export PATH="/opt/homebrew/opt/node@24/bin:$PATH"' >> ~/.zshrc
-echo 'export PATH="/opt/homebrew/opt/mysql@8.4/bin:$PATH"' >> ~/.zshrc
-source ~/.zshrc
-
-brew services start mysql@8.4
-
-node --version
-npm --version
-mysql --version
-git --version
-```
-
-Then clone RSSMonster, install the client, server, and inference dependencies,
-create all three `.env` files, create the MySQL database, and run:
-
-```bash
-cd server
-npm run db
-```
-
-After the migrations complete successfully, RSSMonster is ready to run locally.
+## 10. Configure and start RSSMonster
+
+Set the database host to `localhost`, the database and username to `rssmonster`
+and the password to the value from step 6 in `server/.env`. Generate independent
+secrets as described in [Configuration]({% link configuration.md %}).
+Follow [manual installation]({% link getting-started.md %}#manual-installation)
+from the repository root to initialize the schema, build the client and start
+the server and workers. For development see [Contributing]({% link contributing.md %}).

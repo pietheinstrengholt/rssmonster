@@ -321,12 +321,3 @@ successful synchronization. Discard unsynchronized changes is a separate confirm
 action that cannot undo accepted server effects. Read/unread and saved/unsaved changes
 work offline; observations, search, live rankings and external media require a connection.
 Storage estimates and Wi-Fi detection are omitted.
-
-### Desktop background refresh
-
-Electron installations offer Background refresh in Automation for the local
-administrator. The profile-wide settings use authenticated Desktop REST routes and
-are persisted outside article preferences. The section follows existing panel,
-form, and capability-gating conventions. The compact activity component polls the
-Desktop activity endpoint; it does not schedule feed fetching. Self-hosted settings
-navigation and reading surfaces do not mount it. See [Desktop](../../../../desktop/README.md#background-refresh-and-desktop-settings).

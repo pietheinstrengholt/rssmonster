@@ -261,9 +261,7 @@ Discovery does not replace `/ready` or capability-specific work calls.
 
 ## Configure inference from any deployment
 
-MySQL servers, SQLite servers, and Desktop use the same server-side connection
-resolver. Inference is optional and runs separately; Desktop does not bundle
-models or an inference process.
+Inference is optional and runs separately from the reader.
 
 Administrators can open **Settings → AI / Inference** to save an HTTP(S) endpoint
 and optional shared secret. Use **Test connection** to check the form without saving, then **Save** to apply it.
@@ -295,23 +293,9 @@ Existing article and semantic skip flags and per-feed preferences remain respect
 
 ### Deployment examples
 
-- Comprehensive MySQL Docker: `INFERENCE_BASE_URL=http://inference:3001`; optionally
-  forward the same `INFERENCE_API_KEY` to server/workers and inference.
-- Remote inference: `INFERENCE_BASE_URL=https://inference.example.internal`; set
-  the matching optional key privately in the environment and use HTTPS across
-  untrusted networks.
-- SQLite server: use either environment variables or Settings. The lightweight
-  Compose profile can forward a remote connection without adding a model container.
-- Desktop: open Settings and save the remote endpoint and optional key. Its embedded
-  Express server uses the same SQLite table, resolver, encryption, and migrations.
-- Any deployment without inference: leave the URL unset and do not save a connection.
+See [optional inference]({% link getting-started.md %}#optional-inference) for local
+and remote endpoints. Leave the URL and saved connection empty to disable inference.
 
-SQLite remains limited to serial user/feed crawling and single optional-job
-concurrency. MySQL full-text search uses a SQLite-compatible fallback. The lightweight
-SQLite and Desktop profiles do not start an AI worker; background article enrichment
-and semantic-label jobs still require an optional-job consumer. Connecting inference
-does not add that worker or remove database concurrency limits. Desktop can use remote
-capabilities such as assistant and Smart Folder generation through the normal server API.
 Existing per-feed analysis/embedding opt-outs are preserved; review them when enabling
 inference for feeds that were added without a connection.
 
@@ -321,8 +305,7 @@ The deployment-level `inference_settings` singleton is separate from user reader
 preferences. Stored keys use AES-256-GCM with a purpose-specific key derived through
 HKDF from `FEVER_CREDENTIAL_SECRET`. Ciphertext is excluded from default model reads
 and serialization. APIs return only `apiKeyConfigured`, never the key or ciphertext.
-Back up the database **and** the stable server secret (Desktop stores it in its existing
-private `secrets.json`). If that secret is rotated or lost, replace/remove the saved
+Back up the database and `FEVER_CREDENTIAL_SECRET`. If that secret is rotated or lost, replace/remove the saved
 inference key. No extra required encryption environment variable is introduced.
 
 API updates explicitly use `apiKeyAction: "keep"`, `"replace"`, or `"remove"`.
@@ -344,12 +327,8 @@ inside the inference service. RSSMonster only discovers their safe metadata.
 
 ### Database upgrades
 
-Run the normal `npm run db` before starting an upgraded server. Docker already does
-this, and Desktop runs the same migration loader automatically. The loader preserves
-existing SequelizeMeta history and accepts both historical CommonJS and new ESM
-migrations, including the singleton table migration. Use `npm run db` rather than
-invoking the older Sequelize CLI migration command directly, which does not discover
-`.mjs` files. Fresh installations have no saved connection row.
+Run `npm run db` before starting the API and workers. Compose does this through
+its migration service. Fresh installations have no saved connection row.
 
 ## Optional shared-secret authentication
 
@@ -566,7 +545,7 @@ is preserved. Assistant reasoning is an optional inference-side
 
 Thinking models can consume a short completion budget before producing their JSON
 answer. For compatible backends that support per-request reasoning control, set
-these independently in `inference/.env` (or the root `.env` with MySQL Compose):
+these independently in `inference/.env` (or the root `.env` with Compose):
 
 ```env
 GENERATION_REASONING_EFFORT=none
@@ -631,7 +610,7 @@ to an address reachable from inference. The example names `ollama` and
 `lmstudio` assume those hosts are resolvable; RSSMonster Compose does not create
 these services.
 
-The MySQL Compose file forwards capability provider, endpoint, key, model, and
+The Compose file forwards capability provider, endpoint, key, model, and
 embedding dimension settings from the root `.env` to **inference only**. Defaults remain local embeddings,
 generation, and classification, with no assistant credentials. Model and
 dimension defaults are resolved by inference according to the selected provider.

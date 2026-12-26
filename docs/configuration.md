@@ -7,7 +7,7 @@ nav_order: 2
 
 # Configuration
 
-> RSSMonster 3.0 development requires a fresh PostgreSQL 18 database. The Docker and Desktop instructions below describe 2.x and cannot start this branch. Use the manual configuration for 3.0.
+> RSSMonster 3.0 requires a fresh PostgreSQL 18 database.
 
 RSSMonster has sensible defaults for a personal installation, but database,
 crawling, security, AI, and recommendation behavior can be configured with
@@ -19,8 +19,6 @@ The configuration file depends on how RSSMonster is run:
 
 - **Default Docker Compose:** create `.env` in the repository root. Compose
   reads it for variable substitution in `docker-compose.yml`.
-- **MySQL Docker Compose:** use the same root `.env` with
-  `docker-compose.mysql.yml`.
 - **Manual server installation:** copy `server/.env.example` to
   `server/.env`. The web, crawl, AI, and webhook workers load this file.
 - **Client:** copy `client/.env.example` to `client/.env`. Variables beginning
@@ -61,60 +59,35 @@ only to the account that runs RSSMonster.
 
 ## Docker Configuration
 
-The supplied Compose files accept these root `.env` values:
+The supplied Compose deployment accepts these root `.env` values:
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `RSSMONSTER_IMAGE` | unset | Complete RSSMonster image reference. When set, it overrides `RSSMONSTER_TAG` and can include a digest. |
-| `RSSMONSTER_TAG` | `latest` | RSSMonster image tag used when `RSSMONSTER_IMAGE` is unset. Use `latest` only for quick starts or deliberate rolling updates. |
+| `RSSMONSTER_TAG` | `3-dev` | Local application image tag when `RSSMONSTER_IMAGE` is unset. |
 | `RSSMONSTER_BIND_ADDRESS` | `127.0.0.1` | Host address on which Docker publishes the application port. |
 | `RSSMONSTER_PORT` | `3000` | Host port mapped to container port 3000. |
 | `JWT_SECRET` | required | Secret used to sign login tokens. |
 | `FEVER_CREDENTIAL_SECRET` | required | Secret used to protect Fever API credentials. Keep it stable after users create credentials. |
 | `TRUST_PROXY` | `false` | Express trusted-proxy setting; see [Proxy and network security](#proxy-and-network-security). |
 | `RSSMONSTER_INTERNAL_HOST_ALLOWLIST` | empty | Explicit exceptions for feeds hosted on private networks. |
+| `POSTGRES_PASSWORD` | required | Bootstrap password for the PostgreSQL administrator. |
+| `DB_DATABASE` | `rssmonster` | Database created on first startup. |
+| `DB_USERNAME` | `rssmonster` | Application role that owns the database. |
+| `DB_PASSWORD` | required | Application role password. |
+| `ENCRYPTION_KEY` | unset | Generate with `openssl rand -base64 32` and preserve with your backup. |
 
-The MySQL Compose file additionally accepts:
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `DB_DATABASE` | `rssmonster` | MySQL database name. |
-| `DB_USERNAME` | `rssmonster` | MySQL application user. |
-| `DB_PASSWORD` | required | Password shared by RSSMonster and the MySQL application user. |
-| `MYSQL_ROOT_PASSWORD` | required | MySQL root password used by the database container. |
-
-Generate secrets with `openssl rand -hex 32`. Use a different value for each
-secret and password.
+Follow the [quick start]({% link getting-started.md %}#quick-start-with-docker)
+to generate separate secrets. Database initialization runs only on an empty
+volume. Changing the environment alone cannot rotate database passwords.
 
 ### Pinning the Docker image
 
-The quick start defaults to `latest` for convenience. Do not use this moving tag
-for unattended production deployments: a later `docker compose pull` can change
-the running application and apply database migrations without selecting a
-specific release first.
-
-The image publishing workflow creates a `sha-` tag for each published source
-revision. Pin that tag in the root `.env`:
-
-```env
-RSSMONSTER_TAG=sha-abcdef0
-```
-
-For cryptographic pinning, use the published manifest digest as the complete
-image reference instead:
-
-```env
-RSSMONSTER_IMAGE=rssmonster/rssmonster@sha256:replace-with-published-digest
-```
-
-`RSSMONSTER_IMAGE` takes precedence over `RSSMONSTER_TAG` and applies to the web,
-crawl-worker, AI-worker, and webhook-worker containers so they always run the same image. Change
-the pin deliberately when updating, review the release or source changes, back
-up the database, and then run `docker compose pull` followed by
-`docker compose up -d` with the applicable Compose file.
-
-See [Backup and Restore]({% link backup-restore.md %}) for consistent SQLite and MySQL
-procedures and guidance on preserving the root `.env` separately.
+Build from the 3.0 checkout during development. For prebuilt candidates set
+`RSSMONSTER_IMAGE` to the tested image reference or digest. Migration, web
+and worker services share this image. Set `RSSMONSTER_INFERENCE_IMAGE`
+separately for [local inference]({% link getting-started.md %}#optional-inference).
+Back up [PostgreSQL and secrets]({% link backup-restore.md %}) before updating.
 
 ## Database
 
@@ -338,8 +311,8 @@ responses, and timeouts.
 | `CRAWL_DUPLICATE_CACHE_DAYS` | `30` | days | Article history loaded into the deterministic duplicate cache. Higher values use more memory and database work. |
 | `CRAWL_RUN_HEARTBEAT_INTERVAL_MS` | `30000` | ms | Renewal interval for an active crawl run's ownership heartbeat. |
 | `CRAWL_RUN_STALE_AFTER_MS` | `120000` | ms | Age after which a missing crawl-run heartbeat is treated as stale. The effective value is at least three heartbeat intervals. |
-| `CRAWL_USER_BATCH_SIZE` | `5` | users | Users crawled concurrently on MySQL. SQLite always uses `1`. |
-| `CRAWL_PARALLELPROCESSFLAG` | `0` | boolean integer | Set to `1` to allow parallel feed processing on MySQL. SQLite always forces `0`. |
+| `CRAWL_USER_BATCH_SIZE` | `5` | users | Users crawled concurrently. |
+| `CRAWL_PARALLELPROCESSFLAG` | `0` | boolean integer | Set to `1` to allow parallel feed processing. |
 | `CRAWL_WORKER_INTERVAL_MS` | `60000` | ms | Delay between dedicated worker polls. Must be a positive integer. |
 | `PROCESSING_JOB_POLL_INTERVAL_MS` | `1000` | ms | Delay when no optional processing work is available. |
 | `PROCESSING_JOB_CONCURRENCY` | `1` | jobs | Maximum optional jobs executed concurrently. |

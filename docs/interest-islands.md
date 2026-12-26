@@ -313,7 +313,7 @@ refreshes scores for your eligible unread articles without waiting for a crawl.
 
 Recommended uses these scores on the next refresh after the job finishes. An
 immediate refresh can still show earlier scores. The AI worker must be running;
-the SQLite Compose profile does not start it automatically.
+Compose starts it automatically.
 
 ### Fast explicit feedback
 
@@ -438,8 +438,7 @@ The previous `parseInt(value, 20)` treated 20 as a radix, not a fallback.
 After profile matching, creation, normal lifecycle archival and duplicate-name
 handling, persistence selects at most this many active Islands in the same
 transaction. It includes retained unmatched active Islands, not just this run's
-profiles. The user row is locked before the persistence read/write sequence;
-SQLite uses an immediate transaction. Concurrent calibrations cannot each claim
+profiles. The user row is locked before the persistence read/write sequence. Concurrent calibrations cannot each claim
 a separate last active slot. Enforcement occurs on calibration, not by a schema
 constraint or a background migration of every existing user.
 

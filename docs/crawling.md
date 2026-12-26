@@ -53,7 +53,7 @@ By default, RSSMonster processes feeds sequentially:
 CRAWL_PARALLELPROCESSFLAG=0
 ```
 
-For MySQL, set the flag to `1` to enable parallel feed workers. The number of
+For PostgreSQL, set the flag to `1` to enable parallel feed workers. The number of
 simultaneous feed workers is bounded by `FEED_PARALLEL_CONCURRENCY`, which
 defaults to `3`:
 
@@ -65,11 +65,9 @@ FEED_PARALLEL_CONCURRENCY=3
 Parallel workers claim feeds one at a time just before processing them. A
 process-wide slot pool also bounds concurrent feeds when multiple user crawls
 are active. `CRAWL_USER_BATCH_SIZE` controls how many users the scheduled
-pipeline crawls concurrently and defaults to `5` on MySQL.
+pipeline crawls concurrently and defaults to `5` on PostgreSQL.
 
-SQLite deliberately overrides these settings: feeds are sequential, user
-batch size is `1`, and feed concurrency is capped at `1`. Do not try to force
-parallel crawling on SQLite. With MySQL, increase concurrency gradually while
+Increase concurrency gradually while
 watching connection usage, crawl duration, timeouts, publisher rate limits,
 and embedding-provider limits.
 
@@ -80,8 +78,8 @@ The principal execution controls are:
 | Variable | Default | Purpose |
 | --- | ---: | --- |
 | `FEED_MAX_COUNT` | `100` | Due feeds claimed per user and crawl invocation. |
-| `CRAWL_USER_BATCH_SIZE` | `5` | Users crawled concurrently on MySQL; SQLite uses `1`. |
-| `CRAWL_PARALLELPROCESSFLAG` | `0` | Enable parallel feed processing on MySQL when set to `1`. |
+| `CRAWL_USER_BATCH_SIZE` | `5` | Users crawled concurrently. |
+| `CRAWL_PARALLELPROCESSFLAG` | `0` | Enable parallel feed processing on PostgreSQL when set to `1`. |
 | `FEED_PARALLEL_CONCURRENCY` | `3` | Maximum simultaneous feed workers in the process. |
 | `FEED_TIMEOUT_MS` | `60000` | Complete processing deadline for one feed. |
 | `FEED_CONNECT_TIMEOUT_MS` | `10000` | TCP/TLS connection deadline for each feed request. |
@@ -92,7 +90,7 @@ The principal execution controls are:
 | `CRAWL_RUN_STALE_AFTER_MS` | `120000` | Missing-heartbeat age at which a crawl run is considered stale; effectively at least three heartbeat intervals. |
 | `CRAWL_WORKER_INTERVAL_MS` | `60000` | Delay between complete worker iterations. |
 | `PROCESSING_JOB_POLL_INTERVAL_MS` | `1000` | Delay between optional-job polls with no available work. |
-| `PROCESSING_JOB_CONCURRENCY` | `1` | Optional jobs executed concurrently; a manually started SQLite AI worker always uses `1`. |
+| `PROCESSING_JOB_CONCURRENCY` | `1` | Optional jobs executed concurrently. |
 | `PROCESSING_JOB_SHUTDOWN_TIMEOUT_MS` | `30000` | Grace period for in-flight optional jobs during shutdown. |
 | `PROCESSING_JOB_REPORT_INTERVAL_MS` | `60000` | Interval for structured optional-queue operational snapshots. |
 | `CRAWL_PRIORITY_LEASE_MS` | `90000` | Renewable database lease used to pause new AI claims during the critical semantic pipeline. |
@@ -142,7 +140,7 @@ cd server
 npm run start:worker
 ```
 
-Run the optional-job consumer separately for MySQL or a manual split topology:
+Run the optional-job consumer separately for manual deployments:
 
 ```bash
 cd server
@@ -157,8 +155,7 @@ claiming, interrupts its poll, and waits up to
 signalled to abort and their fenced leases can recover after expiry. Each
 process closes its own database connections once.
 
-The lightweight SQLite Compose topology starts the crawl and webhook workers
-and keeps AI processing disabled. It does not consume optional processing jobs.
+Compose starts all three workers, including the processing-job consumer.
 
 The web process does not schedule this loop. Keeping the crawler separate
 means a long crawl cannot prevent PM2 from supervising and restarting the web
@@ -240,7 +237,7 @@ pm2 delete rssmonster-dev
 pm2 save
 ```
 
-Keep one scheduled crawl worker. MySQL can safely run more than one AI-worker
+Keep one scheduled crawl worker. PostgreSQL can safely run more than one AI-worker
 instance because claiming uses transactional row locks with `SKIP LOCKED`, but
 start with one process and increase `PROCESSING_JOB_CONCURRENCY` gradually.
 
@@ -321,12 +318,7 @@ worker performs one bounded recovery pass for expired running leases. An
 expired final attempt is dead-lettered; otherwise the job becomes claimable
 again.
 
-SQLite uses a one-connection pool, so a manually started AI worker always
-forces optional concurrency to one regardless of configuration. The SQLite
-Compose profile deliberately does not start that process: SQLite is the
-lightweight local-experimentation option and is not intended for
-database-intensive background AI processing. This omission is an architectural
-constraint, not an incomplete deployment topology. MySQL uses
+PostgreSQL uses
 `rssmonster-ai-worker` and transactional row locks with
 `SKIP LOCKED`, so multiple AI workers sharing the database claim disjoint jobs.
 Increase `PROCESSING_JOB_CONCURRENCY` gradually while watching database, CPU,

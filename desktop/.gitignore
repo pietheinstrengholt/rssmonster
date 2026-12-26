@@ -1,4 +1,0 @@
-dist/
-!package-lock.json
-.stage/
-release/

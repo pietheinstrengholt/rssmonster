@@ -39,8 +39,8 @@ than saying a feature cannot be added or approximated.
 | **Related coverage** | Semantic related articles, Events are built in when semantic processing is enabled | Semantic related-article and Event grouping are not documented as built-in features |
 | **Duplicates and revisions** | Deterministic identity and revision handling plus duplicate analysis are built into processing | Comparable cross-source semantic duplicate/revision analysis is not documented as built in |
 | **Discovery and ranking** | Personalized Recommended, non-personalized Top Stories, Quality, and FeedTrust signals | Predictable feed reading and search; a comparable semantic ranking layer is not documented |
-| **Local semantic processing** | Optional Qwen and ModernBERT models run locally through ONNX and Transformers.js; the documented comprehensive profile uses MySQL | Not part of the documented core design |
-| **Databases** | SQLite or MySQL | PostgreSQL only |
+| **Local semantic processing** | Optional Qwen and ModernBERT models run locally through ONNX and Transformers.js | Not part of the documented core design |
+| **Databases** | PostgreSQL 18 | PostgreSQL only |
 | **Feed portability** | OPML import and export | OPML file and URL import, plus export |
 | **Third-party reader APIs** | Google Reader-compatible and Fever APIs | Google Reader and Fever compatibility plus a native REST API |
 | **Best suited for** | Larger, overlapping collections where grouping and discovery justify more concepts | Readers who value speed of interaction, predictability, and minimalism |
@@ -147,10 +147,8 @@ Miniflux and review them in RSSMonster's import flow. OPML is feed portability,
 not full account migration: bookmarks, read state, preferences, and other
 application-specific data are not promised to transfer.
 
-The [Docker quick start]({{ '/getting-started.html' | relative_url }}#quick-start-with-docker) uses SQLite
-and intentionally leaves inference-backed processing disabled. To evaluate the
-semantic workflow, use the documented
-[comprehensive MySQL deployment]({{ '/getting-started.html' | relative_url }}#comprehensive-mysql-deployment).
+The [Docker quick start]({{ '/getting-started.html' | relative_url }}#quick-start-with-docker) uses PostgreSQL 18.
+Enable [optional inference]({{ '/getting-started.html' | relative_url }}#optional-inference) for semantic discovery.
 The [OPML guide]({{ '/opml.html' | relative_url }}) explains preview and
 duplicate handling.
 

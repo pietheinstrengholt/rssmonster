@@ -21,7 +21,6 @@
         @select="refreshFeeds"
       />
 
-      <DesktopActivity v-if="selectionStore.currentSelection.DesktopEnabled" @details="$emit('open-settings')" />
 
       <FeedRefreshProgress
         v-if="refreshProgress.visible"
@@ -473,7 +472,6 @@ import SidebarCategoryGroup from './SidebarCategoryGroup.vue';
 import SidebarFeedItem from './SidebarFeedItem.vue';
 import SidebarNavItem from './SidebarNavItem.vue';
 import SidebarSectionTitle from './SidebarSectionTitle.vue';
-import DesktopActivity from '../shared/DesktopActivity.vue';
 import FeedRefreshProgress from '../shared/FeedRefreshProgress.vue';
 import { formatCount } from './formatCount.js';
 import { formatTagName } from '../../utils/tags';
@@ -489,7 +487,6 @@ import {
 export default {
   components: {
     FeedRefreshProgress,
-    DesktopActivity,
     SidebarActionButton,
     SidebarCategoryGroup,
     SidebarFeedItem,
@@ -499,7 +496,7 @@ export default {
   props: {
     markVisibleArticlesRead: { type: Function, default: null }
   },
-  emits: ['forceReload', 'logout', 'open-settings'],
+  emits: ['forceReload', 'logout'],
   // This initializes component-owned sidebar activity state.
   data() {
     return {

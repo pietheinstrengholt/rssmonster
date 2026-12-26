@@ -1,57 +1,212 @@
-name: rssmonster
+name: rssmonster-3
+
+x-database: &database
+  DB_DIALECT: postgres
+  DB_HOSTNAME: postgres
+  DB_PORT: 5432
+  DB_DATABASE: ${DB_DATABASE:-rssmonster}
+  DB_USERNAME: ${DB_USERNAME:-rssmonster}
+  DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+
+x-application: &application
+  <<: *database
+  NODE_ENV: production
+  JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+  JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-86400}
+  JWT_REMEMBER_EXPIRES_IN: ${JWT_REMEMBER_EXPIRES_IN:-2592000}
+  FEVER_CREDENTIAL_SECRET: ${FEVER_CREDENTIAL_SECRET:?FEVER_CREDENTIAL_SECRET must be set}
+  ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+  VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+  RSSMONSTER_INTERNAL_HOST_ALLOWLIST: ${RSSMONSTER_INTERNAL_HOST_ALLOWLIST:-}
+  CRAWL_USER_BATCH_SIZE: ${CRAWL_USER_BATCH_SIZE:-5}
+  CRAWL_PARALLELPROCESSFLAG: ${CRAWL_PARALLELPROCESSFLAG:-0}
+  FEED_PARALLEL_CONCURRENCY: ${FEED_PARALLEL_CONCURRENCY:-3}
+  # Feed acquisition only; lowercase host variables take precedence.
+  HTTP_PROXY: ${http_proxy-${HTTP_PROXY:-}}
+  HTTPS_PROXY: ${https_proxy-${HTTPS_PROXY:-}}
+  NO_PROXY: ${no_proxy-${NO_PROXY:-}}
+  FEED_MAX_COUNT: ${FEED_MAX_COUNT:-100}
+  FEED_CONNECT_TIMEOUT_MS: ${FEED_CONNECT_TIMEOUT_MS:-10000}
+  FEED_BODY_TIMEOUT_MS: ${FEED_BODY_TIMEOUT_MS:-30000}
+  FEED_TIMEOUT_MS: ${FEED_TIMEOUT_MS:-60000}
+  TRUST_PROXY: ${TRUST_PROXY:-false}
+  INFERENCE_BASE_URL: ${INFERENCE_BASE_URL:-}
+  INFERENCE_API_KEY: ${INFERENCE_API_KEY:-}
+  INFERENCE_TIMEOUT_MS: ${INFERENCE_TIMEOUT_MS:-120000}
+  INFERENCE_CIRCUIT_FAILURE_THRESHOLD: ${INFERENCE_CIRCUIT_FAILURE_THRESHOLD:-5}
+  INFERENCE_CIRCUIT_COOLDOWN_MS: ${INFERENCE_CIRCUIT_COOLDOWN_MS:-30000}
+  INFERENCE_AI_ENABLED: ${INFERENCE_AI_ENABLED:-}
+  INFERENCE_ASSISTANT_ENABLED: ${INFERENCE_ASSISTANT_ENABLED:-false}
+  ASSISTANT_REASONING_EFFORT: ${ASSISTANT_REASONING_EFFORT:-}
+  SKIP_ARTICLE_CLASSIFICATION_ANALYSIS: ${SKIP_ARTICLE_CLASSIFICATION_ANALYSIS:-false}
+  SKIP_ARTICLE_EMBEDDINGS: ${SKIP_ARTICLE_EMBEDDINGS:-false}
+  SKIP_SEMANTIC_LABELING: ${SKIP_SEMANTIC_LABELING:-false}
+  CRAWL_WORKER_HEALTH_FILE: /app/worker-health/crawl-worker-health.json
+  AI_WORKER_HEALTH_FILE: /app/worker-health/ai-worker-health.json
+
+x-image: &image
+  image: "${RSSMONSTER_IMAGE:-rssmonster/rssmonster:${RSSMONSTER_TAG:-3-dev}}"
+  init: true
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: {max-size: "10m", max-file: "3"}
+
+x-check: &check
+  interval: 10s
+  timeout: 5s
+  retries: 5
+  start_period: 30s
+
+x-runtime: &runtime
+  <<: *image
+  restart: unless-stopped
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+  stop_grace_period: 45s
 
 services:
-  rssmonster:
-    image: "${RSSMONSTER_IMAGE:-rssmonster/rssmonster:${RSSMONSTER_TAG:-latest}}"
-    container_name: rssmonster
+  postgres:
+    image: postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
     restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a separate POSTGRES_PASSWORD}
+      DB_DATABASE: ${DB_DATABASE:-rssmonster}
+      DB_USERNAME: ${DB_USERNAME:-rssmonster}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    configs:
+      - source: create-database
+        target: /docker-entrypoint-initdb.d/01-create-database.sql
+    healthcheck:
+      <<: *check
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
 
+  migrate:
+    <<: *image
+    environment: *database
+    command: ["node", "scripts/migrateDatabase.js"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  rssmonster:
+    <<: *runtime
+    build: .
     ports:
       - "${RSSMONSTER_BIND_ADDRESS:-127.0.0.1}:${RSSMONSTER_PORT:-3000}:3000"
+    environment:
+      <<: *application
+      PORT: 3000
+    volumes:
+      - worker-health:/app/worker-health:ro
+    healthcheck:
+      <<: *check
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r => process.exit(r.ok ? 0 : 1))"]
+
+  rssmonster-worker:
+    <<: *runtime
+    command: ["node", "src/workers/crawlWorker.js"]
+    stop_grace_period: 15m
+    environment:
+      <<: *application
+      CRAWL_WORKER_INTERVAL_MS: ${CRAWL_WORKER_INTERVAL_MS:-60000}
+      CRAWL_PRIORITY_LEASE_MS: ${CRAWL_PRIORITY_LEASE_MS:-90000}
+      CRAWL_PRIORITY_HEARTBEAT_MS: ${CRAWL_PRIORITY_HEARTBEAT_MS:-30000}
+      CRAWL_WORKER_HEALTH_MAX_FAILURES: ${CRAWL_WORKER_HEALTH_MAX_FAILURES:-3}
+      CRAWL_WORKER_HEALTH_MAX_STALE_MS: ${CRAWL_WORKER_HEALTH_MAX_STALE_MS:-900000}
+    volumes:
+      - worker-health:/app/worker-health
+    healthcheck:
+      <<: *check
+      test: ["CMD", "node", "src/workers/checkCrawlWorkerHealth.js"]
+
+  # The job consumer also handles non-model personalization work.
+  rssmonster-ai-worker:
+    <<: *runtime
+    command: ["node", "src/workers/aiWorker.js"]
+    environment:
+      <<: *application
+      PROCESSING_JOB_POLL_INTERVAL_MS: ${PROCESSING_JOB_POLL_INTERVAL_MS:-1000}
+      PROCESSING_JOB_CONCURRENCY: ${PROCESSING_JOB_CONCURRENCY:-1}
+      PROCESSING_JOB_SHUTDOWN_TIMEOUT_MS: ${PROCESSING_JOB_SHUTDOWN_TIMEOUT_MS:-30000}
+      PROCESSING_JOB_REPORT_INTERVAL_MS: ${PROCESSING_JOB_REPORT_INTERVAL_MS:-60000}
+      AI_WORKER_HEALTH_MAX_FAILURES: ${AI_WORKER_HEALTH_MAX_FAILURES:-3}
+      AI_WORKER_HEALTH_MAX_STALE_MS: ${AI_WORKER_HEALTH_MAX_STALE_MS:-900000}
+    volumes:
+      - worker-health:/app/worker-health
+    healthcheck:
+      <<: *check
+      test: ["CMD", "node", "src/workers/checkAiWorkerHealth.js"]
+
+  rssmonster-webhook-worker:
+    <<: *runtime
+    command: ["node", "src/workers/webhookWorker.js"]
+    environment:
+      <<: *database
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+    healthcheck:
+      <<: *check
+      test:
+        - CMD
+        - node
+        - -e
+        - >
+          import('node:fs').then(fs => process.exit(Date.now() - fs.statSync('/tmp/rssmonster-webhook-worker-health.json').mtimeMs < 60000 ? 0 : 1));
+
+  inference:
+    image: "${RSSMONSTER_INFERENCE_IMAGE:-rssmonster/rssmonster-inference:${RSSMONSTER_TAG:-3-dev}}"
+    profiles: [local-ai]
+    build: ./inference
+    restart: unless-stopped
 
     environment:
       NODE_ENV: production
-      PORT: 3000
-
-      # SQLite is for lightweight local experimentation. This profile intentionally
-      # omits the AI worker; use the MySQL profile for database-intensive AI jobs.
-      DB_DIALECT: sqlite
-      DB_STORAGE: /app/data/rssmonster.sqlite
-
-      # Required application secrets.
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
-      FEVER_CREDENTIAL_SECRET: ${FEVER_CREDENTIAL_SECRET:?FEVER_CREDENTIAL_SECRET must be set}
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
-
-      # Optional deployment settings.
-      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-86400}
-      JWT_REMEMBER_EXPIRES_IN: ${JWT_REMEMBER_EXPIRES_IN:-2592000}
-      TRUST_PROXY: ${TRUST_PROXY:-false}
-      RSSMONSTER_INTERNAL_HOST_ALLOWLIST: ${RSSMONSTER_INTERNAL_HOST_ALLOWLIST:-}
-      # Feed acquisition only; lowercase host variables take precedence.
-      HTTP_PROXY: ${http_proxy-${HTTP_PROXY:-}}
-      HTTPS_PROXY: ${https_proxy-${HTTPS_PROXY:-}}
-      NO_PROXY: ${no_proxy-${NO_PROXY:-}}
-      FEED_MAX_COUNT: ${FEED_MAX_COUNT:-100}
-      FEED_CONNECT_TIMEOUT_MS: ${FEED_CONNECT_TIMEOUT_MS:-10000}
-      FEED_BODY_TIMEOUT_MS: ${FEED_BODY_TIMEOUT_MS:-30000}
-      FEED_TIMEOUT_MS: ${FEED_TIMEOUT_MS:-60000}
-      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
-      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
-      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
-
-      # Optional connection to a standalone inference service; Settings can configure it too.
-      INFERENCE_AI_ENABLED: ${INFERENCE_AI_ENABLED:-}
-      INFERENCE_BASE_URL: ${INFERENCE_BASE_URL:-}
+      INFERENCE_HOST: 0.0.0.0
       INFERENCE_API_KEY: ${INFERENCE_API_KEY:-}
-      SKIP_ARTICLE_CLASSIFICATION_ANALYSIS: ${SKIP_ARTICLE_CLASSIFICATION_ANALYSIS:-false}
-      SKIP_ARTICLE_EMBEDDINGS: ${SKIP_ARTICLE_EMBEDDINGS:-false}
-      SKIP_SEMANTIC_LABELING: ${SKIP_SEMANTIC_LABELING:-false}
-      CRAWL_WORKER_HEALTH_FILE: /app/worker-health/crawl-worker-health.json
+      INFERENCE_PORT: 3001
+      INFERENCE_MODEL_CACHE_DIR: /app/models
+      INFERENCE_DEBUG: "false"
+
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-local}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-}
+      EMBEDDING_BASE_URL: ${EMBEDDING_BASE_URL:-}
+      EMBEDDING_API_KEY: ${EMBEDDING_API_KEY:-}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-}
+      EMBEDDING_MAX_BATCH_SIZE: 8
+      EMBEDDING_QUEUE_MAX_PENDING: ${EMBEDDING_QUEUE_MAX_PENDING:-4}
+
+      GENERATION_PROVIDER: ${GENERATION_PROVIDER:-local}
+      GENERATION_MODEL: ${GENERATION_MODEL:-}
+      GENERATION_BASE_URL: ${GENERATION_BASE_URL:-}
+      GENERATION_API_KEY: ${GENERATION_API_KEY:-}
+      GENERATION_REASONING_EFFORT: ${GENERATION_REASONING_EFFORT:-}
+      GENERATION_ARTICLE_MODEL: ${GENERATION_ARTICLE_MODEL:-}
+      GENERATION_SMART_FOLDER_MODEL: ${GENERATION_SMART_FOLDER_MODEL:-}
+      GENERATION_FEED_REDISCOVERY_MODEL: ${GENERATION_FEED_REDISCOVERY_MODEL:-}
+      GENERATION_DTYPE: q4
+      GENERATION_QUEUE_MAX_PENDING: ${GENERATION_QUEUE_MAX_PENDING:-4}
+
+      ASSISTANT_PROVIDER: ${ASSISTANT_PROVIDER:-}
+      ASSISTANT_MODEL: ${ASSISTANT_MODEL:-}
+      ASSISTANT_BASE_URL: ${ASSISTANT_BASE_URL:-}
+      ASSISTANT_API_KEY: ${ASSISTANT_API_KEY:-}
+      OPENAI_OMIT_TEMPERATURE: ${OPENAI_OMIT_TEMPERATURE:-false}
+
+      CLASSIFICATION_PROVIDER: ${CLASSIFICATION_PROVIDER:-local}
+      CLASSIFICATION_MODEL: ${CLASSIFICATION_MODEL:-}
+      CLASSIFICATION_BASE_URL: ${CLASSIFICATION_BASE_URL:-}
+      CLASSIFICATION_API_KEY: ${CLASSIFICATION_API_KEY:-}
+      CLASSIFICATION_REASONING_EFFORT: ${CLASSIFICATION_REASONING_EFFORT:-}
+      MODERNBERT_DTYPE: q8
+      MODERNBERT_QUEUE_MAX_PENDING: ${MODERNBERT_QUEUE_MAX_PENDING:-4}
 
     volumes:
-      - rssmonster-data:/app/data
-      - rssmonster-worker-health:/app/worker-health:ro
+      - inference-model-cache:/app/models
 
     init: true
 
@@ -70,106 +225,24 @@ services:
         - node
         - -e
         - >
-          fetch('http://127.0.0.1:3000/api/health')
+          fetch('http://127.0.0.1:3001/ready', {headers: process.env.INFERENCE_API_KEY ? {'X-Inference-API-Key': process.env.INFERENCE_API_KEY} : {}})
           .then(response => process.exit(response.ok ? 0 : 1))
           .catch(() => process.exit(1))
-      interval: 30s
+      interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 60s
+      start_period: 10m
 
-  rssmonster-worker:
-    image: "${RSSMONSTER_IMAGE:-rssmonster/rssmonster:${RSSMONSTER_TAG:-latest}}"
-    container_name: rssmonster-worker
-    restart: unless-stopped
-
-    depends_on:
-      rssmonster:
-        condition: service_healthy
-        restart: true
-
-    command:
-      - npm
-      - run
-      - start:worker
-
-    environment:
-      NODE_ENV: production
-      # Crawl-only by design. SQLite optional-job concurrency is limited to one,
-      # and this lightweight profile does not start rssmonster-ai-worker.
-      DB_DIALECT: sqlite
-      DB_STORAGE: /app/data/rssmonster.sqlite
-      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
-      FEVER_CREDENTIAL_SECRET: ${FEVER_CREDENTIAL_SECRET:?FEVER_CREDENTIAL_SECRET must be set}
-      RSSMONSTER_INTERNAL_HOST_ALLOWLIST: ${RSSMONSTER_INTERNAL_HOST_ALLOWLIST:-}
-      # Feed acquisition only; lowercase host variables take precedence.
-      HTTP_PROXY: ${http_proxy-${HTTP_PROXY:-}}
-      HTTPS_PROXY: ${https_proxy-${HTTPS_PROXY:-}}
-      NO_PROXY: ${no_proxy-${NO_PROXY:-}}
-      FEED_MAX_COUNT: ${FEED_MAX_COUNT:-100}
-      FEED_CONNECT_TIMEOUT_MS: ${FEED_CONNECT_TIMEOUT_MS:-10000}
-      FEED_BODY_TIMEOUT_MS: ${FEED_BODY_TIMEOUT_MS:-30000}
-      FEED_TIMEOUT_MS: ${FEED_TIMEOUT_MS:-60000}
-      INFERENCE_AI_ENABLED: ${INFERENCE_AI_ENABLED:-}
-      INFERENCE_BASE_URL: ${INFERENCE_BASE_URL:-}
-      INFERENCE_API_KEY: ${INFERENCE_API_KEY:-}
-      SKIP_ARTICLE_CLASSIFICATION_ANALYSIS: ${SKIP_ARTICLE_CLASSIFICATION_ANALYSIS:-false}
-      SKIP_ARTICLE_EMBEDDINGS: ${SKIP_ARTICLE_EMBEDDINGS:-false}
-      SKIP_SEMANTIC_LABELING: ${SKIP_SEMANTIC_LABELING:-false}
-      CRAWL_WORKER_HEALTH_FILE: /app/worker-health/crawl-worker-health.json
-      CRAWL_WORKER_HEALTH_MAX_FAILURES: ${CRAWL_WORKER_HEALTH_MAX_FAILURES:-3}
-      CRAWL_WORKER_HEALTH_MAX_STALE_MS: ${CRAWL_WORKER_HEALTH_MAX_STALE_MS:-900000}
-
-    volumes:
-      - rssmonster-data:/app/data
-      - rssmonster-worker-health:/app/worker-health
-
-    init: true
-
-    security_opt:
-      - no-new-privileges:true
-
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - src/workers/checkCrawlWorkerHealth.js
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 2m
-
-  rssmonster-webhook-worker:
-    image: "${RSSMONSTER_IMAGE:-rssmonster/rssmonster:${RSSMONSTER_TAG:-latest}}"
-    container_name: rssmonster-webhook-worker
-    restart: unless-stopped
-    depends_on:
-      rssmonster:
-        condition: service_healthy
-        restart: true
-    command: [npm, run, start:webhook-worker]
-    environment:
-      NODE_ENV: production
-      DB_DIALECT: sqlite
-      DB_STORAGE: /app/data/rssmonster.sqlite
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
-    volumes:
-      - rssmonster-data:/app/data
-    init: true
-    security_opt:
-      - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
+configs:
+  create-database:
+    content: |
+      \getenv role DB_USERNAME
+      \getenv password DB_PASSWORD
+      \getenv database DB_DATABASE
+      CREATE ROLE :"role" LOGIN PASSWORD :'password';
+      CREATE DATABASE :"database" OWNER :"role";
 
 volumes:
-  rssmonster-data:
-  rssmonster-worker-health:
+  postgres-data:
+  worker-health:
+  inference-model-cache:

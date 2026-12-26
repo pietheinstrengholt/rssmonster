@@ -12,8 +12,7 @@ server.
 
 - [Server Settings]({% link server-settings.md %}) covers registration, SMTP, OIDC,
   Web Push, and crawl overrides in the administrator UI.
-- [Backup and Restore]({% link backup-restore.md %}) provides procedures for the SQLite
-  and MySQL Docker Compose profiles, including secrets and verification.
+- [Backup and Restore]({% link backup-restore.md %}) covers PostgreSQL, secrets and verification.
 - [Server Jobs]({% link server-jobs.md %}) lists every npm command exposed by the server,
   including tests, database tasks, semantic maintenance, and repair utilities.
 - [Crawling]({% link crawling.md %}) explains feed scheduling, concurrency, safety limits,

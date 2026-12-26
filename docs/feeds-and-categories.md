@@ -49,7 +49,7 @@ from submitted usernames and passwords when validating or saving a feed. Leading
 and internal whitespace is preserved. The password is masked; the eye button
 toggles its visibility. RSSMonster uses the credentials during validation, feed discovery, initial retrieval, and
 subsequent manual or scheduled crawls. Scheduled crawling is available in server
-deployments; the desktop app uses manual refresh.
+deployments.
 
 Keep credentials separate from the URL. Enter a URL such as
 `https://example.com/private/feed.xml`, then fill in the authentication fields.

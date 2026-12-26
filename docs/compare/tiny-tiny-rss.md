@@ -26,7 +26,7 @@ This table reflects current official documentation as of **2 September 2026**.
 | Area | RSSMonster | Tiny Tiny RSS |
 |:--|:--|:--|
 | **Project philosophy** | RSS-first reading with optional semantic organization and explainable rankings | Flexible, power-user feed management driven by configuration, filters, scoring, and plug-ins |
-| **Self-hosting** | Docker Compose with SQLite or a comprehensive MySQL profile | Docker is the main recommended installation path; non-Docker support may be limited |
+| **Self-hosting** | Docker Compose with PostgreSQL 18 | Docker is the main recommended installation path; non-Docker support may be limited |
 | **Development model** | Versioned application development | Continuous development from the stable `main` branch; users are encouraged to stay current |
 | **Interface** | Responsive modes including a three-pane desktop Reader view | Web interface with themes, keyboard shortcuts, folders, labels, tags, and special feeds |
 | **Feed automation** | Rules plus reusable Smart Folder queries | Ordered regular-expression filters can delete, mark read, star, tag, label, publish, score, or invoke a plug-in |
@@ -34,7 +34,7 @@ This table reflects current official documentation as of **2 September 2026**.
 | **Duplicates and revisions** | Deterministic identity/revision handling plus cross-source duplicate analysis | Built-in deduplication, including perceptual hashing for images |
 | **Story organization** | Semantic related articles, Events and Interest Islands | Traditional feed/folder/tag organization; semantic Event grouping are not documented |
 | **Ranking** | Quality, personalized Recommended, and non-personalized Top Stories with inspectable signals | User-authored filters can modify a visible numeric score used in sorting |
-| **Database topology** | SQLite or MySQL | The recommended multi-container installation uses PostgreSQL |
+| **Database topology** | PostgreSQL 18 | The recommended multi-container installation uses PostgreSQL |
 | **External clients** | Fever, Google Reader-compatible, and native APIs | Native stateful JSON API; Google Reader and Fever compatibility are available through third-party plug-ins |
 | **Best suited for** | Readers who want semantic relationships alongside conventional feeds | Power users who want deep, explicit control through filters, scoring, configuration, and plug-ins |
 

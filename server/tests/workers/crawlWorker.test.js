@@ -222,7 +222,7 @@ describe('crawl worker', () => {
     await workerPromise;
   });
 
-  it('manual wake interrupts a scheduled delay without overlapping an active cycle', async () => {
+  it('scheduled iterations wait for the full delay without overlapping an active cycle', async () => {
     vi.useFakeTimers();
     let runs = 0;
     let release;
@@ -248,11 +248,9 @@ describe('crawl worker', () => {
       expect(runs).toBe(1);
       await vi.advanceTimersByTimeAsync(299999);
       expect(runs).toBe(1);
-      worker.wake();
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(1);
       expect(runs).toBe(2);
-      worker.wake(); worker.wake();
-      await vi.advanceTimersByTimeAsync(0);
+      await vi.advanceTimersByTimeAsync(600000);
       expect(runs).toBe(2);
       release();
       await vi.advanceTimersByTimeAsync(0);

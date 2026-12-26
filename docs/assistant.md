@@ -65,10 +65,9 @@ and feed rediscovery do not require this key when configured with Qwen and
 ModernBERT. Chat is an independent optional capability; enabling it does not
 schedule background summaries, inferred tags, or article scoring.
 
-For the comprehensive MySQL Compose profile, put the assistant values and
-`INFERENCE_ASSISTANT_ENABLED=true` in the repository-root `.env`; that profile
-already forwards each value to the responsible service. Recreate it with
-`docker compose -f docker-compose.mysql.yml up -d`. For source installations,
+For local inference with Compose, put the assistant values and
+`INFERENCE_ASSISTANT_ENABLED=true` in the repository-root `.env`. Recreate
+with `docker compose up -d --wait --pull never --no-build`. For source installations,
 restart inference and the server. The client learns chat availability from the
 server, so these server-side flags do not require a client rebuild.
 

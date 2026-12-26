@@ -157,16 +157,6 @@ Then recreate the application container so it receives the new environment:
 docker compose up -d --force-recreate rssmonster
 ```
 
-When starting the MySQL profile with an explicit Compose file, include the
-override explicitly as well:
-
-```bash
-docker compose \
-  -f docker-compose.mysql.yml \
-  -f docker-compose.override.yml \
-  up -d --force-recreate rssmonster
-```
-
 When using `SMTP_PASSWORD_FILE`, also mount the secret file into the container
 and set `SMTP_PASSWORD_FILE` to that in-container path. Do not configure
 `SMTP_PASSWORD` at the same time.

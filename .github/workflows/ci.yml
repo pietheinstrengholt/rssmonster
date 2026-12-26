@@ -85,18 +85,17 @@ jobs:
           name: inference
           fail_ci_if_error: true
 
-      - name: Validate Docker Compose configurations
-        env:
-          JWT_SECRET: ci-jwt-secret
-          FEVER_CREDENTIAL_SECRET: ci-fever-credential-secret
-          DB_PASSWORD: ci-database-password
-          MYSQL_ROOT_PASSWORD: ci-root-database-password
-        run: |
-          docker compose -f docker-compose.yml config > /dev/null
-          docker compose -f docker-compose.mysql.yml config > /dev/null
-
       - name: Build inference Docker image
         run: docker build -t rssmonster-inference:ci ./inference
+
+  deployment:
+    name: PostgreSQL deployment and restore
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash -n deploy.sh
+      - run: docker build -t rssmonster/rssmonster:3-dev .
+      - run: bash scripts/test-compose.sh
 
   client:
     name: Client

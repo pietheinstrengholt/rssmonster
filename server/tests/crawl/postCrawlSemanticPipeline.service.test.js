@@ -64,8 +64,7 @@ describe('runPostCrawlSemanticPipeline', () => {
     mocked.runHotArticleReconciliation.mockReset().mockResolvedValue({});
   });
 
-  it('runs the shared semantic stages after a manual desktop crawl', async () => {
-    vi.stubEnv('RSSMONSTER_MODE', 'desktop');
+  it('runs the shared semantic stages after a manual crawl', async () => {
     mocked.embedArticles.mockResolvedValue({ embeddedCount: 1 });
     mocked.markDuplicateArticlesForUser.mockResolvedValue({});
     mocked.runIncrementalEventsForUser.mockResolvedValue({});

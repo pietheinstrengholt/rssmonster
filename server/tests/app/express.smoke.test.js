@@ -23,7 +23,7 @@ describe('Express smoke test', () => {
     await sequelize.authenticate();
   }, 50_000);
 
-  it('does not expose Desktop lifecycle routes in self-hosted mode', async () => {
+  it('returns 404 for retired desktop routes', async () => {
     const res = await request(app).get('/api/desktop/settings');
     expect(res.status).toBe(404);
   });

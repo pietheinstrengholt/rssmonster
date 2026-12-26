@@ -34,7 +34,7 @@ This table reflects built-in or officially documented behavior as of
 | **Filtering and saved views** | Per-feed item filters restrict incoming entries; advanced search expressions power reusable Smart Folders | Source filters can restrict incoming items; streams can be viewed by source or tag |
 | **Story organization** | Related articles, duplicates, Events and Interest Islands when semantic processing is enabled | Source and tag organization; a comparable semantic story hierarchy is not documented |
 | **Ranking** | Optional Quality, Recommended, and Top Stories modes with inspectable signals | A traditional stream; comparable built-in semantic rankings are not documented |
-| **Databases** | SQLite or MySQL | SQLite, MySQL, or PostgreSQL |
+| **Databases** | PostgreSQL 18 | SQLite, MySQL, or PostgreSQL |
 | **Local semantic processing** | Optional small Qwen and ModernBERT models through ONNX and Transformers.js | Not part of the documented core approach |
 | **Portability and API** | OPML import/export, Fever, Google Reader-compatible, and native APIs | OPML import/export and a RESTful JSON API |
 | **Project direction** | Active development across RSS and semantic organization | Maintained in limited spare time, with maintenance prioritized over new features |

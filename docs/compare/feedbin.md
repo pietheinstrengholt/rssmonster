@@ -60,8 +60,8 @@ not a compromise to dismiss.
 
 RSSMonster is for someone who explicitly wants self-hosting. Feeds, reading
 history, models, and processing can remain within infrastructure the operator
-controls. The lightweight Docker profile uses SQLite; the comprehensive MySQL
-profile adds local Qwen embeddings and generation plus ModernBERT
+controls. Compose uses PostgreSQL 18. Optional local inference adds
+Qwen embeddings and generation plus ModernBERT
 classification. Operating that stack is the user's responsibility.
 
 RSSMonster also experiments at a different layer. Related reporting becomes
@@ -81,7 +81,7 @@ RSSMonster: deploy -> configure and operate -> read and shape the system
 ```
 
 Control creates options, not automatic advantages. RSSMonster operators can
-choose SQLite or MySQL, inspect ranking signals, and run small models locally.
+choose PostgreSQL 18, inspect ranking signals, and run small models locally.
 They must also handle availability, storage, upgrades, backups, and inference
 capacity. Feedbin customers trade that infrastructure control for a maintained
 service and a recurring subscription.
@@ -107,7 +107,7 @@ do not want ranking may find Feedbin's narrower promise more appealing.
 - Duplicate coverage, Events and Interest Islands address your reading
   problem.
 - You want to experiment with explainable Recommended and Top Stories modes.
-- SQLite and MySQL deployment choices fit your environment.
+- A PostgreSQL 18 deployment fits your environment.
 - You accept responsibility for operating and updating the service.
 
 ## Conclusion

@@ -139,9 +139,8 @@ npm run feedtrust
 
 ## Can I use RSSMonster without AI?
 
-Yes. The default SQLite Docker profile supports basic reading without running
-the AI worker. For background analysis and semantic features, use the MySQL
-profile and configure inference. See [Configuration]({% link configuration.md %}).
+Yes. The standard deployment runs without inference. For background analysis
+and semantic features, configure [inference]({% link getting-started.md %}#optional-inference).
 
 ## Why is my briefing or recommendation list empty?
 

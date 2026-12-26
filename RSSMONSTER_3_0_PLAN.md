@@ -42,7 +42,7 @@ Two isolated PostgreSQL 18.6 installations succeeded on Linux amd64. The final c
 
 After retiring 2.x migration tests, MySQL passed 4,416 tests with eight PostgreSQL-only skips and two existing TODOs. SQLite passed 566 with nine skips. Server lint passed with one existing unused import warning. The before/after MySQL semantic traces matched in both batches apart from timing. Preserve the ignored local reports separately.
 
-Existing Electron and 2.x Compose startup paths depend on retired databases and cannot run this branch. Their removal and replacement remain in Phase 3.
+Phase 3 replaces the 2.x deployment paths.
 
 ## 2. Prove a fresh installation and application parity
 
@@ -62,16 +62,20 @@ The final local CI command passed 4,395 server coverage tests with 93.93% line c
 - PostgreSQL 18.6 on Linux amd64, Node 22.23.2 and npm 10.9.8. Two empty installations retained identical catalog, ledger and bootstrap snapshots on restart. The application role owned the test database without cluster privileges. Its attempt on the admin-owned database failed before any migration was applied.
 - The [installation script](scripts/test-postgres-candidate.sh) runs migration tests and an [unseeded application smoke test](server/tests/app/postgres.smoke.test.js) before optional taxonomy seeding. The smoke test uses a controlled Feed and reloads the application with a fresh connection pool. A separate two-process check persisted read and saved state and returned two duplicate receipts after a new login.
 - The local MySQL 8.0 and PostgreSQL 18.6 traces used identical fixtures, model and vector fingerprints. Both produced 128 then 267 Events, identical memberships and 20 active Islands in both snapshots. The second batch reused 47 Events for 196 Articles. Of the 160 held-out Articles, 91 scored positive, 28 negative and 41 neutral in each run. Recommended coverage stayed at 100%. The largest absolute Recommended score change was below 0.000001. Processing took 89.95 s and 65.07 s respectively on these local test instances. These timings do not establish production throughput.
-- Phase 3 still owns the removal of Electron and replacement of the 2.x deployment profiles.
 
 ## 3. Retire Electron and consolidate deployment
 
-- [ ] Remove desktop/, desktop-release.yml, packaging dependencies, download links, desktop-only runtime paths and release checks. Inspect client feature detection before deleting shared code. Preserve desktop browser layouts, keyboard navigation and PWA installation.
-- [ ] Replace both Compose configurations with one PostgreSQL deployment. Provide a standard reader with scheduled crawling and optional AI services. Account for webhook and email processing, remote inference and local inference. Document which processes run in each configuration.
-- [ ] Align Dockerfile, deploy.sh, process configuration, health checks and CI. Ensure one migration step completes before API and workers become ready. Confirm clean failure when PostgreSQL is unavailable. Use persistent storage and document connection limits across worker pools.
-- [ ] Test Compose configuration, build images and boot with new volumes. Exercise standard and AI configurations, restart with existing volumes, interrupt a worker, restore a backup into a separate instance and verify accounts, Articles and jobs. Run the complete validation matrix below.
+- [x] Remove desktop/, desktop-release.yml, packaging dependencies, download links, desktop-only runtime paths and release checks. Inspect client feature detection before deleting shared code. Preserve desktop browser layouts, keyboard navigation and PWA installation.
+- [x] Replace both Compose configurations with one PostgreSQL deployment. Provide a standard reader with scheduled crawling and optional AI services. Account for webhook and email processing, remote inference and local inference. Document which processes run in each configuration.
+- [x] Align Dockerfile, deploy.sh, process configuration, health checks and CI. Ensure one migration step completes before API and workers become ready. Confirm clean failure when PostgreSQL is unavailable. Use persistent storage and document connection limits across worker pools.
+- [x] Test Compose configuration, build images and boot with new volumes. Exercise standard and AI configurations, restart with existing volumes, interrupt a worker, restore a backup into a separate instance and verify accounts, Articles and jobs. Run the complete validation matrix below.
 
 **Exit** — a clean checkout runs from the documented instructions without Electron or old database drivers. A restored instance passes the same smoke tests. Review deployment and release workflows before proceeding.
+
+### Phase 3 verification
+
+- `docker build -t rssmonster/rssmonster:3-dev .` followed by `bash scripts/test-compose.sh` exercises startup failures, fresh installation, worker restart, volume reuse and independent PostgreSQL restore. Each successful boot verifies login, a saved Article and a pending processing job.
+- Local Linux amd64 validation also exercised `local-ai` with cached models and checked readiness from the API. The release workflow retains amd64 and arm64 targets. Publication and production deployment remain separate manual actions.
 
 ## 4. Measure PostgreSQL performance and improve search
 

@@ -9,11 +9,12 @@ RUN npm ci --omit=dev
 
 COPY src ./src
 
-RUN mkdir -p /app/models \
+RUN chmod -R a+rX src package.json \
+    && mkdir -p /app/models \
     && chown node:node /app/models
 
 USER node
 
 EXPOSE 3001
 
-CMD ["npm", "run", "start"]
+CMD ["node", "src/index.js"]

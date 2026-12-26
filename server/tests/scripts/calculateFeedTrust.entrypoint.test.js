@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import db from '../../models/index.js';
 
-it('can be imported without a CLI script argument, as in a packaged Electron launch', async () => {
+it('can be imported without a CLI script argument', async () => {
   const originalArgv = process.argv;
   const findFeeds = vi.spyOn(db.Feed, 'findAll');
   try {

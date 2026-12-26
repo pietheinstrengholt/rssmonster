@@ -40,9 +40,9 @@ and future releases; it does not mean that a workflow is impossible.
 | **Related coverage** | Semantic similarity, related articles, Events are built in when semantic processing is enabled | Semantic related-article and Event grouping are not documented as built-in features |
 | **Duplicates and revisions** | Deterministic identity and revision handling plus duplicate analysis are built into article processing | Comparable cross-source semantic duplicate/revision analysis is not documented as built in |
 | **Discovery and ranking** | Personalized Recommended, non-personalized Top Stories, Quality, and FeedTrust signals are inspectable | Advanced filtering and saved queries; a comparable built-in semantic ranking layer is not documented |
-| **Local semantic processing** | Optional small local models through ONNX and Transformers.js; the documented comprehensive profile uses MySQL | Not part of the documented core approach; extensions can add other forms of processing |
+| **Local semantic processing** | Optional small local models through ONNX and Transformers.js | Not part of the documented core approach; extensions can add other forms of processing |
 | **Extensions and themes** | Light and dark modes are built in; no comparable extension ecosystem is documented | A major strength, with built-in themes plus official and community extensions |
-| **Databases** | SQLite or MySQL | SQLite, MariaDB/MySQL, or PostgreSQL |
+| **Databases** | PostgreSQL 18 | SQLite, MariaDB/MySQL, or PostgreSQL |
 | **Feed portability** | OPML import and export | OPML import and export |
 | **Third-party reader APIs** | Google Reader-compatible and Fever APIs | Google Reader-compatible and Fever APIs |
 
@@ -127,10 +127,8 @@ from FreshRSS and reviewed during RSSMonster's import flow. OPML moves feed
 subscriptions and category structure; it is not a complete account migration
 and does not transfer every preference or article state.
 
-Use the [Docker quick start]({{ '/getting-started.html' | relative_url }}#quick-start-with-docker) for the
-lightweight SQLite profile. Semantic discovery and local model processing
-require the more comprehensive
-[MySQL deployment]({{ '/getting-started.html' | relative_url }}#comprehensive-mysql-deployment).
+The [Docker quick start]({{ '/getting-started.html' | relative_url }}#quick-start-with-docker) uses PostgreSQL 18.
+Enable [optional inference]({{ '/getting-started.html' | relative_url }}#optional-inference) for semantic discovery.
 See [OPML Import and Export]({{ '/opml.html' | relative_url }}) before moving a
 large subscription list.
 

@@ -102,8 +102,7 @@ duplicate/filter rules, and persists results. Optional processing adds analysis,
 vectors, and semantic organization. Work is split across web, crawl-worker, and
 AI-worker processes; see [How RSSMonster Works]({% link how-rssmonster-works.md %}).
 
-The default SQLite deployment is a lightweight reader. The MySQL deployment
-supports the background AI workflow. Per-feed switches cannot override disabled
+Configure inference for background AI processing. Per-feed switches cannot override disabled
 server capabilities. Model choice and provider availability affect semantic
 results, so inspect the [configuration]({% link configuration.md %}) before interpreting
 missing summaries or recommendations as missing articles.

@@ -56,3 +56,16 @@ coverage
 *.log
 tmp
 .cache
+
+# Keep local databases, secrets, generated reports and vectors out of image layers.
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/coverage
+**/.cache
+**/*.sqlite*
+server/data
+server/tests
+server/cert
+client/tests

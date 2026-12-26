@@ -17,11 +17,13 @@ INFERENCE_ENV_FILE="$INFERENCE_DIR/.env"
 PM2_WEB_APP_NAME="rssmonster-web"
 PM2_WORKER_APP_NAME="rssmonster-worker"
 PM2_AI_WORKER_APP_NAME="rssmonster-ai-worker"
+PM2_WEBHOOK_WORKER_APP_NAME="rssmonster-webhook-worker"
 PM2_INFERENCE_APP_NAME="rssmonster-inference"
 PM2_APP_NAMES=(
   "$PM2_WEB_APP_NAME"
   "$PM2_WORKER_APP_NAME"
   "$PM2_AI_WORKER_APP_NAME"
+  "$PM2_WEBHOOK_WORKER_APP_NAME"
   "$PM2_INFERENCE_APP_NAME"
 )
 OBSOLETE_PM2_APP_NAME="rssmonster-dev"
@@ -243,12 +245,14 @@ on_error() {
     pm2 describe "$PM2_WEB_APP_NAME" || true
     pm2 describe "$PM2_WORKER_APP_NAME" || true
     pm2 describe "$PM2_AI_WORKER_APP_NAME" || true
+    pm2 describe "$PM2_WEBHOOK_WORKER_APP_NAME" || true
     pm2 describe "$PM2_INFERENCE_APP_NAME" || true
     echo
     echo "Recent PM2 logs:"
     pm2 logs "$PM2_WEB_APP_NAME" --lines 50 --nostream || true
     pm2 logs "$PM2_WORKER_APP_NAME" --lines 50 --nostream || true
     pm2 logs "$PM2_AI_WORKER_APP_NAME" --lines 50 --nostream || true
+    pm2 logs "$PM2_WEBHOOK_WORKER_APP_NAME" --lines 50 --nostream || true
     pm2 logs "$PM2_INFERENCE_APP_NAME" --lines 50 --nostream || true
 
     if [[ "$PM2_MUTATED" == true ]]; then
@@ -505,9 +509,9 @@ cd "$APP_DIR"
 mkdir -p logs
 log "Clearing PM2 logs"
 run_with_timeout 1m pm2 flush
-log "PM2 reload started for web, crawl worker, and AI worker"
-run_pm2_mutation "reload web, crawl worker, and AI worker" 20m pm2 startOrReload "$ECOSYSTEM_FILE" --only "$PM2_WEB_APP_NAME,$PM2_WORKER_APP_NAME,$PM2_AI_WORKER_APP_NAME" --env production --update-env
-log "PM2 reload completed for web, crawl worker, and AI worker"
+log "PM2 reload started for web, crawl, AI and webhook workers"
+run_pm2_mutation "reload web, crawl, AI and webhook workers" 20m pm2 startOrReload "$ECOSYSTEM_FILE" --only "$PM2_WEB_APP_NAME,$PM2_WORKER_APP_NAME,$PM2_AI_WORKER_APP_NAME,$PM2_WEBHOOK_WORKER_APP_NAME" --env production --update-env
+log "PM2 reload completed for web, crawl, AI and webhook workers"
 
 if [[ "$INFERENCE_CHANGED" == true ]]; then
   log "PM2 reload started for inference"
@@ -549,10 +553,19 @@ fi
 log "Health verification completed for RSSMonster web"
 
 log "Health verification started for inference"
+INFERENCE_KEY="$(read_env_value INFERENCE_API_KEY "" "$INFERENCE_ENV_FILE")"
+inference_health() {
+  if [[ -n "$INFERENCE_KEY" ]]; then
+    printf 'X-Inference-API-Key: %s\n' "$INFERENCE_KEY" |
+      curl --silent --fail --max-time 5 --header @- "$INFERENCE_HEALTHCHECK_URL"
+  else
+    curl --silent --fail --max-time 5 "$INFERENCE_HEALTHCHECK_URL"
+  fi
+}
 INFERENCE_HEALTHCHECK_PASSED=false
 for ((attempt = 1; attempt <= INFERENCE_HEALTHCHECK_ATTEMPTS; attempt++)); do
   INFERENCE_HEALTH_RESPONSE="$(
-    curl --silent --show-error --fail --max-time 5 "$INFERENCE_HEALTHCHECK_URL" 2>/dev/null || true
+    inference_health || true
   )"
   if INFERENCE_HEALTH_RESPONSE="$INFERENCE_HEALTH_RESPONSE" node <<'NODE'
 const response = JSON.parse(process.env.INFERENCE_HEALTH_RESPONSE || '{}');

@@ -32,7 +32,7 @@ This table reflects current official documentation as of **2 September 2026**.
 | **Customization** | Application settings and query-driven views | Custom CSS and JavaScript plus extensive server configuration |
 | **Story organization** | Related articles, duplicates/revisions, Events and Interest Islands | Traditional feed/category organization; comparable semantic story grouping is not documented |
 | **Ranking** | Optional Quality, Recommended, and Top Stories modes with inspectable signals | Conventional feed ordering; user rules automate read state rather than semantic ranking |
-| **Databases** | SQLite or MySQL | Embedded H2, PostgreSQL, MySQL, or MariaDB |
+| **Databases** | PostgreSQL 18 | Embedded H2, PostgreSQL, MySQL, or MariaDB |
 | **Distribution** | Container images | Container images plus native executables and JVM packages for supported database targets |
 | **Portability and clients** | OPML, Fever, Google Reader-compatible, and native APIs | OPML, REST, Fever, and Google Reader APIs |
 | **Best suited for** | Large overlapping collections where story-level structure is useful | A familiar reader with broad deployment and database choices |

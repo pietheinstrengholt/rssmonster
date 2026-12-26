@@ -73,14 +73,15 @@ npm run lint
 ```
 
 Server integration tests need an isolated test database and matching test
-configuration; consult `.github/workflows/ci.yml` for MySQL and SQLite setup.
+configuration; consult `.github/workflows/ci.yml` for PostgreSQL setup.
 Do not point tests, migrations, seeds, semantic rebuilds, or fixture generators
 at a production database. The [npm command reference]({% link npm-commands.md %})
 describes focused test filters, semantic fixtures, and commands that change data.
 
-CI runs separate server/MySQL, server/SQLite, inference, and client jobs. The
-inference job also validates both Compose configurations and builds its Docker
-image. Documentation uses the Jekyll build in
+CI runs separate server/PostgreSQL, inference, client and deployment jobs.
+The inference job builds its Docker image. To reproduce the deployment checks
+from the repository root, run `docker build -t rssmonster/rssmonster:3-dev .`
+and `bash scripts/test-compose.sh`. This uses disposable PostgreSQL volumes. Documentation uses the Jekyll build in
 `.github/workflows/pages.yml`. With the existing Ruby/Bundler
 dependencies installed, run `bundle exec jekyll build` from `docs`. Check relative
 links, images, and heading anchors when changing Markdown.

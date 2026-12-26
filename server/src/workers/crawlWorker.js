@@ -255,8 +255,7 @@ export const createCrawlWorker = ({
     return runPromise;
   };
 
-  // Desktop manual refresh wakes the existing loop; an active iteration is never overlapped.
-  return { shutdown, start, wake: interruptSleep };
+  return { shutdown, start };
 };
 
 // This function starts the production worker when this module is the Node entry point.

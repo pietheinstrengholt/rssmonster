@@ -32,7 +32,7 @@ a routine scheduler unless its description explicitly calls for that use.
 | `npm start` | Start the Express application with `node bootstrap.js`. This is the normal server start command. |
 | `npm run start-server` | Alias for `npm start`; it starts the same `bootstrap.js` entry point. |
 | `npm run start:worker` | Start the long-running crawl worker directly. It runs an immediate crawl iteration and continues polling; see [Crawling]({% link crawling.md %}). |
-| `npm run start:ai-worker` | Start the long-running durable processing-job consumer used by PM2 and MySQL Compose. |
+| `npm run start:ai-worker` | Start the long-running durable processing-job consumer used by PM2 and Compose. |
 | `npm run start:webhook-worker` | Send queued outbound webhooks. Both supplied Compose profiles include this worker. |
 | `npm run dev` | Start the Express server with Node's watch mode and restart it when server source files change. |
 | `npm run debug` | Start the same watched development server with the Node inspector enabled. |
@@ -104,7 +104,7 @@ processing targets newly created, canonical, unfiltered articles. See
 [Events]({% link events.md %}#historical-processing) and the separate
 [model-switch rebuild]({% link model-usage.md %}#reset-and-rebuild-an-existing-environment).
 
-Taxonomy-vector generation is **not required for a normal SQLite installation
+Taxonomy-vector generation is **not required for a normal PostgreSQL installation
 or Docker Quick Start**. When explicitly needed, run:
 
 ```bash

@@ -20,15 +20,17 @@ describe('Webhook worker', () => {
 
   it('claims pending work at startup and drains requests before database shutdown', async () => {
     let finish;
+    const healthReporter = vi.fn();
     const pending = new Promise(resolve => { finish = resolve; });
     const dependencies = dependenciesFor({
       claim: vi.fn().mockResolvedValueOnce([{ id: 1 }]).mockResolvedValue([]),
       process: vi.fn(() => pending)
     });
-    const worker = createWebhookWorker({ loadDependencies: async () => dependencies,
+    const worker = createWebhookWorker({ healthReporter, loadDependencies: async () => dependencies,
       logger: { log: vi.fn(), error: vi.fn() }, registerProcessHandlers: false });
     const running = worker.start();
     await vi.waitFor(() => expect(dependencies.process).toHaveBeenCalledOnce());
+    expect(healthReporter).toHaveBeenCalledWith({ status: 'healthy' });
     const stopping = worker.shutdown();
     expect(dependencies.closeDatabase).not.toHaveBeenCalled();
     finish({ status: 'success' });

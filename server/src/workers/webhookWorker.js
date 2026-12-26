@@ -1,3 +1,4 @@
+import { createWorkerHealthReporter } from './workerHealth.js';
 import dotenv from 'dotenv';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +34,7 @@ export const isWebhookWorkerEntryPoint = ({ argv = process.argv, env = process.e
 
 export const createWebhookWorker = ({
   loadDependencies = loadWebhookDependencies,
+  healthReporter,
   logger = console,
   registerProcessHandlers = true
 } = {}) => {
@@ -83,12 +85,15 @@ export const createWebhookWorker = ({
         try {
           await dependencies.expireFinalAttempts();
           const available = concurrency - inFlight.size;
+          let claimed = 0;
           if (available > 0) {
             const deliveries = await dependencies.claim({ limit: available });
             if (stopping) break;
             deliveries.forEach(track);
-            if (deliveries.length) continue;
+            claimed = deliveries.length;
           }
+          await healthReporter?.({ status: 'healthy' });
+          if (claimed) continue;
         } catch (error) {
           logger.error('[WebhookWorker] poll.failed', error?.code || error?.name || 'Error');
         }
@@ -126,7 +131,10 @@ export const createWebhookWorker = ({
 
 if (isWebhookWorkerEntryPoint()) {
   try {
-    await createWebhookWorker().start();
+    const healthReporter = createWorkerHealthReporter({
+      filePath: '/tmp/rssmonster-webhook-worker-health.json', now: () => new Date()
+    });
+    await createWebhookWorker({ healthReporter }).start();
   } catch (error) {
     console.error('[WebhookWorker] initialization.failed', error?.code || error?.name || 'Error');
     process.exitCode = 1;

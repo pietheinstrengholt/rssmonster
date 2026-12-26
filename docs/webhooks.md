@@ -79,8 +79,8 @@ dialog.
 
 ## Delivery and signing
 
-The separate webhook worker sends queued deliveries. The supplied SQLite and
-MySQL Compose profiles include this worker. For a manual deployment, run
+The webhook worker sends queued deliveries. Compose includes this worker.
+For a manual deployment, run
 `npm run start:webhook-worker` from `server/` alongside the web and crawl
 processes. If the worker is stopped, matching deliveries wait in the database.
 

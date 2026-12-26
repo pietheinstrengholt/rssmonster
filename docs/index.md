@@ -16,15 +16,13 @@ ongoing stories, and rank articles by quality or personal interest.
 ## Start reading
 
 - [Get Started →]({% link getting-started.md %}) — Installation and first steps.
-- [Run the Desktop App →]({% link desktop.md %}) — Read locally with Electron and SQLite.
 - [See It In Action →]({% link usability.md %}) — Reading modes and mobile layouts.
 - [Deep Dive →]({% link how-rssmonster-works.md %}) — How it all works.
 
 [Install RSSMonster]({% link getting-started.md %}), [create your account]({% link first-login.md %}),
 and [add feeds]({% link feeds-and-categories.md %}) or [import an OPML file]({% link opml.md %}).
-The default SQLite Docker deployment provides a lightweight reader. Use the
-MySQL deployment with inference and its AI worker for background analysis and
-semantic features; these are not enabled by default in the SQLite quick start.
+The PostgreSQL deployment includes scheduled crawling. Enable local or remote
+inference for background analysis and semantic features.
 
 Choose [Expanded, Reader, Summarized, Summary bullets, or Headlines]({% link usability.md %})
 to suit your reading session and screen. [Bookmarks]({% link bookmarks.md %}),
@@ -60,11 +58,6 @@ about stored articles in natural language. Ordinary search uses the documented
 expression syntax; conversational requests belong in the assistant.
 
 ## Use RSSMonster beyond the browser tab
-
-[Run RSSMonster as a desktop app]({% link desktop.md %}) with its own local SQLite
-database, managed local AI, and manual feed refresh, without Docker or a separate
-server. Windows offers both an installer and a portable executable that keeps its
-application data in an adjacent `data/` folder.
 
 [Install the web app and enable notifications]({% link web-app-and-notifications.md %}),
 configure [account recovery and briefing emails]({% link account.md %}), or connect a

@@ -148,7 +148,7 @@ settings**. **Use suggested values** fills the form but does not save it.
 
 New crawls use the saved settings; active crawls keep their current limits.
 The crawl worker updates its polling interval between iterations, so an existing
-sleep is not interrupted. SQLite remains sequential. The saved effective mode
+sleep is not interrupted. The saved effective mode
 and feed lease are shown below the fields; the lease is always at least twice
 the feed deadline.
 

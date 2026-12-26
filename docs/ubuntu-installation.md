@@ -7,7 +7,7 @@ nav_order: 3.1
 
 # RSSMonster Ubuntu Installation
 
-This guide installs RSSMonster from source on Ubuntu with Node.js 24, MySQL,
+This guide installs RSSMonster from source on Ubuntu with Node.js 24, PostgreSQL 18,
 and PM2. It assumes a fresh installation, Bash, and a regular user account
 with `sudo` access. Run the steps as that user, using `sudo` only where shown.
 
@@ -18,51 +18,20 @@ inference and AI processing can be added after the reader is running.
 
 ```bash
 sudo apt update
-sudo apt install -y git curl ca-certificates build-essential python3 openssl mysql-server
+sudo apt install -y git curl ca-certificates build-essential python3 openssl
 ```
 
-Enable MySQL at boot and start it now:
-
-```bash
-sudo systemctl enable --now mysql
-sudo systemctl status mysql --no-pager
-```
-
-Run the MySQL security setup and follow its prompts:
-
-```bash
-sudo mysql_secure_installation
-```
-
-Ubuntu normally authenticates the local MySQL root account through the system
-socket, so `sudo mysql -u root` does not need a MySQL root password. See
-[Ubuntu's MySQL guide](https://ubuntu.com/server/docs/databases-mysql/) for details.
+Install PostgreSQL 18 from a package repository that provides it for your
+Ubuntu release. Start the cluster and verify the server version with
+`sudo -u postgres psql -c 'SHOW server_version'`.
 
 ## 2. Create the Database and User
 
-Open the MySQL console:
-
 ```bash
-sudo mysql -u root
+sudo -u postgres createuser --pwprompt rssmonster
+sudo -u postgres createdb -O rssmonster rssmonster
+psql -h localhost -U rssmonster -d rssmonster -c 'SELECT current_user'
 ```
-
-Run the following SQL, replacing the password placeholder with a strong password
-that meets any password policy selected during security setup:
-
-```sql
-CREATE DATABASE rssmonster CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-CREATE USER 'rssmonster'@'localhost' IDENTIFIED BY 'replace-with-a-strong-database-password';
-GRANT ALL PRIVILEGES ON rssmonster.* TO 'rssmonster'@'localhost';
-EXIT;
-```
-
-Test the application account over TCP, entering the password when prompted:
-
-```bash
-mysql --protocol=TCP -h localhost -u rssmonster -p rssmonster
-```
-
-Exit the console with `EXIT;`. Save the password for the server configuration below.
 
 ## 3. Install Node.js 24 with nvm
 
@@ -92,7 +61,7 @@ user, including global packages such as PM2.
 ```bash
 mkdir -p ~/Projects
 cd ~/Projects
-git clone https://github.com/pietheinstrengholt/rssmonster.git
+git clone --branch rssmonster-3.0 https://github.com/pietheinstrengholt/rssmonster.git
 cd rssmonster
 ```
 
@@ -121,67 +90,22 @@ chmod 600 server/.env
 
 ## 6. Configure RSSMonster
 
-Edit `server/.env` and set the following values. Use the database password from
-step 2:
-
-```env
-NODE_ENV=production
-DB_DIALECT=mysql
-DB_HOSTNAME=localhost
-DB_PORT=3306
-DB_DATABASE=rssmonster
-DB_USERNAME=rssmonster
-DB_PASSWORD=replace-with-a-strong-database-password
-
-JWT_SECRET=replace-with-a-long-random-secret
-FEVER_CREDENTIAL_SECRET=replace-with-a-different-long-random-secret
-
-INFERENCE_AI_ENABLED=false
-INFERENCE_ASSISTANT_ENABLED=false
-SKIP_ARTICLE_CLASSIFICATION_ANALYSIS=true
-SKIP_ARTICLE_EMBEDDINGS=true
-SKIP_SEMANTIC_LABELING=true
-
-ENABLE_HTTPS=false
-TRUST_PROXY=false
-```
-
-Generate two different application secrets by running this command twice, then
-paste one value into `JWT_SECRET` and the other into `FEVER_CREDENTIAL_SECRET`:
-
-```bash
-openssl rand -hex 32
-```
-
-Keep these secrets stable across restarts and keep `server/.env` out of Git.
-Quote the database password in the environment file if it contains `#` so it
-is not interpreted as a comment.
-
-For access from a browser on the Ubuntu machine, keep these settings in
-`client/.env`:
-
-```env
-VITE_APP_HOSTNAME=http://localhost:3000
-VITE_BASE_URL="/"
-```
-
-For access through a domain, set `VITE_APP_HOSTNAME` to the browser-facing URL,
-such as `https://rss.example.com`, before building. Follow the
-[reverse proxy and HTTPS guidance]({% link configuration.md %}#proxy-and-network-security)
-before exposing the service. The source server listens on all interfaces by
-default; restrict access to port 3000 with the host or cloud firewall as appropriate.
+Edit `server/.env` created in step 5.
+Use `DB_DIALECT=postgres`, `DB_HOSTNAME=localhost`, `DB_PORT=5432`,
+`DB_DATABASE=rssmonster`, `DB_USERNAME=rssmonster` and the password from step 2.
+Generate separate `JWT_SECRET` and `FEVER_CREDENTIAL_SECRET` values with
+`openssl rand -hex 32` and `ENCRYPTION_KEY` with `openssl rand -base64 32`.
+Leave inference unconfigured for the standard reader.
 
 ## 7. Initialize the Database
 
 ```bash
 cd ~/Projects/rssmonster/server
 npm run db
+npm run db:status -- --json
 ```
 
-This applies the Sequelize migrations. If authentication fails, repeat the
-MySQL connection test from step 2 and compare its credentials with `server/.env`.
-For an existing installation, [back up the database]({% link backup-restore.md %})
-before applying migrations.
+Continue only after the schema check succeeds.
 
 ## 8. Build the Web Client
 
@@ -194,7 +118,7 @@ cd ..
 
 On this fresh installation, the copy creates `server/dist`, which the backend
 serves directly. For subsequent builds, follow the build replacement commands
-in [manual production deployment]({% link getting-started.md %}#manual-production-deployment).
+in [manual production deployment]({% link getting-started.md %}#manual-installation).
 Changes to `client/.env` require rebuilding and replacing these assets.
 
 ## 9. Start RSSMonster with PM2
@@ -204,12 +128,12 @@ Install PM2 using your nvm-managed Node.js:
 ```bash
 npm install -g pm2
 cd ~/Projects/rssmonster
-pm2 start ecosystem.config.cjs --only rssmonster-web,rssmonster-worker,rssmonster-webhook-worker --env production
+pm2 start ecosystem.config.cjs --only rssmonster-web,rssmonster-worker,rssmonster-ai-worker,rssmonster-webhook-worker --env production
 pm2 status
 ```
 
 The supplied configuration starts the web application through `server/bootstrap.js`
-and runs the dedicated crawl and webhook workers. All three processes should
+and runs the dedicated crawl, processing and webhook workers. All four processes should
 show `online`.
 
 Open [http://localhost:3000](http://localhost:3000) on the Ubuntu machine, or
@@ -255,7 +179,7 @@ PM2 prints. Save the process list again with `pm2 save`.
 Install and configure the inference service using the
 [inference guide]({% link inference.md %}#pm2-production-setup) and
 [model usage guide]({% link model-usage.md %}). These cover dependencies, model
-downloads, readiness checks, server capability flags, and the full four-process
+downloads, readiness checks, server capability flags, and the full five-process
 PM2 configuration, including `rssmonster-ai-worker`.
 
 Enable the corresponding flags in `server/.env` after configuring inference.
@@ -267,7 +191,7 @@ separate configuration, with provider credentials in `inference/.env`.
 For frontend and backend development, stop the PM2 processes first:
 
 ```bash
-pm2 stop rssmonster-web rssmonster-worker
+pm2 stop rssmonster-web rssmonster-worker rssmonster-ai-worker rssmonster-webhook-worker
 ```
 
 Set `NODE_ENV=development` in `server/.env` and use

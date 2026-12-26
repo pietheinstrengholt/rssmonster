@@ -116,5 +116,4 @@ zero articles:
 
 A failure for one user is logged and does not stop cleanup for the remaining
 users. Keep the crawl worker running for nightly cleanup; restarting it schedules
-the next 03:00 rather than replaying missed nights. The standalone desktop app
-does not run this worker, so use Cleanup now there.
+the next 03:00 rather than replaying missed nights.
