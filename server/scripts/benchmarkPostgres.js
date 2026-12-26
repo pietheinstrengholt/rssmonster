@@ -5,6 +5,7 @@ import os from 'node:os';
 import pg from 'pg';
 import db from '../models/index.js';
 import { searchArticles } from '../services/articleSearch/articleSearch.service.js';
+import updateArticle from '../services/crawl/persistence/updateArticle.js';
 import { claimProcessingJobs } from '../services/jobs/processingJobQueue.js';
 
 const [, , size, variant] = process.argv;
@@ -37,13 +38,13 @@ const seed = async () => {
     }
   }
   await sequelize.query(`INSERT INTO articles
-    ("userId","feedId","externalIdType","externalId",title,"contentText",status,"publishedAt","createdAt","updatedAt")
+    ("userId","feedId","externalIdType","externalId",title,"contentText",status,"savedInd","publishedAt","createdAt","updatedAt")
     SELECT u, 2*u-1+(i%10=0)::int, 'guid', 'item-'||i,
       CASE WHEN i%157=0 THEN 'Aurora report ' ELSE 'Daily news ' END || i,
       CASE WHEN i%113=0 THEN 'Preaurora light ' WHEN i%97=0 THEN 'Aurora light ' ELSE 'Science ' END ||
       repeat('research energy technology travel health market policy climate culture news ' || md5(i::text) || ' ',
              CASE WHEN i%8=0 THEN 80 ELSE 5 END),
-      CASE WHEN i%50=1 THEN 'unread' ELSE 'read' END,
+      CASE WHEN i%50=1 THEN 'unread' ELSE 'read' END, (i%100=3)::int,
       now() - (i/2)*interval '1 minute', now(), now()
     FROM generate_series(1,4) u CROSS JOIN generate_series(1,${Number(size)/4}) i`);
   await sequelize.query(`INSERT INTO processing_jobs
@@ -110,6 +111,9 @@ try {
   assert.ok(cursor);
   await measure('list', search({ status: 'unread' }));
   await measure('count', search({ countOnly: true, status: 'unread' }));
+  await measure('firstUnread', search({ status: 'unread', pagination: { pageSize: 25 } }));
+  await measure('firstSaved', search({ search: 'saved:true', pagination: { pageSize: 25 } }));
+  await measure('firstKeyword', search({ search: 'aurora', pagination: { pageSize: 25 } }));
   await measure('page', search({ pagination: { pageSize: 25, cursor } }));
   await measure('keyword', search({ search: 'aurora' }));
   await measure('phrase', search({ search: '"aurora light"' }));
@@ -117,8 +121,14 @@ try {
   await measure('title', search({ search: 'title:aurora' }));
   await measure('folder', search({ smartFolderSearch: true, countOnly: true, search: 'aurora' }));
   await measure('recommended', search({ status: 'unread', sort: 'recommended' }));
-  await measure('identity', async () => (await Article.findAll({ attributes: ['id'], raw: true,
-    where: { userId: 1, feedId: 1, externalIdType: 'guid', externalId: 'item-3' } })).map(row => row.id));
+  const targetId = Number(size) / 4 - 1;
+  await measure('identity', async () => {
+    const result = await updateArticle({ userId: 1, id: 1 }, {
+      externalIdType: 'guid', externalId: `item-${targetId}`
+    });
+    assert.equal(result.article.id, targetId);
+    return [result.article.id];
+  });
   await measure('claim', async () => (await claimProcessingJobs({ limit: 1 })).map(job => job.status));
   if (variant === 'fulltext') {
     await measure('lexeme', async () => (await query(`SELECT id FROM articles WHERE "userId"=1 AND ${needle}

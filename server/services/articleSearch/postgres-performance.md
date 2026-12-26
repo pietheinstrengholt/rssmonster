@@ -136,3 +136,38 @@ a separate test of the actual crawl lookup with long IDs and shared prefixes
 before changing it. The probe does not establish end-to-end crawl latency.
 
 Real publisher text, concurrent writers and larger libraries can change this trade-off.
+
+## Cursor counts and crawl identity follow-up
+
+The updated harness adds first cursor pages (25 rows), marks 1% of Articles
+saved, and calls the real crawl update planner for an identity near the end of
+the first user's history. The earlier identity numbers above use a different
+probe. To reproduce the comparison, use the same updated benchmark script on
+both revisions and compare the 40,000-row trigram records.
+
+The control used the application and four migrations at `8f94ce2f`. The
+candidate adds [0005](../../migrations/0005-article-search-indexes.mjs), combines
+the two cursor counts and, for unlimited unread lists, their highest unread ID.
+Limited lists still derive the unread boundary from the requested window.
+The crawl lookup checks both the indexed 255-character prefix and the exact
+publisher ID within the same owner, Feed and identity type.
+
+| Workload | SQL before → after | Shared blocks | Warm p50/p95 ms |
+|---|---|---|---|
+| First unread page | 7 → 5 | 4,116 → 238 | 16.73/18.50 → 7.67/11.16 |
+| First saved page | 6 → 5 | 4,510 → 137 | 21.74/29.38 → 8.06/9.48 |
+| First keyword page | 6 → 5 | 4,087 → 529 | 24.24/39.45 → 12.36/15.40 |
+| Crawl identity | 1 → 1 | 902 → 4 | 3.37/4.78 → 2.30/4.57 |
+| Standalone unread count | 3 → 3 | 207 → 207 | 4.06/5.29 → 5.07/7.72 |
+
+All 15 result digests matched. The control's snapshot query skipped 30,000
+other users' rows. The new plan used the owner and ID index for the snapshot
+and the respective partial indexes for unread and saved page retrieval.
+Keep the user-only index too. Dropping it in a separate trial increased
+two-character search block accesses from 906 to 1,800. The final schema
+restored 906 and added about 0.95 MiB of Article indexes over the control.
+
+These are 20 warm observations per case on one host. The fixture clusters
+Articles by owner, which amplifies the snapshot cost. Standalone count-only
+queries did the same work and showed higher latency in this sample. The crawl
+measurement excludes network access, parsing and writes.

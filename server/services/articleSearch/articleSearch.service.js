@@ -14,7 +14,7 @@ import {
   executeSearch,
   executeSearchBoundedCount,
   executeSearchCount,
-  executeSearchSourceCount
+  executeCursorCounts
 } from './articleSearchExecutor.service.js';
 import { fetchFeedIds, fetchTaggedArticleIds } from './articleSearchDataAccess.service.js';
 import { buildTextSearchWhereClause } from './articleTextSearch.service.js';
@@ -534,11 +534,13 @@ export const searchArticles = async ({
       });
       const effectiveResultLimit = resultLimit
         || (!smartFolderSearch && hasSearchIntent && rawSearch !== '%' ? 500 : null);
-      const countedTotal = parsedCursor?.totalCount ?? await executeSearchCount(articleQuery);
+      const counts = parsedCursor ?? await executeCursorCounts(
+        articleQuery, status === 'unread' && effectiveResultLimit === null
+      );
       const totalCount = effectiveResultLimit === null
-        ? countedTotal
-        : Math.min(countedTotal, effectiveResultLimit);
-      const sourceCount = parsedCursor?.sourceCount ?? await executeSearchSourceCount(articleQuery);
+        ? counts.totalCount
+        : Math.min(counts.totalCount, effectiveResultLimit);
+      const { sourceCount } = counts;
       let oldestPublishedAt = null;
       if (includeOldestPublishedAt && !parsedCursor) {
         const oldestWhere = {
@@ -568,9 +570,7 @@ export const searchArticles = async ({
           const rows = await executeSearch({ ...articleQuery, attributes: ['id', 'status'], limit: effectiveResultLimit });
           highestUnreadArticleId = rows.reduce((max, row) => row.status === 'unread' ? Math.max(max, Number(row.id)) : max, 0);
         } else {
-          highestUnreadArticleId = Number(await Article.max('id', {
-            where: { [Op.and]: [articleQuery.where, { status: 'unread' }] }
-          }) || 0);
+          highestUnreadArticleId = counts.highestUnreadArticleId;
         }
       }
       if (parsedCursor) {

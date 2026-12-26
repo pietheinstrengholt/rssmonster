@@ -330,15 +330,6 @@ describe('updateArticle', () => {
       title: 'Revised filtered article title'
     }));
 
-    expect(mocked.articleFindOne).toHaveBeenCalledWith({
-      where: {
-        userId: 42,
-        feedId: 7,
-        externalId: 'publisher-id',
-        externalIdType: 'guid'
-      }
-    });
-    expect(mocked.articleFindOne.mock.calls[0][0].where).not.toHaveProperty('filteredInd');
     expect(result).toMatchObject({
       article,
       matched: true,

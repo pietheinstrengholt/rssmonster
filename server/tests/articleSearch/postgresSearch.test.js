@@ -60,6 +60,24 @@ describe('PostgreSQL Article search', () => {
     expect(next.page.hasMore).toBe(false);
   });
 
+  it('keeps distinct source totals across a capped cursor and returns zeros for empty searches', async () => {
+    const { userId, feedId } = owner;
+    const { categoryId } = await db.Feed.findByPk(feedId);
+    const extra = await db.Feed.create({
+      userId, categoryId, feedName: 'Second', url: 'https://second.test/feed'
+    });
+    await db.Article.bulkCreate([extra.id, feedId, feedId].map((id, i) => ({
+      userId, feedId: id, title: `CursorTotals ${i}`, publishedAt: new Date(2026, 0, i + 1)
+    })));
+    const pagination = { pageSize: 1 };
+    const expression = 'CursorTotals limit:2';
+    const firstPage = await search(expression, { pagination });
+    expect(firstPage).toMatchObject({ totalCount: 2, sourceCount: 2, page: { hasMore: true } });
+    const next = await search(expression, { pagination: { ...pagination, cursor: firstPage.page.nextCursor } });
+    expect(next).toMatchObject({ totalCount: 2, sourceCount: 2, page: { hasMore: false } });
+    expect(await search('absentkeyword', { pagination })).toMatchObject({ totalCount: 0, sourceCount: 0 });
+  });
+
   it('replays the Phase 0 descending unread Report page', async () => {
     const published = Date.now();
     const reports = await db.Article.bulkCreate(Array.from({ length: 21 }, (_, i) => ({

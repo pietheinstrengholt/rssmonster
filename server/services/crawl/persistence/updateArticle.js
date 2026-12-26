@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { col, fn, Op, where } from 'sequelize';
 import db from '../../../models/index.js';
 import { prepareArticleEventRemoval } from '../../events/eventReconciliation.js';
 import buildArticlePersistenceValues, {
@@ -557,8 +558,10 @@ async function updateArticle(feed, data, options = {}) {
       where: {
         userId: feed.userId,
         feedId: feed.id,
-        externalId: data.externalId,
-        externalIdType: data.externalIdType
+        externalIdType: data.externalIdType,
+        // Match the index in PostgreSQL characters. Only the full ID establishes identity.
+        [Op.and]: where(fn('left', col('externalId'), 255), fn('left', data.externalId, 255)),
+        externalId: data.externalId
       }
     });
     throwIfExecutionExpired(execution);

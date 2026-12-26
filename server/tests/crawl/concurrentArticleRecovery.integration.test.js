@@ -77,7 +77,7 @@ describe('concurrent article recovery integration', () => {
   });
 
   it('matches the complete publisher ID within its feed and type even with a shared long prefix', async () => {
-    const prefix = 'x'.repeat(300);
+    const prefix = '🌐'.repeat(255);
     const identity = { externalId: prefix + 'b', externalIdType: 'guid' };
     const incoming = articleData('target', identity);
     await saveArticle(feed, articleData('prefix', { ...identity, externalId: prefix + 'a' }), analysis, actionResult);
@@ -86,6 +86,7 @@ describe('concurrent article recovery integration', () => {
     expect((await updateArticle(feed, incoming)).matched).toBe(false);
 
     const target = await saveArticle(feed, incoming, analysis, actionResult);
+    await target.article.update({ filteredInd: true });
     expect(await updateArticle(feed, incoming)).toMatchObject({ matched: true, article: { id: target.article.id } });
   });
 

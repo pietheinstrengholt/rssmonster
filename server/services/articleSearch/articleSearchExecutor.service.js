@@ -324,9 +324,19 @@ export const executeSearchBoundedCount = async ({ where, limit }) => {
   return rows.length;
 };
 
-// Counts distinct matching feeds without materializing article IDs.
-export const executeSearchSourceCount = async ({ where }) => Article.count({
-  where,
-  distinct: true,
-  col: 'feedId'
-});
+// Count the complete matching set once, before applying cursor position or result limits.
+export const executeCursorCounts = async ({ where }, includeUnreadBoundary) => {
+  const attributes = [
+    [Article.sequelize.literal('COUNT(*)'), 'totalCount'],
+    [Article.sequelize.literal('COUNT(DISTINCT "feedId")'), 'sourceCount']
+  ];
+  if (includeUnreadBoundary) {
+    attributes.push([Article.sequelize.literal(`MAX(id) FILTER (WHERE status = 'unread')`), 'highestUnreadArticleId']);
+  }
+  const [row] = await Article.findAll({ where, attributes, raw: true });
+  return {
+    totalCount: Number(row.totalCount),
+    sourceCount: Number(row.sourceCount),
+    ...(includeUnreadBoundary ? { highestUnreadArticleId: Number(row.highestUnreadArticleId ?? 0) } : {})
+  };
+};

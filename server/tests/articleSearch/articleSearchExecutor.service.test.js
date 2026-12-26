@@ -28,8 +28,7 @@ import {
   buildArticleSearchQuery,
   executeSearch,
   executeSearchBoundedCount,
-  executeSearchCount,
-  executeSearchSourceCount
+  executeSearchCount
 } from '../../services/articleSearch/articleSearchExecutor.service.js';
 
 // Builds a neutral search descriptor so each test highlights one retrieval concern.
@@ -238,18 +237,5 @@ describe('articleSearchExecutor.service', () => {
 
     await expect(executeSearchCount({ where: { userId: 7 } })).resolves.toBe(12);
     expect(mocked.articleCount).toHaveBeenCalledWith({ where: { userId: 7 } });
-  });
-
-  it('counts distinct matching feed IDs without loading articles', async () => {
-    mocked.articleCount.mockResolvedValue(4);
-    const query = { where: { userId: 7 } };
-
-    await expect(executeSearchSourceCount(query)).resolves.toBe(4);
-
-    expect(mocked.articleCount).toHaveBeenCalledWith({
-      where: query.where,
-      distinct: true,
-      col: 'feedId'
-    });
   });
 });
