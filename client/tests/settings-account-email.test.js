@@ -194,3 +194,34 @@ it('does not expire a replacement login when a password update returns late', as
     setAuthToken(null);
   }
 });
+
+it('applies the Home Screen badge choice immediately on this device', async () => {
+  const { createPinia, setActivePinia } = await import('pinia');
+  const { useOverviewStore } = await import('../src/store/overview.js');
+  setActivePinia(createPinia());
+  useOverviewStore().$patch({ hasOverviewCounts: true, unreadCount: 6 });
+  const setAppBadge = vi.fn();
+  const clearAppBadge = vi.fn();
+  let saved;
+  vi.stubGlobal('navigator', { serviceWorker: {}, setAppBadge, clearAppBadge });
+  vi.stubGlobal('caches', {
+    match: async () => saved?.clone(),
+    open: async () => ({ put: async (_, response) => { saved = response; } })
+  });
+  try {
+    getAccountSettings.mockResolvedValueOnce(settings);
+    const wrapper = mountAccount();
+    await flushPromises();
+    const select = wrapper.get('#badge-mode');
+    await select.setValue('indicator');
+    await flushPromises();
+    expect(setAppBadge).toHaveBeenCalledWith();
+    await select.setValue('off');
+    await flushPromises();
+    expect(clearAppBadge).toHaveBeenCalledOnce();
+    await select.setValue('count');
+    await flushPromises();
+    expect(setAppBadge).toHaveBeenCalledWith(6);
+    wrapper.unmount();
+  } finally { vi.unstubAllGlobals(); }
+});

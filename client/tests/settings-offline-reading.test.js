@@ -37,6 +37,32 @@ describe('offline Settings', () => {
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
   });
 
+  it.each([true, false])('requests storage protection without gating downloads (granted %s)', async granted => {
+    const persist = vi.fn().mockResolvedValue(granted);
+    offlineReading.refreshSnapshot.mockImplementationOnce(async () => (profile = { ...profile, activeGeneration: 'new' }));
+    vi.stubGlobal('navigator', { storage: { persist, estimate: async () => ({ usage: 2097152 }) } });
+    try {
+      await wrapper.get('input[role="switch"]').setValue(true);
+      await flushPromises();
+      expect(persist).toHaveBeenCalledOnce();
+      expect(offlineReading.refreshSnapshot).toHaveBeenCalledOnce();
+      expect(wrapper.text()).toContain(granted ? 'Persistent' : 'Best effort');
+      expect(wrapper.text()).toContain('2 MB');
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('continues downloading when the browser rejects the persistence request', async () => {
+    const persist = vi.fn().mockRejectedValue(new DOMException('Unavailable'));
+    vi.stubGlobal('navigator', { storage: { persist } });
+    try {
+      await wrapper.get('input[role="switch"]').setValue(true);
+      await flushPromises();
+      expect(persist).toHaveBeenCalledOnce();
+      expect(offlineReading.refreshSnapshot).toHaveBeenCalledOnce();
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('enables downloads, and disabling retains the snapshot', async () => {
     await wrapper.get('input[role="switch"]').setValue(true);
     await flushPromises();

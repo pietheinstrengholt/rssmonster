@@ -336,6 +336,7 @@
 </style>
 
 <script>
+import { setBadge } from './services/appBadge.js';
 import { OFFLINE_STATE_EVENT, OFFLINE_SESSION_EVENT, publishOfflineChange } from './services/offlineCoordination.js';
 import { useOfflineReadingStore } from './store/offlineReading.js';
 import { useAuthStore } from './store/auth.js';
@@ -676,15 +677,23 @@ export default {
       }, (document.hidden ? 300 : 60) * 1000);
     },
     // A suspended tab can miss the online event, or only the server may have gone away.
-    handleOverviewVisibilityChange() {
+    async handleOverviewVisibilityChange() {
       if (!document.hidden && this.connectivityStatus) {
         if (this.authStore?.token && !this.isUnmounting && navigator.onLine !== false) void this.recoverConnectivity();
         return;
       }
       if (!document.hidden) void this.offlineReadingStore?.synchronize();
-      if (this.overviewIntervalId === null) return;
-      this.stopOverviewPolling();
-      this.startOverviewPolling();
+      if (this.overviewIntervalId !== null) {
+        this.stopOverviewPolling();
+        this.startOverviewPolling();
+      }
+      if (!document.hidden && this.overviewStore?.hasOverviewCounts && !this.offlineReadingStore?.readOnly &&
+          navigator.onLine !== false && typeof navigator.setAppBadge === 'function') {
+        const previous = this.overviewStore.unreadCount;
+        const refreshed = await this.overviewStore.fetchOverviewCounts({ background: true, checkArrivals: false });
+        // A push may have changed the icon even when the page count stays the same.
+        if (refreshed && !this.isUnmounting && previous === this.overviewStore.unreadCount) await this.setBadge(previous);
+      }
     },
     // This function stops overview polling for the app shell instance.
     stopOverviewPolling() {
@@ -1029,33 +1038,7 @@ export default {
     setMobileToolbarVisibility(isVisible) {
       this.mobileToolbarHidden = isVisible === false;
     },
-    // Safely set/clear the app badge to avoid range/type errors
-    async setBadge(count) {
-      try {
-        // Require SW and API support
-        if (!('serviceWorker' in navigator) || typeof navigator.setAppBadge !== 'function') {
-          return;
-        }
-
-        const n = Number(count);
-        // Normalize: integers only, clamp to valid non-negative, clear on zero/invalid
-        const safe = Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), Number.MAX_SAFE_INTEGER) : 0;
-
-        if (safe > 0) {
-          await navigator.setAppBadge(safe);
-        } else {
-          if (typeof navigator.clearAppBadge === 'function') {
-            await navigator.clearAppBadge();
-          } else {
-            // Fallback: set to 0 if clear is not available
-            await navigator.setAppBadge(0);
-          }
-        }
-      } catch (e) {
-        // Silently ignore badge errors (unsupported platform or range issues)
-        console.warn('setBadge error:', e?.message || e);
-      }
-    }
+    setBadge
   },
   watch: {
     // Reveals the newly mounted assistant instead of retaining the article list's scroll position.
@@ -1083,6 +1066,9 @@ export default {
       if (themeMode) {
         setThemeMode(themeMode);
       }
+    },
+    "overviewStore.hasOverviewCounts"(ready) {
+      if (ready && !this.overviewStore.unreadCount) void this.setBadge(0);
     },
     "overviewStore.unreadCount": {
       handler: function(count) {

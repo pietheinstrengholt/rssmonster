@@ -460,3 +460,13 @@ describe('AppShell lifecycle', () => {
     expect(context.recoverConnectivity).toHaveBeenCalledOnce();
   });
 });
+
+it('refreshes the badge on return even when the unread total stays zero', async () => {
+  vi.stubGlobal('navigator', { setAppBadge: vi.fn() });
+  const overviewStore = { hasOverviewCounts: true, unreadCount: 0, fetchOverviewCounts: vi.fn().mockResolvedValue(true) };
+  const setBadge = vi.fn();
+  await AppShell.methods.handleOverviewVisibilityChange.call({ overviewStore, setBadge, overviewIntervalId: null });
+  vi.unstubAllGlobals();
+  expect(overviewStore.fetchOverviewCounts).toHaveBeenCalledOnce();
+  expect(setBadge).toHaveBeenCalledWith(0);
+});

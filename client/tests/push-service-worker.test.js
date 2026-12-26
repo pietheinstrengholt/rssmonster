@@ -107,3 +107,12 @@ describe('push service worker', () => {
     expect(worker.openWindow).toHaveBeenCalledWith('https://rssmonster.example');
   });
 });
+
+it.each(['off', 'indicator'])('honors the device badge preference during push (%s)', async mode => {
+  const worker = await loadPushWorker();
+  vi.stubGlobal('caches', { match: async () => new Response(mode) });
+  await dispatchExtendableEvent(worker.handlers.push, { data: { json: () => ({ unreadCount: 7 }) } });
+  expect(worker.showNotification).toHaveBeenCalledOnce();
+  if (mode === 'off') expect(worker.clearAppBadge).toHaveBeenCalledOnce();
+  else expect(worker.setAppBadge).toHaveBeenCalledWith();
+});

@@ -1,3 +1,12 @@
+// Shared with services/appBadge.js. Service workers cannot read localStorage.
+async function updatePushBadge(count) {
+  const response = await globalThis.caches?.match('/badge-mode', { cacheName: 'rssmonster-preferences' });
+  const mode = await response?.text();
+  if (!count || mode === 'off') return self.navigator?.clearAppBadge?.();
+  if (mode === 'indicator') return self.navigator?.setAppBadge?.();
+  return self.navigator?.setAppBadge?.(count);
+}
+
 // Push delivery remains independent from the application page lifecycle.
 self.addEventListener('push', event => {
   let payload = {};
@@ -8,13 +17,6 @@ self.addEventListener('push', event => {
   }
 
   const unreadCount = Math.max(0, Number(payload.unreadCount ?? payload.badgeCount) || 0);
-  let badgePromise = Promise.resolve();
-  if (unreadCount > 0 && typeof self.navigator?.setAppBadge === 'function') {
-    badgePromise = self.navigator.setAppBadge(unreadCount).catch(() => {});
-  } else if (unreadCount === 0 && typeof self.navigator?.clearAppBadge === 'function') {
-    badgePromise = self.navigator.clearAppBadge().catch(() => {});
-  }
-
   event.waitUntil(Promise.all([
     self.registration.showNotification(payload.title || 'RSSMonster', {
       body: payload.body || 'New articles have arrived',
@@ -23,7 +25,7 @@ self.addEventListener('push', event => {
       tag: payload.tag || 'rssmonster-new-articles',
       data: { url: payload.url || '/' }
     }),
-    badgePromise
+    updatePushBadge(unreadCount).catch(() => {})
   ]));
 });
 

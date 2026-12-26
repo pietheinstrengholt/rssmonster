@@ -22,6 +22,17 @@
       </form>
     </section>
 
+    <section v-if="badgeMode" class="account-settings__section">
+      <label for="badge-mode">Home Screen badge on this device</label>
+      <select id="badge-mode" class="app-form-control settings-control" :value="badgeMode" :disabled="savingBadge" @change="changeBadge">
+        <option value="count">Unread count</option>
+        <option value="indicator">New content indicator</option>
+        <option value="off">Off</option>
+      </select>
+      <p class="account-settings__hint">On iOS, allow notifications for the Home Screen app to see badges.</p>
+      <p v-if="badgeError" role="alert">Could not save the badge preference.</p>
+    </section>
+
     <form class="account-settings__form" @submit.prevent="saveAccount">
       <section class="account-settings__section" aria-labelledby="account-identity-title">
         <h3 id="account-identity-title">Sign-in details</h3>
@@ -190,6 +201,8 @@
 </template>
 
 <script>
+import { readBadgeMode, saveBadgeMode, setBadge } from '../../services/appBadge.js';
+import { useOverviewStore } from '../../store/overview.js';
 import {
   getAuthConfiguration,
   linkOidcAccount,
@@ -222,6 +235,7 @@ export default {
   components: { SettingsPageIntro },
   data() {
     return {
+      badgeMode: null, savingBadge: false, badgeError: false,
       username: '',
       oidcEnabled: false,
       localPasswordEnabled: true,
@@ -256,6 +270,9 @@ export default {
     }
   },
   async created() {
+    if (typeof navigator.setAppBadge === 'function' && globalThis.caches) {
+      void readBadgeMode().then(mode => { this.badgeMode = mode; }).catch(() => {});
+    }
     await this.loadAccount();
     try {
       this.oidcEnabled = (await getAuthConfiguration()).oidcEnabled === true;
@@ -264,6 +281,22 @@ export default {
     }
   },
   methods: {
+    async changeBadge(event) {
+      const mode = event.target.value;
+      this.savingBadge = true;
+      this.badgeError = false;
+      try {
+        await saveBadgeMode(mode);
+        this.badgeMode = mode;
+        const overview = useOverviewStore();
+        if (mode === 'off' || overview.hasOverviewCounts) await setBadge(overview.unreadCount);
+      } catch {
+        event.target.value = this.badgeMode;
+        this.badgeError = true;
+      } finally {
+        this.savingBadge = false;
+      }
+    },
     async linkProvider() {
       if (this.busy || !this.linkPassword) return;
       this.busy = true;

@@ -174,6 +174,14 @@
                 </dt>
                 <dd>{{ profile.preparedArticleCount || 0 }}</dd>
               </div>
+              <div>
+                <dt>Estimated site storage</dt>
+                <dd>{{ usage }}</dd>
+              </div>
+              <div>
+                <dt>Storage protection</dt>
+                <dd>{{ protection }}</dd>
+              </div>
             </dl>
 
             <dl class="offline-status-list" aria-live="polite">
@@ -195,7 +203,7 @@
                   saving ||
                   offlineReadingStore.readOnly
                 "
-                @click="offlineReadingStore.refreshSnapshot()"
+                @click="updateDownloads"
               >
                 <BootstrapIcon icon="arrow-clockwise" decorative />
                 Update offline downloads
@@ -280,6 +288,7 @@
 </template>
 
 <script>
+import { storageProtection, siteStorageUsage } from '../../services/offlineStorage.js';
 import { mapStores } from 'pinia';
 import { initializeReading, discardPendingChanges } from '../../store/readingSession.js';
 import { useAuthStore } from '../../store/auth.js';
@@ -292,6 +301,7 @@ export default {
   name: 'SettingsOfflineReading',
   components: { SettingsPageIntro, ConfirmDialog },
   data: () => ({
+    usage: 'Unknown', protection: 'Unknown',
     saving: false, error: '', confirmClear: false, confirmDiscard: false, limits: OFFLINE_ARTICLE_LIMITS,
     available: ['Full article text', 'Basic article metadata', 'Existing tags included in article DTOs', 'Read/unread and saved/unsaved changes, synchronized when connected'],
     unavailable: ['External embeds', 'Video/audio streams', 'Live recommendations/ranking changes', 'Server-wide search/results']
@@ -302,18 +312,33 @@ export default {
     preparing() { return this.offlineReadingStore.progress?.status === 'preparing'; },
     lastRefresh() { return this.profile.lastRefresh ? new Date(this.profile.lastRefresh).toLocaleString() : 'Never'; }
   },
+  watch: {
+    'profile.activeGeneration': {
+      immediate: true,
+      async handler() { this.usage = await siteStorageUsage(); }
+    }
+  },
   async mounted() {
+    void this.checkProtection();
     if (!this.offlineReadingStore.account) await initializeReading(this.authStore);
   },
   methods: {
+    async checkProtection(request = false) {
+      this.protection = await storageProtection(request);
+    },
     async discard() {
       this.saving = true;
       try { await discardPendingChanges(); this.confirmDiscard = false; } catch (error) { this.error = error.message; } finally { this.saving = false; }
     },
     async configure(changes) {
+      if (changes.enabled && this.protection !== 'Persistent') void this.checkProtection(true);
       this.saving = true;
       this.error = '';
       try { await this.offlineReadingStore.updateConfiguration(changes); } catch (error) { this.error = error.message; } finally { this.saving = false; }
+    },
+    async updateDownloads() {
+      void this.checkProtection(this.protection !== 'Persistent');
+      await this.offlineReadingStore.refreshSnapshot();
     },
     async clear() {
       this.saving = true;

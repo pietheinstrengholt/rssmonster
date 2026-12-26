@@ -1,3 +1,4 @@
+import { setBadge } from '../services/appBadge.js';
 import { useOfflineReadingStore } from './offlineReading.js';
 import { bindPushAccount } from '../services/pushAccount.js';
 import Cookies from 'js-cookie';
@@ -52,6 +53,7 @@ export const useAuthStore = defineStore('auth', {
       if (!localOnly) {
         forgetOfflineIdentity();
         bindPushAccount(null);
+        void setBadge(0);
       }
       setAuthToken(null);
 

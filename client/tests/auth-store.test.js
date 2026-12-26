@@ -1,5 +1,5 @@
 import { createPinia, setActivePinia } from 'pinia';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAuthStore } from '../src/store/auth.js';
 
 beforeEach(() => {
@@ -7,6 +7,17 @@ beforeEach(() => {
 });
 
 describe('authentication store state', () => {
+  it('clears the device badge on sign-out even without a loaded overview', () => {
+    const clearAppBadge = vi.fn();
+    vi.stubGlobal('navigator', { setAppBadge: vi.fn(), clearAppBadge });
+    try {
+      const store = useAuthStore();
+      store.setSession({ token: 'session-token', role: 'user', userId: 7 });
+      store.clearSession();
+      expect(clearAppBadge).toHaveBeenCalledOnce();
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('starts logged out', () => {
     const store = useAuthStore();
 
