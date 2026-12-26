@@ -48,7 +48,7 @@ if denied=$(DB_DATABASE=rssmonster_candidate npm run db 2>&1) ||
   echo 'Expected migration to fail without CREATE permission on the public schema.' >&2
   exit 1
 fi
-DB_DATABASE=rssmonster_candidate npm run db:status -- --json | grep -F '"applied":0,"pending":4'
+DB_DATABASE=rssmonster_candidate npm run db:status -- --json | grep -F '"applied":0,"pending":3'
 
 RSSMONSTER_TEST_MIGRATIONS=1 npm test -- tests/migrations/postgres.test.js
 npm run db
@@ -60,3 +60,20 @@ if [[ ${1:-} == --ci ]]; then
 fi
 npm run seed:island-taxonomy
 npm run db
+
+# Append only to a private copy. The test database is discarded after this check.
+(
+  fixture=$(mktemp -d)
+  trap 'rm -rf -- "$fixture"' EXIT
+  mkdir "$fixture"/{config,migrations,scripts}
+  ln -s "$PWD/node_modules" "$fixture/node_modules"
+  cp package.json "$fixture/"
+  cp config/{config.cjs,migrateDatabase.js} "$fixture/config/"
+  cp migrations/*.mjs "$fixture/migrations/"
+  cp scripts/{databaseStatus,migrateDatabase}.js "$fixture/scripts/"
+  echo 'export const sql = "CREATE TABLE forward_probe (id integer PRIMARY KEY)";' > "$fixture/migrations/9999-test-only.mjs"
+  node "$fixture/scripts/databaseStatus.js" --json | grep -F '"applied":3,"pending":1'
+  node "$fixture/scripts/migrateDatabase.js"
+  node "$fixture/scripts/migrateDatabase.js"
+  node "$fixture/scripts/databaseStatus.js" --json | grep -F '"applied":4,"pending":0'
+)

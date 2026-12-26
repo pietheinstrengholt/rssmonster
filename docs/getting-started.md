@@ -15,8 +15,8 @@ cd rssmonster
 ## Choose a deployment
 
 This branch is the **RSSMonster 3.0 development version**. Start with an empty
-PostgreSQL 18 database. Existing 2.x data and volumes cannot be upgraded.
-Keep the original installation and backups separate.
+PostgreSQL 18 database. Databases from 2.x and provisional 3.0 builds
+cannot be upgraded. Keep the original installation and backups separate.
 
 The standard reader runs scheduled crawls, processing jobs and webhooks.
 Email delivery and daily briefings run in the API process. No model service
@@ -99,7 +99,9 @@ To disable local inference remove both settings and run
 ## Updating RSSMonster
 
 Back up the database and secrets. Verify the target revision supports the
-current schema before updating. This provisional development baseline may change.
+current schema before updating. The frozen 3.0 history starts with
+`0001-v3-tables.mjs`. If the migration service reports a provisional history,
+start with a new project name and empty volume. Keep the old project intact.
 Stop the application with `docker compose down`, update the checkout, build the
 enabled images with `docker compose build` and repeat the startup command.
 Use `up` to apply new configuration and migrations. A simple `restart` does

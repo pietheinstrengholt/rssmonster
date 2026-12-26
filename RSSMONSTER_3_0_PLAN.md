@@ -88,7 +88,7 @@ The final local CI command passed 4,395 server coverage tests with 93.93% line c
 
 ### Phase 4 verification
 
-See the [PostgreSQL performance report](server/services/articleSearch/postgres-performance.md) for the full matrix and replay instructions. Against Phase 3 (`f36ace82`), trigram GIN indexes preserved ordered results and reduced warm median keyword search from 104.1 to 6.9 ms on 40,000 synthetic Articles. The full-text alternative missed 88 of 254 valid matches. Migration 0004 requires `pg_trgm`, bundled with the tested image. Keep the two expression indexes and extension when consolidating in Phase 6.
+See the [PostgreSQL performance report](server/services/articleSearch/postgres-performance.md) for the full matrix and replay instructions. Against Phase 3 (`f36ace82`), trigram GIN indexes preserved ordered results and reduced warm median keyword search from 104.1 to 6.9 ms on 40,000 synthetic Articles. The full-text alternative missed 88 of 254 valid matches. Provisional migration 0004 required `pg_trgm`, bundled with the tested image. The frozen baseline includes it and both indexes in 0002.
 
 ## 5. Evaluate pgvector and improve semantic retrieval
 
@@ -108,11 +108,17 @@ See the [PostgreSQL performance report](server/services/articleSearch/postgres-p
 
 ## 6. Consolidate again and freeze the 3.0 baseline
 
-- [ ] Stop schema changes. Build database A from the provisional chain including accepted search and vector changes. Save a normalized catalog inventory, required rows and representative query results.
-- [ ] Fold accepted changes into a clean ordered migration set. Remove temporary columns, superseded indexes and experimental migrations. Build database B from empty using only the final set. Compare tables, column types, defaults, sequences, constraints, indexes, extensions, bootstrap rows and behavior against A. Exclude only documented differences such as provisional ledger entries.
-- [ ] Repeat phase 2 failure, concurrency and no-op tests. Test backup/restore and a test-only future migration against B. Rebuild all candidate environments from empty. Reject provisional histories explicitly.
+- [x] Stop schema changes. Build database A from the provisional chain including accepted search and vector changes. Save a normalized catalog inventory, required rows and representative query results.
+- [x] Fold accepted changes into a clean ordered migration set. Remove temporary columns, superseded indexes and experimental migrations. Build database B from empty using only the final set. Compare tables, column types, defaults, sequences, constraints, indexes, extensions, bootstrap rows and behavior against A. Exclude only documented differences such as provisional ledger entries.
+- [x] Repeat phase 2 failure, concurrency and no-op tests. Test backup/restore and a test-only future migration against B. Rebuild all candidate environments from empty. Reject provisional histories explicitly.
 
 **Exit** — identical intended schema and behavior on two independent fresh builds. Freeze the baseline before distributing a release candidate. All subsequent schema changes use new forward migrations.
+
+### Phase 6 verification
+
+The [frozen three-file baseline](server/migrations/README.md#freeze-verification) reproduced the provisional catalog, bootstrap rows and probe results at `519a6638`. Both commands refused the restored provisional history. The integration suite pins the baseline SQL checksums. The candidate script applies a test-only future migration from a private copy and verifies a no-op restart. New schema work starts at 0004.
+
+Fresh Compose projects passed standard startup, worker restart, volume reuse and independent restore. The local AI profile reached readiness with cached models for embeddings, generation and classification. Assistant support remained disabled. These tests used disposable Linux amd64 projects.
 
 ## 7. Make the PWA reliable under failure
 
@@ -138,7 +144,7 @@ Build on [offline reading](client/src/services/offlineReading.js), offlineDataba
 ## 8. Review, test and clean up
 
 - [ ] Review the complete diff by domain. Trace ownership through search, semantic candidates, subscriptions and offline replay. Review migration failure handling, secrets, worker recovery, accessibility and performance regressions.
-- [ ] Audit runtime code, dependencies, workflows, scripts, docs, links and examples for stale database or Electron requirements. Keep deliberate historical references in release notes. Update setup, configuration, backup/restore, PWA troubleshooting and contributor instructions.
+- [ ] Audit runtime code, dependencies, workflows, scripts, docs, links and examples for stale database or Electron requirements. Include the MySQL-only `.devcontainer` configuration in this audit. Keep deliberate historical references in release notes. Update setup, configuration, backup/restore, PWA troubleshooting and contributor instructions.
 - [ ] Rebuild the candidate from a clean checkout. Repeat the matrix below on the final revision. Resolve failures and rerun affected checks. Record skipped checks as release risks. Verify the generated documentation and run an independent install using only published instructions.
 
 **Exit** — attach revision, CI results, restore evidence, query benchmarks, semantic comparisons, browser matrix and outstanding risks to the release review. Block release on data loss, isolation failures, broken fresh installs or unexplained correctness regressions.

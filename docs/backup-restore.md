@@ -7,7 +7,8 @@ nav_order: 1
 
 # Backup and Restore
 
-These commands target the 3.0 PostgreSQL deployment. Keep a separate backup of
+These commands target the frozen 3.0 PostgreSQL baseline. Restore provisional
+3.0 backups only with the matching provisional application revision. Keep a separate backup of
 the root `.env`, any SMTP secrets, proxy configuration and the exact application
 revision. Keep encryption and Fever keys stable. Never publish a database dump
 or include it in a Docker build context.

@@ -101,7 +101,7 @@ image. For managed databases, allow `pg_trgm` and grant the migration role
 
 From `server/` run `npm run db` before starting the API and workers.
 Use `npm run db:status -- --json` to check the ledger and schema without writing.
-There is no migration from an existing 2.x database.
+There is no migration from a 2.x or provisional 3.0 database.
 
 ## Application and Authentication
 

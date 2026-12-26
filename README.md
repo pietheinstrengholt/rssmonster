@@ -147,8 +147,8 @@ limitations when choosing a client.
 
 This branch is the **RSSMonster 3.0 development version**. Start with an empty
 PostgreSQL 18 database with `pg_trgm` available. The supplied Docker image
-includes this extension. Existing 2.x data and volumes cannot be upgraded.
-Keep the original installation and backups separate.
+includes this extension. Databases from 2.x and provisional 3.0 builds
+cannot be upgraded. Keep the original installation and backups separate.
 
 The standard reader runs scheduled crawls, processing jobs and webhooks.
 Email delivery and daily briefings run in the API process. No model service

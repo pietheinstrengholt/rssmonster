@@ -3,7 +3,7 @@
 ## Decision
 
 Keep the existing `lower(column) LIKE pattern` predicates. Migration
-[0004](../../migrations/0004-article-search.mjs) adds separate `pg_trgm` GIN
+[0002](../../migrations/0002-indexes-and-references.mjs) adds separate `pg_trgm` GIN
 indexes for title and `contentText`. PostgreSQL can combine them with a bitmap
 OR or use just the title index. The database rechecks the original predicates.
 The application still applies ownership, visibility, grouping and ordering.
@@ -46,7 +46,7 @@ in the baseline and full-text databases before loading data. The trigram
 database retains the actual migration indexes during load. Physical sizes and
 timings can vary with index build order and host contention.
 
-A second run using migration 0004 reproduced all 74 result digests, including
+A second run using provisional migration 0004 reproduced all 74 result digests, including
 the two separate full-text probes. Plans used the deployed trigram indexes for
 the large keyword, phrase, title and Smart Folder queries. That replay ran
 alongside separate validation jobs, so the tables below use the original run.

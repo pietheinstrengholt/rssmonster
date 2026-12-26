@@ -14,7 +14,7 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
     if (options.database !== 'rssmonstertest' || options.host !== '127.0.0.1') {
       throw new Error('Use an isolated local rssmonstertest database.');
     }
-    expect(await databaseStatus(options)).toMatchObject({ applied: 0, pending: 4 });
+    expect(await databaseStatus(options)).toMatchObject({ applied: 0, pending: 3 });
   });
 
   it('refuses another application schema without writing metadata', async () => {
@@ -48,8 +48,13 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
 
     it('installs only required data and preserves the ledger on restart', async () => {
       const before = await ledger();
-      expect(before).toHaveLength(4);
-      expect(await databaseStatus(options)).toMatchObject({ applied: 4, pending: 0 });
+      // Freeze the baseline SQL independently of the runner's self-generated ledger.
+      expect(before.slice(0, 3).map(({ name, checksum }) => [name, checksum])).toEqual([
+        ['0001-v3-tables.mjs', '9413f3326b1965e07dc034c86219e6c9f76a2f1ede5c71f0b3358e685bbdc5a6'],
+        ['0002-indexes-and-references.mjs', '22d7dc8b64967825097a16a5b1d4a858887419d5f8aeab7f670b711f6f2bf3e0'],
+        ['0003-taxonomy.mjs', '28071b0ca8950212a04239e70cd996590c03bf09ddb4903ca04e72441059d5eb']
+      ]);
+      expect(await databaseStatus(options)).toMatchObject({ applied: 3, pending: 0 });
       await migrateDatabase(options);
       expect(await ledger()).toEqual(before);
       expect(await User.count()).toBe(0);
@@ -77,6 +82,7 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
       expect(indexes).toHaveLength(134);
       expect(indexes.filter(i => i.indisunique)).toHaveLength(27);
       expect(indexes.map(i => i.name)).toContain('articles_user_feed_identity_crawl_idx');
+      expect(await query("SELECT extname FROM pg_extension WHERE extname = 'pg_trgm'")).toEqual([{ extname: 'pg_trgm' }]);
       const searchIndexes = await query(`SELECT indexdef FROM pg_indexes
         WHERE schemaname = 'public' AND tablename = 'articles' AND indexname LIKE '%_trgm_idx'`);
       expect(searchIndexes.map(index => index.indexdef)).toEqual(expect.arrayContaining([
@@ -88,6 +94,18 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
       expect(references.filter(r => r.confdeltype === 'n')).toHaveLength(4);
     });
 
+    it('refuses provisional histories in both status and migration without rewriting them', async () => {
+      await sequelize.query("UPDATE rssmonster_migrations SET name = '0001-tables.mjs' WHERE name = '0001-v3-tables.mjs'");
+      try {
+        const provisional = await ledger();
+        await expect(databaseStatus(options)).rejects.toThrow('Provisional RSSMonster 3.0 history');
+        await expect(migrateDatabase(options)).rejects.toThrow('Provisional RSSMonster 3.0 history');
+        expect(await ledger()).toEqual(provisional);
+      } finally {
+        await sequelize.query("UPDATE rssmonster_migrations SET name = '0001-v3-tables.mjs' WHERE name = '0001-tables.mjs'");
+      }
+    });
+
     it('rejects schema drift and unknown history without repairing either', async () => {
       const before = await ledger();
       await sequelize.query('ALTER TABLE articles ADD COLUMN unexpected integer');
@@ -97,11 +115,11 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
       } finally {
         await sequelize.query('ALTER TABLE articles DROP COLUMN unexpected');
       }
-      await sequelize.query("UPDATE rssmonster_migrations SET name = 'unknown' WHERE name = '0001-tables.mjs'");
+      await sequelize.query("UPDATE rssmonster_migrations SET name = 'unknown' WHERE name = '0001-v3-tables.mjs'");
       try {
         await expect(migrateDatabase(options)).rejects.toThrow('history');
       } finally {
-        await sequelize.query("UPDATE rssmonster_migrations SET name = '0001-tables.mjs' WHERE name = 'unknown'");
+        await sequelize.query("UPDATE rssmonster_migrations SET name = '0001-v3-tables.mjs' WHERE name = 'unknown'");
       }
     });
 

@@ -5,7 +5,7 @@ import pg from 'pg';
 
 const directory = new URL('../migrations/', import.meta.url);
 
-const baseline = ['0001-tables.mjs', '0002-indexes-and-references.mjs', '0003-taxonomy.mjs'];
+const baseline = ['0001-v3-tables.mjs', '0002-indexes-and-references.mjs', '0003-taxonomy.mjs'];
 
 const loadMigrations = async () => {
   const names = (await readdir(directory)).filter(name => /^\d{4}-.*\.mjs$/.test(name)).sort();
@@ -45,6 +45,9 @@ const inspect = async (client, migrations) => {
     throw new Error('PostgreSQL public schema is not empty. RSSMonster 3.0 cannot adopt an existing database.');
   }
   const { rows } = await client.query('SELECT name, checksum, schema FROM rssmonster_migrations ORDER BY name');
+  if (rows[0]?.name === '0001-tables.mjs') {
+    throw new Error('Provisional RSSMonster 3.0 history detected. Start with a new empty PostgreSQL database.');
+  }
   if (rows.length < baseline.length || rows.some(({ name, checksum }, i) =>
     name !== migrations[i]?.name || checksum !== migrations[i]?.checksum)) {
     throw new Error('Unknown, incomplete or modified RSSMonster migration history.');

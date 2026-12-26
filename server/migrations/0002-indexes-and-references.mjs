@@ -1,4 +1,6 @@
 export const sql = `
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
 CREATE INDEX "actions_userId_idx" ON actions ("userId");
 CREATE INDEX "actions_actionType_idx" ON actions ("actionType");
 
@@ -39,6 +41,10 @@ CREATE INDEX "articles_behavior_read_idx" ON articles ("userId", "positiveInd", 
 CREATE INDEX "articles_user_status_visible_event_idx" ON articles ("userId", "status", "filteredInd", "duplicateOfArticleId", "eventId", "id");
 CREATE INDEX "articles_user_visible_created_idx" ON articles ("userId", "filteredInd", "duplicateOfArticleId", "createdAt");
 CREATE INDEX "articles_user_feed_identity_crawl_idx" ON articles ("userId", "feedId", "externalIdType", left("externalId", 255));
+
+-- Match the two ciLike expressions without changing substring search semantics.
+CREATE INDEX articles_title_trgm_idx ON articles USING gin (lower(title) gin_trgm_ops);
+CREATE INDEX articles_content_text_trgm_idx ON articles USING gin (lower("contentText") gin_trgm_ops);
 
 CREATE UNIQUE INDEX "briefing_preferences_userId_unique" ON briefing_preferences ("userId");
 

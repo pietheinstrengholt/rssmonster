@@ -15,7 +15,7 @@ embedding store or new runtime setting ships.
 
 ## Storage inventory
 
-The [schema](../../migrations/0001-tables.mjs) uses nullable JSONB vectors and
+The [schema](../../migrations/0001-v3-tables.mjs) uses nullable JSONB vectors and
 nullable `embedding_model` strings. Dimension is the stored array length.
 The [shared helper](../vectors/embeddingModel.js) requires identical, nonblank
 model names and equal, nonzero dimensions. Equal dimensions alone cannot
@@ -161,7 +161,7 @@ The non-superuser database owner could not create the extension or restore
 it into an empty database. After administrator provisioning, restoring the
 extension comment still required ownership. Preinstalling it and using
 `pg_restore --no-comments --no-owner --no-acl --exit-on-error` in a separate
-empty database succeeded. The schema check reported four applied migrations
+empty database succeeded. The provisional schema check reported four applied migrations
 and none pending. The shipping image and normal restore workflow stay unchanged.
 
 ## Semantic trace
