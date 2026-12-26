@@ -56,7 +56,11 @@ export const useOfflineReadingStore = defineStore('offlineReading', {
           if (this.sessionId === sessionId) this.progress = progress;
         });
       } catch (error) {
-        if (this.sessionId === sessionId) this.error = error.message;
+        if (this.sessionId === sessionId) {
+          this.error = error.name === 'QuotaExceededError'
+            ? 'Not enough storage for offline downloads. Free up space on this device and try again.'
+            : error.message;
+        }
       } finally {
         const profile = await offlineReading.getProfile(account).catch(() => null);
         if (this.sessionId === sessionId) { this.profile = profile; this.progress = null; }

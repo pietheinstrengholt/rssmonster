@@ -25,6 +25,18 @@ afterEach(() => { wrapper.unmount(); vi.restoreAllMocks(); });
 const button = label => wrapper.findAll('button').find(item => item.text() === label);
 
 describe('offline Settings', () => {
+  it('explains a storage quota failure even without a browser message and clears it on retry', async () => {
+    const store = useOfflineReadingStore();
+    await store.updateConfiguration({ enabled: true });
+    offlineReading.refreshSnapshot.mockRejectedValueOnce(new DOMException('', 'QuotaExceededError'));
+
+    await store.refreshSnapshot();
+    expect(wrapper.get('[role="alert"]').text()).toContain('Free up space on this device and try again.');
+
+    await store.refreshSnapshot();
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+  });
+
   it('enables downloads, and disabling retains the snapshot', async () => {
     await wrapper.get('input[role="switch"]').setValue(true);
     await flushPromises();
