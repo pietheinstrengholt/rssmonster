@@ -67,6 +67,7 @@ operators are not part of the query language.
 
 ## Text Search Basics
 
+- Matching ignores case and includes parts of words in titles and visible Article text. Accents remain significant.
 - Unquoted words use AND across title/content: `rust borrow checker` requires all three words somewhere in title or body.
 - Quotes match phrases: `"prompt injection"` matches that exact sequence in title or content.
 - `title:keyword` searches only the title. If you also add free-text terms, the title must match and any of those terms may appear in content. Use `title:"exact phrase"` for an exact title phrase.

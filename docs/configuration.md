@@ -94,7 +94,10 @@ Back up [PostgreSQL and secrets]({% link backup-restore.md %}) before updating.
 Use a new PostgreSQL 18 database with an empty public schema. Set
 `DB_DIALECT=postgres`, `DB_HOSTNAME`, `DB_DATABASE`, `DB_USERNAME` and
 `DB_PASSWORD`. The default `DB_PORT` is 5432. The application role must be
-able to create and own objects in the public schema.
+able to create and own objects in the public schema. PostgreSQL must provide
+`pg_trgm` for substring search. The migration enables it on the supplied
+image. For managed databases, allow `pg_trgm` and grant the migration role
+`CREATE` on the database or have the administrator enable it in `public` first.
 
 From `server/` run `npm run db` before starting the API and workers.
 Use `npm run db:status -- --json` to check the ledger and schema without writing.

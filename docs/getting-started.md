@@ -108,7 +108,7 @@ not recreate containers with new settings.
 ## Manual Installation
 
 Use Node.js 22.19 or newer, npm and an empty PostgreSQL 18 database owned by the
-application role. Set up [server configuration]({% link configuration.md %}#database)
+application role with `pg_trgm` available. Set up [server configuration]({% link configuration.md %}#database)
 in `server/.env` using `server/.env.example`. Generate independent secrets and
 leave inference unconfigured for a standard installation.
 

@@ -79,12 +79,16 @@ The final local CI command passed 4,395 server coverage tests with 93.93% line c
 
 ## 4. Measure PostgreSQL performance and improve search
 
-- [ ] Create reproducible, isolated small and large datasets with multiple users, varied Feed sizes, sparse unread state and long Article bodies. Record row counts, data distribution, hardware, PostgreSQL settings and concurrency. Benchmark the phase 3 revision first.
-- [ ] Measure cold and warm p50/p95 latency, throughput, query count, buffers, index size and crawl write cost. Cover Article lists and counts, pagination, search, Smart Folders, crawl identity, worker claims and Recommended. Capture EXPLAIN (ANALYZE, BUFFERS) on isolated data only.
-- [ ] Inspect [Article search](server/services/articleSearch/README.md). Build regression cases for title filters, quoted phrases, short words, punctuation, accents, multilingual text, negation, grouping and stable page boundaries. Compare IDs and ordering to the recorded contract. Document intentional differences before changing expectations.
-- [ ] Evaluate PostgreSQL full-text search with a GIN index over title and contentText. Verify matching against the original predicates where tokenization could alter results. Test inserts and revisions for stale matches. Add partial or composite indexes only when plans and timings justify the write cost.
+- [x] Create reproducible, isolated small and large datasets with multiple users, varied Feed sizes, sparse unread state and long Article bodies. Record row counts, data distribution, hardware, PostgreSQL settings and concurrency. Benchmark the phase 3 revision first.
+- [x] Measure cold and warm p50/p95 latency, throughput, query count, buffers, index size and crawl write cost. Cover Article lists and counts, pagination, search, Smart Folders, crawl identity, worker claims and Recommended. Capture EXPLAIN (ANALYZE, BUFFERS) on isolated data only.
+- [x] Inspect [Article search](server/services/articleSearch/README.md). Build regression cases for title filters, quoted phrases, short words, punctuation, accents, multilingual text, negation, grouping and stable page boundaries. Compare IDs and ordering to the recorded contract. Document intentional differences before changing expectations.
+- [x] Evaluate PostgreSQL full-text search with a GIN index over title and contentText. Verify matching against the original predicates where tokenization could alter results. Test inserts and revisions for stale matches. Add partial or composite indexes only when plans and timings justify the write cost.
 
 **Exit** — publish a before/after table for each changed query with correctness results and trade-offs. Revert ineffective indexes. No cross-user matches, missing eligible Articles or unexplained ranking changes.
+
+### Phase 4 verification
+
+See the [PostgreSQL performance report](server/services/articleSearch/postgres-performance.md) for the full matrix and replay instructions. Against Phase 3 (`f36ace82`), trigram GIN indexes preserved ordered results and reduced warm median keyword search from 104.1 to 6.9 ms on 40,000 synthetic Articles. The full-text alternative missed 88 of 254 valid matches. Migration 0004 requires `pg_trgm`, bundled with the tested image. Keep the two expression indexes and extension when consolidating in Phase 6.
 
 ## 5. Evaluate pgvector and improve semantic retrieval
 

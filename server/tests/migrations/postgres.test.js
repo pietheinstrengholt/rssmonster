@@ -14,7 +14,7 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
     if (options.database !== 'rssmonstertest' || options.host !== '127.0.0.1') {
       throw new Error('Use an isolated local rssmonstertest database.');
     }
-    expect(await databaseStatus(options)).toMatchObject({ applied: 0, pending: 3 });
+    expect(await databaseStatus(options)).toMatchObject({ applied: 0, pending: 4 });
   });
 
   it('refuses another application schema without writing metadata', async () => {
@@ -48,8 +48,8 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
 
     it('installs only required data and preserves the ledger on restart', async () => {
       const before = await ledger();
-      expect(before).toHaveLength(3);
-      expect(await databaseStatus(options)).toMatchObject({ applied: 3, pending: 0 });
+      expect(before).toHaveLength(4);
+      expect(await databaseStatus(options)).toMatchObject({ applied: 4, pending: 0 });
       await migrateDatabase(options);
       expect(await ledger()).toEqual(before);
       expect(await User.count()).toBe(0);
@@ -74,9 +74,15 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
       const indexes = await query(`SELECT i.indisunique, i.indexrelid::regclass::text AS name
         FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
         WHERE c.relnamespace = 'public'::regnamespace AND NOT i.indisprimary`);
-      expect(indexes).toHaveLength(132);
+      expect(indexes).toHaveLength(134);
       expect(indexes.filter(i => i.indisunique)).toHaveLength(27);
       expect(indexes.map(i => i.name)).toContain('articles_user_feed_identity_crawl_idx');
+      const searchIndexes = await query(`SELECT indexdef FROM pg_indexes
+        WHERE schemaname = 'public' AND tablename = 'articles' AND indexname LIKE '%_trgm_idx'`);
+      expect(searchIndexes.map(index => index.indexdef)).toEqual(expect.arrayContaining([
+        expect.stringContaining('USING gin (lower(title) gin_trgm_ops)'),
+        expect.stringContaining('USING gin (lower("contentText") gin_trgm_ops)')
+      ]));
       const references = await query("SELECT confdeltype FROM pg_constraint WHERE contype = 'f' AND connamespace = 'public'::regnamespace");
       expect(references).toHaveLength(49);
       expect(references.filter(r => r.confdeltype === 'n')).toHaveLength(4);

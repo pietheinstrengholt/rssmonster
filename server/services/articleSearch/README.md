@@ -87,7 +87,7 @@ AI agents
 ```
 
 Every term must match, but each individual term may occur in either `title` or
-`contentOriginal`. The example is therefore equivalent to:
+`contentText`. The example is therefore equivalent to:
 
 ```text
 (title contains "AI" OR content contains "AI")
@@ -95,7 +95,13 @@ AND
 (title contains "agents" OR content contains "agents")
 ```
 
-Matching is case-insensitive. Commas and whitespace separate terms. Trailing
+Matching uses case-insensitive SQL substring predicates. The body is visible
+`contentText`, excluding raw publisher markup and description-only text.
+A term can match inside a word. SQL pattern characters `%` and `_` retain
+their wildcard behavior. See the [PostgreSQL measurements](postgres-performance.md)
+for the index choice and replay procedure.
+
+Commas and whitespace separate terms. Trailing
 periods, commas, and semicolons are removed from tokens.
 
 ### Quoted phrase
@@ -104,7 +110,7 @@ periods, commas, and semicolons are removed from tokens.
 "AI agents"
 ```
 
-The complete phrase must occur in either `title` or `contentOriginal`. Only the
+The complete phrase must occur in either `title` or `contentText`. Only the
 first ordinary quoted phrase is treated as the exact text phrase.
 
 ### Title filter
@@ -348,7 +354,7 @@ For example:
 
 This returns at most 25 canonical English unread articles that:
 
-1. contain the phrase `battery storage` in their title or original content;
+1. contain the phrase `battery storage` in their title or visible content;
 2. were published during the rolling previous seven days;
 3. have computed quality of at least `0.75`;
 4. belong to an event containing at least four articles;

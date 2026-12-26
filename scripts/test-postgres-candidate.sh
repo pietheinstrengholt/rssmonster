@@ -29,13 +29,26 @@ address=$("${compose[@]}" port postgres 5432)
 export DB_PORT="${address##*:}"
 cd server
 
+if [[ ${1:-} == --benchmark ]]; then
+  export ARTICLE_CURSOR_SECRET="$(openssl rand -hex 32)"
+  for rows in 2000 40000; do
+    for variant in baseline fulltext trigram; do
+      export DB_DATABASE="bench_${rows}_$variant"
+      "${compose[@]}" exec -T postgres createdb -U postgres -O rssmonster "$DB_DATABASE"
+      npm run db
+      node scripts/benchmarkPostgres.js "$rows" "$variant"
+    done
+  done
+  exit
+fi
+
 # The application role has CONNECT but no CREATE permission in the admin-owned database.
 if denied=$(DB_DATABASE=rssmonster_candidate npm run db 2>&1) ||
     ! grep -q 'permission denied for schema public' <<< "$denied"; then
   echo 'Expected migration to fail without CREATE permission on the public schema.' >&2
   exit 1
 fi
-DB_DATABASE=rssmonster_candidate npm run db:status -- --json | grep -F '"applied":0,"pending":3'
+DB_DATABASE=rssmonster_candidate npm run db:status -- --json | grep -F '"applied":0,"pending":4'
 
 RSSMONSTER_TEST_MIGRATIONS=1 npm test -- tests/migrations/postgres.test.js
 npm run db

@@ -34,6 +34,7 @@ can be recreated.
 
 Use the matching application revision and saved credentials. Use a new Compose
 project name and a free host port. Keep the original deployment untouched.
+The destination must provide `pg_trgm`, included in the supplied image.
 Start PostgreSQL alone so the migration service cannot populate the target first.
 
 ```bash
