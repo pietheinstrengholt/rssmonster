@@ -430,7 +430,7 @@ Changing presentation saves the old duration/count before starting a new measure
 so full-body time is not evaluated against a shorter summary. Empty displayed text
 cannot qualify as a read.
 
-In continuous stream modes, completion occurs when a previously visible article has been passed above the viewport. Temporary disappearance below the viewport does not by itself mean the article was reviewed. Saving the seen state is retried a limited number of times when a transient failure occurs, and local read state is reconciled with the saved result.
+In continuous stream modes and Headlines, scroll completion normally requires a visible Article to pass above the viewport. The [reading contract](../../../../docs/marking-articles-read.md#mark-as-read-while-scrolling) also requires intentional rapid forward scrolling to cover loaded Articles crossed between frames. For wheel, touch and keyboard scrolling, the feed compares the first previously visible row with the current reading edge. It queues passed Articles through the normal read path without creating exposure or attention for skipped rows. Temporary disappearance below the viewport does not imply completion. Saving the seen state is retried a limited number of times when a transient failure occurs, and local read state is reconciled with the saved result.
 
 Headlines and Reader use deliberate selection changes as the completion signal. Opening another Headlines row or selecting another Reader article marks the previously open unread article as read.
 

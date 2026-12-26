@@ -52,6 +52,8 @@ export function useArticleWindow(props, reader = false) {
       count: articles.value.length,
       getItemKey: keyFor.value,
       estimateSize: () => estimate,
+      // Recycling rows during resize delivery can trigger another resize in the same frame.
+      useAnimationFrameWithResizeObserver: true,
       rangeExtractor: extract.value,
       gap: gap.value,
       // Compact rows fill the inset desktop pane. Shell scrolling needs

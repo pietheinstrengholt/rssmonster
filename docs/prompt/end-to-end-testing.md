@@ -280,7 +280,12 @@ Never use a single row decrement as proof of a single Article transition.
 - Alternate selections rapidly with earlier count requests still pending.
   Capture response order and reject stale overwrites. Background the peer,
   resume it and verify automatic convergence without a manual refresh.
-- Jump over unseen rows and revisit manually restored unread Articles.
+- With scroll marking enabled, rapidly scroll forward across loaded rows
+  between frames. Compare the ordered IDs passed above the viewport with
+  read transitions, including rows never rendered. Verify skipped rows gain
+  no exposure or attention. Repeat with scroll marking disabled and with
+  scroll restoration. Neither should mark skipped rows read.
+  Revisit manually restored unread Articles.
   Check explicit choices survive automatic reads. Repeat with pending
   reads immediately followed by bulk marking and check for double changes.
 

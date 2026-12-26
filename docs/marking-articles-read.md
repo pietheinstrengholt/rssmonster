@@ -34,15 +34,26 @@ alone do not request Island recalibration.
 Open [Tune your unread selection](#tune-your-unread-selection) to configure
 **Mark as read while scrolling**, then select **Save changes**.
 
-When this option is enabled, RSSMonster marks an unread article as read after
-it has been visible and you scroll past it above the viewport. An article that
-temporarily disappears below the viewport is not considered read merely
-because you have not reached it yet.
+When this option is enabled, scrolling an unread article past the top of
+the reading viewport marks it as read. Normally the article must first
+have appeared on screen.
+
+**Intentional rapid scrolling is the exception.** When you scroll forward
+fast enough to skip rows between frames, all loaded articles you pass in
+the current list should be marked as read, even if the browser never
+displayed them. For example, if you scroll from article 10 at the top to
+article 30 at the top, articles 10 through 29 count as passed. Article 30
+remains unread until you pass it. Skipped articles gain no first-seen
+timestamp or reading time from this action.
+
+Articles you explicitly marked unread stay unread. Scrolling back, restoring
+a scroll position, changing layouts or switching collections does not mark
+skipped articles as read. The exception never extends to unloaded pages or
+matches beyond the open Smart Folder list. Existing Event grouping rules
+still apply.
 
 For long collections, the browser keeps a small set of articles around the
-viewport. Scrolling back restores earlier articles. Jumping over an article
-that never appeared on screen leaves it unread. The final visible article
-can remain unread until you scroll past it or explicitly mark it read.
+viewport. Scrolling back restores earlier articles.
 Browser Find can search only the text currently on the page. Use RSSMonster
 search to look through the collection.
 

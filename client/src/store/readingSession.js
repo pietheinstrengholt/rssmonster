@@ -71,7 +71,7 @@ export async function initializeReading(auth, readOnly = false) {
 }
 
 // Reconnect only the same authenticated account. A recovery cannot replace a login.
-export async function validateRecovery(auth, isCurrent) {
+export async function validateRecovery(auth, isCurrent, retryNetwork = true) {
   try {
     const { user } = await validateSession(auth.token, { identityOnly: true });
     if (!isCurrent()) return false;
@@ -83,6 +83,13 @@ export async function validateRecovery(auth, isCurrent) {
     return true;
   } catch (error) {
     if (!isCurrent()) return false;
+    // The browser can report online just before the first request can reach the API.
+    // Replay has its own backoff, but it cannot start until this identity check succeeds.
+    if (retryNetwork && error.code === 'ERR_NETWORK' && navigator.onLine) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      if (!isCurrent() || !navigator.onLine) return false;
+      return validateRecovery(auth, isCurrent, false);
+    }
     if ([401, 403].includes(error.response?.status)) window.dispatchEvent(new Event('auth:expired'));
     throw error;
   }

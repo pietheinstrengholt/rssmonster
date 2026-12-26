@@ -37,6 +37,27 @@ describe('ArticleFeed final read reconciliation', () => {
     }
   );
 
+  it('offers the next unread folder list without replacing the completed snapshot', async () => {
+    const context = {
+      ...createFocusedStores({
+        selection: { currentSelection: { status: 'unread', smartFolderId: 7, search: 'unread:true limit:2' } },
+        overview: { smartFolders: [{ id: 7, ArticleCount: 2 }], fetchOverviewSplit: vi.fn().mockResolvedValue() }
+      }),
+      offlineReadingStore: { pendingCount: 0 },
+      container: [101, 102], articles: [{ id: 101, status: 'read' }, { id: 102, status: 'unread' }],
+      hasMore: false, refreshArticleIds: vi.fn(),
+      get currentViewUnreadCount() { return ArticleFeed.computed.currentViewUnreadCount.call(this); },
+      get remainingFolderMatches() { return ArticleFeed.computed.remainingFolderMatches.call(this); }
+    };
+    fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [{ id: 7, ArticleCount: 1 }] } });
+
+    await ArticleFeed.methods.flushPool.call(context);
+
+    expect(markAllAsRead).toHaveBeenCalledWith(context.selectionStore.currentSelection, [101, 102]);
+    expect(context.refreshArticleIds).not.toHaveBeenCalled();
+    expect(context.remainingFolderMatches).toBe(1);
+  });
+
   it.each([0, 2])('refreshes Smart Folder sidebar counts to %i after marking the collection as read', async remainingCount => {
     const context = {
       ...createFocusedStores({

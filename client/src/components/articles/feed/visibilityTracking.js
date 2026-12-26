@@ -1,4 +1,5 @@
 import { queuePassedArticle, queueReadingTime, MAX_SEEN_PERSISTENCE_ATTEMPTS, allowsScrollObservation } from './observations.js';
+import { isArticleKeyboardEventEligible } from '../../../services/articleKeyboardCommands.js';
 import { markRaw } from 'vue';
 import { articleStateActions } from '../../../services/articleStateActions.js';
 
@@ -77,6 +78,7 @@ export function createArticleFeedVisibilityState() {
     persistedVisibleDuration: markRaw(new Map()),
     exposureQueues: markRaw([null, null]),
     readingWordCounts: new Map(),
+    scrollPass: null,
     visibilityObserver: null,
     loadMoreObserver: null,
     observedLoadMoreSentinel: null,
@@ -93,6 +95,54 @@ export function createArticleFeedVisibilityState() {
     // Accumulated eligible content time in this collection (ms).
     visibleDuration: markRaw(new Map())
   };
+}
+
+function isScrollInput(event) {
+  if (event.type === 'wheel') return event.deltaY > 0 && !event.ctrlKey;
+  if (event.type === 'touchmove') return event.touches?.length === 1;
+  return event.type === 'keydown' && ['PageDown', 'End', ' '].includes(event.key)
+    && isArticleKeyboardEventEligible(event);
+}
+
+// Use live row edges instead of estimated virtual heights.
+// A focused row can remain mounted outside the contiguous window.
+function firstUnpassedIndex(feed, beforeScroll = false) {
+  const top = feed.getReadingViewportTop();
+  let first = Infinity;
+  let last = -1;
+  for (const [id, element] of feed.observedArticleElements) {
+    const index = Number(element.dataset.index);
+    if (index >= first || String(feed.articles[index]?.id) !== id) continue;
+    last = Math.max(last, index);
+    // Passive wheel events can arrive after the compositor moved the list.
+    if (beforeScroll ? feed.visibleMap.get(Number(id)) : element.getBoundingClientRect().bottom > top) first = index;
+  }
+  if (first < Infinity) return first;
+  return beforeScroll ? null : last + 1;
+}
+
+function finishScrollPass(feed, pass) {
+  if (feed.scrollPass !== pass) return;
+  pass.frame = null;
+  if (pass.ended) feed.scrollPass = null;
+  if (feed.isReaderLayoutActive || !feed.selectionStore.effectiveMarkAsReadOnScroll ||
+    feed.articles[pass.index]?.id !== pass.id) {
+    feed.scrollPass = null;
+    return;
+  }
+  const end = firstUnpassedIndex(feed);
+  for (let i = pass.index; i < end; i++) {
+    const article = feed.articles[i];
+    if (article.status === 'unread' && !feed.manualUnreadArticleIds.has(Number(article.id))) {
+      feed.addToPool(article.id);
+    }
+  }
+  if (end < pass.index || end === feed.articles.length) {
+    feed.scrollPass = null;
+    return;
+  }
+  pass.index = end;
+  pass.id = feed.articles[end].id;
 }
 
 // Groups observer setup, visibility timing, and passed-article detection.
@@ -147,14 +197,53 @@ export const articleFeedVisibilityMethods = {
 
   handleReadingVisibility() {
     if (document.visibilityState !== 'visible') {
+      this.scrollPass = null;
       this.finishReadingSession();
       return;
     }
     this.handleReadingActivity();
   },
 
-  handleReadingActivity() {
+  // IntersectionObserver can miss an entire row between frames. Only bridge
+  // gaps during a user gesture on the same stream, never during restoration.
+  trackScrollPass(event) {
+    const { type, target } = event;
+    const pass = this.scrollPass;
+    if (type === 'scroll' || type === 'scrollend') {
+      if (!pass || target !== pass.root) return;
+      if (type === 'scrollend') {
+        pass.ended = true;
+        if (!pass.frame) this.scrollPass = null;
+        return;
+      }
+      if (pass.frame) return;
+      // The virtualizer can correct its estimates after paint, restoring a
+      // partially visible row that appeared to be above the reading edge.
+      pass.frame = requestAnimationFrame(() => {
+        if (this.scrollPass === pass) pass.frame = requestAnimationFrame(() => finishScrollPass(this, pass));
+      });
+      return;
+    }
+
+    const selection = this.selectionStore.currentSelection;
+    if (!isScrollInput(event) || this.isReaderLayoutActive || !this.selectionStore.effectiveMarkAsReadOnScroll ||
+      !['unread', 'briefing'].includes(selection.status) ||
+      !(this.$refs.articleLayout?.$el.contains(target) || (type === 'keydown' && target === document.body))) {
+      this.scrollPass = null;
+      return;
+    }
+    if (pass) {
+      pass.ended = false;
+      return;
+    }
+    const root = this.getPaginationScrollRoot() || document;
+    const index = firstUnpassedIndex(this, true);
+    this.scrollPass = index == null ? null : markRaw({ root, index, id: this.articles[index].id });
+  },
+
+  handleReadingActivity(event) {
     if (document.visibilityState !== 'visible') return;
+    if (event) this.trackScrollPass(event);
     // Close using the OLD deadline before renewing it; idle gaps cannot be recovered.
     for (const id of this.visibleSince.keys()) this.finalizeVisibleDuration(id);
     this.lastReadingActivityAt = performance.now();
@@ -229,6 +318,8 @@ export const articleFeedVisibilityMethods = {
   setupObservers() {
     this.readingTrackingStarted = true;
     document.addEventListener('visibilitychange', this.handleReadingVisibility);
+    document.addEventListener('scrollend', this.trackScrollPass, true);
+    window.addEventListener('resize', this.trackScrollPass);
     document.addEventListener('scroll', this.handleReadingActivity, { capture: true, passive: true });
     for (const type of ['keydown', 'touchstart', 'touchmove', 'wheel', 'pointerdown']) {
       document.addEventListener(type, this.handleReadingActivity, { passive: true });
@@ -252,9 +343,12 @@ export const articleFeedVisibilityMethods = {
 
   // Disconnects observers and clears their tracked article elements.
   teardownObservers() {
+    this.scrollPass = null;
     this.finishReadingSession();
     this.readingTrackingStarted = false;
     document.removeEventListener('visibilitychange', this.handleReadingVisibility);
+    document.removeEventListener('scrollend', this.trackScrollPass, true);
+    window.removeEventListener('resize', this.trackScrollPass);
     document.removeEventListener('scroll', this.handleReadingActivity, true);
     for (const type of ['keydown', 'touchstart', 'touchmove', 'wheel', 'pointerdown']) {
       document.removeEventListener(type, this.handleReadingActivity);
@@ -272,6 +366,7 @@ export const articleFeedVisibilityMethods = {
 
   // Clears visibility observations and timing state before a collection is replaced.
   resetVisibilityTracking() {
+    this.scrollPass = null;
     if (this.readingTrackingStarted) this.finishReadingSession();
     this.persistedVisibleDuration = markRaw(new Map());
     this.exposureQueues.fill(this.seenPersistenceQueue);
@@ -296,6 +391,8 @@ export const articleFeedVisibilityMethods = {
     const queued = this.visibilityObserver?.takeRecords?.();
     if (queued?.length) this.handleArticleIntersections(queued.filter(({ target }) =>
       target.id === `article-${this.articles[target.dataset.index]?.id}`));
+    // A user scroll already has a post-measurement check for this range.
+    if (this.scrollPass?.frame) return;
     const retained = new Set(next.map(article => String(article.id)));
     const passed = [];
     for (const [id, target] of this.observedArticleElements) {

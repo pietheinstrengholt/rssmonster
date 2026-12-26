@@ -175,8 +175,11 @@ actual browser visit. Neither state implies read completion.
 
 ### Mark as read while scrolling
 
-An optional read-state transition after an unread Article has been visible and
-passed above the viewport. Ordinary selections, Daily Briefing, and Smart
+An optional read-state transition when an unread Article passes above the
+viewport. Intentional rapid forward scrolling also covers loaded Articles
+crossed between frames in the same list, without implying exposure or
+attention. Explicit unread choices take precedence.
+Ordinary selections, Daily Briefing, and Smart
 Folders own separate effective preferences. Reader's selection-change behavior
 and attention observation are independent of this switch.
 

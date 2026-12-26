@@ -332,6 +332,7 @@ export default {
       handler() { this.handleReadingArticleChange(); }
     },
     articlePresentationSelectionKey() {
+      this.scrollPass = null;
       this.finishReadingSession();
       // A different presentation has a different text length. Save the old summary
       // before starting measurements against the new displayed content.

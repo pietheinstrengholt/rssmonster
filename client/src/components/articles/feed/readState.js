@@ -54,7 +54,7 @@ export const articleFeedReadStateMethods = {
     this.addToPool(poolArticleId);
   },
 
-  // Marks the live selection as read, then rebuilds that collection from the database.
+  // Marks the completed snapshot read without advancing an unread-only Smart Folder.
   async flushPool() {
     const sessionId = this.offlineReadingStore?.sessionId;
     if (this.pendingSeenArticleIds?.size || this.hasMore || this.isLoading || this.paginationRequestActive || this.paginationError) return;
@@ -91,12 +91,15 @@ export const articleFeedReadStateMethods = {
         ? { ...article, status: 'read' }
         : article
     ));
-    this.isFlushed = true;
+    // Keep an exhausted unread folder open for “Load more unread articles”.
+    // Zero also covers the wait for authoritative folder counts.
+    const keepSnapshot = this.remainingFolderMatches != null;
+    this.isFlushed = !keepSnapshot;
 
     try {
       await Promise.all([
         refreshReadCounts(this.overviewStore),
-        this.refreshArticleIds(selection, { newOnly: Boolean(this.showingNewOnly) })
+        !keepSnapshot && this.refreshArticleIds(selection, { newOnly: Boolean(this.showingNewOnly) })
       ]);
     } catch (error) {
       console.error('Error refreshing articles after marking all as read:', error);

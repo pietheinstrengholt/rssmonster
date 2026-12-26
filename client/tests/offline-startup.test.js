@@ -187,6 +187,35 @@ describe('offline lifecycle', () => {
     expect(offlineReading.refreshSnapshot).toHaveBeenCalledOnce();
     expect(offlineReadingStore.readOnly).toBe(false);
   });
+
+  it('replays without a reload when the first online validation races network recovery', async () => {
+    const authStore = useAuthStore();
+    authStore.setSession({ token: 'validated-token', userId: 1, accountKey: 'first', role: 'user', offline: true });
+    const offlineReadingStore = useOfflineReadingStore();
+    await initializeReading(authStore, true);
+    const validate = vi.spyOn(authApi, 'validateSession')
+      .mockRejectedValueOnce({ code: 'ERR_NETWORK' })
+      .mockResolvedValue({ user: { id: 1, accountKey: 'first', role: 'user' } });
+    const replay = vi.spyOn(offlineReadingStore, 'synchronize').mockResolvedValue(true);
+    const ctx = {
+      authStore, offlineReadingStore, $refs: {}, $nextTick: vi.fn(), startOverviewPolling: vi.fn(),
+      overviewStore: { fetchOverviewSplit: vi.fn(), fetchSmartFolders: vi.fn() }
+    };
+    vi.useFakeTimers();
+    try {
+      const recovery = AppShell.methods.recoverConnectivity.call(ctx);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(replay).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await recovery).toBe(true);
+      expect(validate).toHaveBeenCalledTimes(2);
+      expect(replay).toHaveBeenCalledExactlyOnceWith(true);
+      expect(offlineReadingStore.readOnly).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps downloaded articles accessible when recovery still cannot reach the backend', async () => {
     const authStore = useAuthStore();
     authStore.setSession({ token: 'validated-token', userId: 1, accountKey: 'first', role: 'user', offline: true });
