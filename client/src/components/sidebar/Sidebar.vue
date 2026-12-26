@@ -41,8 +41,11 @@
       />
     </div>
 
+    <div v-if="offlineReadingStore.readOnly" class="sidebar-resource-error" role="status">
+      Account counts unavailable offline
+    </div>
     <div
-      v-if="overviewStore.overviewCountsStatus === 'error'"
+      v-else-if="overviewStore.overviewCountsStatus === 'error'"
       class="sidebar-resource-error"
       role="status"
     >
@@ -111,7 +114,7 @@
           :key="smartFolder.id"
           icon="folder-fill"
           :title="smartFolder.name"
-          :count="smartFolderCountLabel(smartFolder)"
+          :count="offlineReadingStore.readOnly ? null : smartFolderCountLabel(smartFolder)"
           :selected="selectionStore.currentSelection.smartFolderId === smartFolder.id"
           row-class="sidebar-tag-item"
           @select="selectSmartFolder(smartFolder)"
@@ -143,7 +146,7 @@
           :key="tag.name"
           icon="tag-fill"
           :title="`${formatTagName(tag.name)}`"
-          :count="tag.count"
+          :count="offlineReadingStore.readOnly ? null : tag.count"
           :selected="selectionStore.currentSelection.tag === tag.name"
           row-class="sidebar-tag-item"
           @select="selectTag(tag.name)"
@@ -177,7 +180,7 @@
         </div>
 
         <SidebarNavItem
-          v-if="isCountVisible(overviewStore[selectedCountField]) || visibleCategories.length || inactiveFeeds.length"
+          v-if="isItemCountVisible(overviewStore) || visibleCategories.length || inactiveFeeds.length"
           icon="collection-fill"
           title="All categories"
           :count="getItemStatusCount(overviewStore)"
@@ -461,6 +464,7 @@
 import { mapStores } from 'pinia';
 import { useSelectionStore } from '../../store/selection.js';
 import { smartFolderCountLabel } from '../../services/smartFolderPresentation.js';
+import { useOfflineReadingStore } from '../../store/offlineReading.js';
 import { useOverviewStore } from '../../store/overview.js';
 import { useUiStore } from '../../store/ui.js';
 import { useAuthStore } from '../../store/auth.js';
@@ -510,7 +514,10 @@ export default {
     };
   },
   computed: {
-    ...mapStores(useSelectionStore, useOverviewStore, useUiStore, useAuthStore, useFeedRefreshStore),
+    ...mapStores(useSelectionStore, useOverviewStore, useUiStore, useAuthStore, useFeedRefreshStore, useOfflineReadingStore),
+    countsUnavailable() {
+      return this.offlineReadingStore.readOnly || !this.overviewStore.hasOverviewCounts;
+    },
     // This exposes application-owned feed-refresh activity to the sidebar action.
     refreshing() {
       return this.feedRefreshStore.running;
@@ -570,10 +577,10 @@ export default {
       const inactiveIds = new Set(this.inactiveFeeds.map(feed => feed.id));
       return this.sortedCategories.map(category => ({
         ...category,
-        feeds: (category.feeds || []).filter(feed => !inactiveIds.has(feed.id) && this.isCountVisible(feed[this.selectedCountField]))
+        feeds: (category.feeds || []).filter(feed => !inactiveIds.has(feed.id) && this.isItemCountVisible(feed))
       })).filter(category => this.uiStore.sidebarSettings.automaticallyHideInactiveFeeds
         ? category.feeds.length > 0
-        : this.isCountVisible(category[this.selectedCountField]) || category.feeds.length);
+        : this.isItemCountVisible(category) || category.feeds.length);
     },
     // This labels Top Tags with the article collection represented by their counts.
     topTagsTitle() {
@@ -620,9 +627,12 @@ export default {
       ).map(entry => entry.item);
     },
 
+    isItemCountVisible(item) {
+      return this.countsUnavailable || this.isCountVisible(item[this.selectedCountField]);
+    },
     // Unknown counts remain visible until they can be resolved.
     isCountVisible(count) {
-      return !this.uiStore.sidebarSettings.hideZeroCountItems || count == null || Number(count) !== 0;
+      return this.offlineReadingStore.readOnly || !this.uiStore.sidebarSettings.hideZeroCountItems || count == null || Number(count) !== 0;
     },
 
     // This function loads drag-and-drop support only when category reordering is requested.
@@ -654,11 +664,12 @@ export default {
     },
     // This returns the count for a selected article status.
     getStatusCount(status) {
-      return this.overviewStore[`${status}Count`];
+      return this.countsUnavailable ? null : this.overviewStore[`${status}Count`];
     },
 
     // This includes the total only when it adds information to the selected count.
     getItemStatusCount(item) {
+      if (this.countsUnavailable) return null;
       const status = this.selectionStore.currentSelection.status;
       const count = item[`${status}Count`];
       if (count === undefined) return null;

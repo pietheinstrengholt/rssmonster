@@ -336,7 +336,7 @@
 </style>
 
 <script>
-import { OFFLINE_STATE_EVENT, OFFLINE_SESSION_EVENT } from './services/offlineCoordination.js';
+import { OFFLINE_STATE_EVENT, OFFLINE_SESSION_EVENT, publishOfflineChange } from './services/offlineCoordination.js';
 import { useOfflineReadingStore } from './store/offlineReading.js';
 import { useAuthStore } from './store/auth.js';
 import { handleReadingChange, validateRecovery } from './store/readingSession.js';
@@ -1057,6 +1057,9 @@ export default {
     // This function refreshes database-backed data once after a successful feed-refresh job.
     'feedRefreshStore.successfulCompletionId'(completionId, previousCompletionId) {
       if (completionId > previousCompletionId) {
+        // This tab refreshes the full overview. Peers only need a count invalidation.
+        const account = this.offlineReadingStore?.account;
+        if (account) publishOfflineChange(account, undefined, { countsChanged: true }, { remoteOnly: true });
         this.overviewStore.scheduleSmartFolderCountsRefresh();
         void this.getOverview(false);
       }

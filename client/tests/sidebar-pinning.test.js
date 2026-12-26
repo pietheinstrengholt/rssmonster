@@ -21,6 +21,7 @@ const mountEditor = (itemType, pinned) => {
   const pinia = createPinia();
   setActivePinia(pinia);
   overview = useOverviewStore();
+  overview.hasOverviewCounts = true;
   ui = useUiStore();
   const selection = useSelectionStore();
   overview.categories = [{ id: 10, name: 'Technology', iconName: 'cpu-fill', clusteringBehavior: null,

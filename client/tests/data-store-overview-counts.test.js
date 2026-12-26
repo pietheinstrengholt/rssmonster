@@ -841,6 +841,29 @@ describe('data store overview and count behavior', () => {
     expect(fetchSmartFolderCounts).toHaveBeenCalledTimes(3);
   });
 
+  it('refreshes a peer after a crawl even during the Smart Folder polling cooldown', async () => {
+    vi.useFakeTimers();
+    const store = createStore();
+    const offline = useOfflineReadingStore();
+    const account = { userId: 1, apiOrigin: 'https://reader.example', accountKey: 'owner' };
+    offline.account = account;
+    store.smartFolders = [{ id: 37, name: 'Windows 11', ArticleCount: 0 }];
+    fetchSmartFolderCounts
+      .mockResolvedValueOnce({ data: { smartFolders: [{ id: 37, ArticleCount: 0 }] } })
+      .mockResolvedValueOnce({ data: { smartFolders: [{ id: 37, ArticleCount: 3 }] } });
+    await store.fetchSmartFolderCounts();
+    const notify = account => handleReadingChange(offline, { detail: { account, remote: true, countsChanged: true } });
+    notify({ ...account, accountKey: 'other' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+    notify(account);
+    notify(account);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(fetchSmartFolderCounts).toHaveBeenCalledTimes(2);
+    expect(fetchOverviewCounts).toHaveBeenCalledOnce();
+    expect(store.smartFolders[0].ArticleCount).toBe(3);
+  });
+
   it('coalesces remote confirmed changes without refreshing for attention', async () => {
     vi.useFakeTimers();
     const store = createStore();

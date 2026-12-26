@@ -124,6 +124,7 @@ describe('Sidebar manager', () => {
 				role: 'user'
 			},
 			overview: {
+				hasOverviewCounts: true,
 				categories: [
 					{ id: 10, name: 'Tech', feeds: [] },
 					{ id: 20, name: 'News', feeds: [] }

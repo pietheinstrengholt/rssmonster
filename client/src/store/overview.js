@@ -195,6 +195,7 @@ const initialOverviewState = () => ({
   overviewStructureStatus: 'idle',
   overviewStructureError: null,
   overviewStructureRequestId: 0,
+  hasOverviewCounts: false,
   overviewCountsStatus: 'idle',
   overviewCountsError: null,
   overviewCountsRequestId: 0,
@@ -385,6 +386,7 @@ export const useOverviewStore = defineStore('overview', {
         showOnlyDevelopingEventArticles: briefingShowOnlyDevelopingEventArticles
           ?? useSelectionStore().briefingShowOnlyDevelopingEventArticles
       });
+      this.hasOverviewCounts = true;
       this.unreadCount = unreadCount;
       this.readCount = readCount;
       this.savedCount = savedCount;
@@ -446,6 +448,7 @@ export const useOverviewStore = defineStore('overview', {
         showOnlyDevelopingEventArticles: briefingShowOnlyDevelopingEventArticles
           ?? selectionStore.briefingShowOnlyDevelopingEventArticles
       });
+      this.hasOverviewCounts = true;
       this.unreadCount = unreadCount;
       this.readCount = readCount;
       this.savedCount = savedCount;

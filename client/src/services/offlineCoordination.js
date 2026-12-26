@@ -6,10 +6,10 @@ export const OFFLINE_SESSION_EVENT = 'offline:session-ended';
 const channel = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('rssmonster-v3-offline') : null;
 const dispatch = message => window.dispatchEvent(new CustomEvent(message.type, { detail: message }));
 if (channel) channel.onmessage = event => dispatch({ ...event.data, remote: true });
-export const publishOfflineChange = (account, type = OFFLINE_STATE_EVENT, details = {}) => {
+export const publishOfflineChange = (account, type = OFFLINE_STATE_EVENT, details = {}, { remoteOnly = false } = {}) => {
   // Pinia accounts and component DTOs can be Vue proxies; broadcast plain data only.
   const message = JSON.parse(JSON.stringify({ type, account, ...details }));
-  dispatch(message);
+  if (!remoteOnly) dispatch(message);
   channel?.postMessage(message);
 };
 export const sameOfflineAccount = (left, right) => Boolean(left && right && left.apiOrigin === right.apiOrigin && left.userId === right.userId && left.accountKey === right.accountKey);

@@ -67,6 +67,11 @@ opens only after reading initialization settles for the current authentication
 generation. A storage failure leaves online reading available. Replay runs
 in the background and validates the account before sending pending changes.
 
+The sidebar hides account badges during offline reading because downloads
+cover only part of the account. Global, Category and Feed badges wait for
+the first overview counts in a session. Later polls retain the last successful
+counts, including genuine zeros. Session reset clears their availability.
+
 The [production HTML hints](../../BUNDLE_SIZE.md#cold-startup-and-asset-delivery)
 can start shell downloads before the root validates a saved token. This
 changes only resource discovery. The shell still chooses which controls

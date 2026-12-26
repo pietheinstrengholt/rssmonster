@@ -28,6 +28,7 @@ const mountSidebar = (sectionOrder, pinned = false) => {
   pinia = createPinia();
   setActivePinia(pinia);
   overview = useOverviewStore();
+  overview.hasOverviewCounts = true;
   selection = useSelectionStore();
   ui = useUiStore();
   ui.setSidebarSettings({ ...ui.sidebarSettings, sectionOrder });

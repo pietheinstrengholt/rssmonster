@@ -50,6 +50,7 @@ function createStore() {
   const uiStore = useUiStore(pinia);
 
   overviewStore.$patch({
+    hasOverviewCounts: true,
     briefingCount: 5,
     categories: [{
       id: 10,

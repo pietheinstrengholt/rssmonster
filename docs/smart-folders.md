@@ -28,6 +28,12 @@ Copy any edits you want to keep, choose **Discard draft and reload**, then reapp
 your edits to the latest folders. **Save current view** keeps the draft open so
 you can retry against the latest collection.
 
+After a successful live feed refresh, the initiating tab refreshes its overview
+and sends a count invalidation to other tabs for the same account. Those tabs
+refresh overview and Smart Folder counts without waiting for the normal poll
+or replacing the current selection. Offline reading hides account counts
+because downloaded Articles cover only part of the account.
+
 If a count is unavailable, the last known value stays visible. On mobile a dash
 means there is no previous value. Choose **Retry counts** in the Smart folders
 menu or **Retry** in the desktop sidebar. A successful count of zero still follows

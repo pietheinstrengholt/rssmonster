@@ -6,6 +6,7 @@ import { markAllAsRead } from '../src/api/articles';
 import { updateCategoryOrder } from '../src/api/manager';
 import { ACTION_ERROR_EVENT } from '../src/services/actionNotifications.js';
 import { useAuthStore } from '../src/store/auth.js';
+import { useOfflineReadingStore } from '../src/store/offlineReading.js';
 import { useOverviewStore } from '../src/store/overview.js';
 import { useSelectionStore } from '../src/store/selection.js';
 import { useUiStore } from '../src/store/ui.js';
@@ -39,6 +40,7 @@ const createStores = () => {
     }
   });
   overviewStore.$patch({
+    hasOverviewCounts: true,
     categories: [{
       id: 10,
       name: 'Technology',
@@ -92,6 +94,30 @@ afterEach(() => {
 });
 
 describe('Sidebar navigation and action coverage', () => {
+  it('distinguishes unavailable offline account counts from a confirmed zero', async () => {
+    const { pinia, overviewStore } = createStores();
+    const offline = useOfflineReadingStore(pinia);
+    offline.setReadOnly(true);
+    overviewStore.hasOverviewCounts = false;
+    overviewStore.unreadCount = 0;
+    const wrapper = mountSidebar(pinia);
+    expect(wrapper.text()).toContain('Account counts unavailable offline');
+    expect(wrapper.findAll('.sidebar-count')).toHaveLength(0);
+    expect(wrapper.text()).toContain('Unread');
+    offline.setReadOnly(false);
+    await wrapper.vm.$nextTick();
+    expect(wrapper.text()).not.toContain('Account counts unavailable offline');
+    expect(wrapper.find('.sidebar-status-item .sidebar-count').exists()).toBe(false);
+    overviewStore.updateOverviewCounts({ unreadCount: 0, readCount: 100, categories: [] });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.findAll('.sidebar-status-item').find(row => row.text().includes('Unread'))
+      .get('.sidebar-count').text()).toBe('0');
+    overviewStore.resetSessionState();
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.sidebar-status-item .sidebar-count').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('does not show the replaced sidebar arrival control', async () => {
     const stores = createStores();
     stores.overviewStore.unreadsSinceLastUpdate = 12;
