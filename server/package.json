@@ -71,6 +71,7 @@
     "bcryptjs": "^3.0.3",
     "cheerio": "^1.2.0",
     "cors": "^2.8.6",
+    "domutils": "file:compat/domutils",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
@@ -95,5 +96,19 @@
   },
   "optionalDependencies": {
     "fsevents": "^2.3.3"
+  },
+  "overrides": {
+    "sequelize": {
+      "uuid": "11.1.1"
+    },
+    "js-beautify": {
+      "glob": "14.0.9"
+    },
+    "domutils@3": "$domutils",
+    "editorconfig": {
+      "minimatch": "11.0.27"
+    },
+    "css-what@6": "8.1.0",
+    "parse5": "8.1.1"
   }
 }

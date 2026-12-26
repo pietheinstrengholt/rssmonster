@@ -20,6 +20,7 @@ FROM node:22-alpine AS server-deps
 WORKDIR /build/server
 
 COPY server/package*.json ./
+COPY server/compat/domutils ./compat/domutils
 RUN npm ci --omit=dev
 
 
