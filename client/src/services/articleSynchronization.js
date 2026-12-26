@@ -102,8 +102,12 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
           // A retryable assignment still overrides the server snapshot.
           const next = remaining.find(action => action.state !== 'failed');
           if (next) {
-            if (!retry) later(changed && next.automatic && !next.nextAttemptAt
-              ? batchDelay(next) : Math.max(1000, next.nextAttemptAt - Date.now()));
+            // A local scroll timer already follows the pause and maximum
+            // deadline. A second fixed timer would split that same batch.
+            const automatic = changed && next.automatic && !next.nextAttemptAt;
+            if (!retry && !(automatic && batchStartedAt !== null)) {
+              later(automatic ? batchDelay(next) : Math.max(1000, next.nextAttemptAt - Date.now()));
+            }
             return false;
           }
           // Validation can overlap another tab draining the queue. Only the lease owner
@@ -127,7 +131,7 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
         const needsCounts = !result && (await database.getSyncState(captured.account)).needsReconciliation;
         if (!current(captured)) return false;
         const needsRetry = needsCounts || remaining.some(action => action.state !== 'failed');
-        if (!result && needsRetry && timer === null) later(2000);
+        if (!result && needsRetry && timer === null && batchStartedAt === null) later(2000);
         captured.onStatus(remaining.some(action => action.state === 'failed') ? 'failed' : needsRetry ? 'pending' : 'idle');
         publish(captured.account, undefined, { synchronized: result === true });
         return result;
@@ -156,7 +160,11 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
     schedule(remote = false) {
       if (!session || navigator.onLine === false) return;
       if (remote) {
-        if (batchTimer === null) batchTimer = window.setTimeout(() => { void request(); }, 2000);
+        // A live writer keeps broadcasting assignments. Recover after silence
+        // without postponing a local batch when both tabs are reading.
+        if (batchStartedAt !== null) return;
+        window.clearTimeout(batchTimer);
+        batchTimer = window.setTimeout(() => { void request(); }, 2000);
         return;
       }
       const now = Date.now();

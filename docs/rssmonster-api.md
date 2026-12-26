@@ -283,6 +283,11 @@ The web client sends `persistSettings=false` on all `GET /api/articles`
 list and cursor requests, including follow-up pages. Older clients that omit
 this parameter retain the original search persistence behavior.
 
+Treat a returned cursor as opaque. Continuation uses the exact PostgreSQL
+publication timestamp and Article ID in the requested direction. A displayed
+timestamp can lose microseconds and cannot be used to reconstruct that boundary.
+Snapshot limits and the Smart Folder result cap still apply across pages.
+
 `PATCH /api/setting/selection` saves the authenticated user's last ordinary
 selection. Supply all five fields. For example, the following selects all
 Unread Articles, newest first, without grouping.
@@ -399,6 +404,11 @@ from 0 to 1,000,000. Invalid rows or extra row fields reject the batch with
 HTTP 400 before writing. The response has an `articles` array with only
 `id`, `firstSeen` and `attentionBucket` for eligible owned Articles. Unavailable
 IDs are omitted. Match by ID, independent of order.
+
+For exposure-only batches (all durations zero), PostgreSQL returns new
+exposures from the conditional update. A follow-up lookup covers eligible IDs
+that already had a first exposure, including retries. This path does not load
+Article bodies or schedule personalization.
 
 Repeated IDs use the strongest observed bucket. Existing first exposure and
 stronger attention survive weaker samples. A deep read updates the interaction

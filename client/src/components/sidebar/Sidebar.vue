@@ -111,7 +111,7 @@
           :key="smartFolder.id"
           icon="folder-fill"
           :title="smartFolder.name"
-          :count="smartFolder.ArticleCount"
+          :count="smartFolderCountLabel(smartFolder)"
           :selected="selectionStore.currentSelection.smartFolderId === smartFolder.id"
           row-class="sidebar-tag-item"
           @select="selectSmartFolder(smartFolder)"
@@ -307,7 +307,7 @@
           href="https://github.com/pietheinstrengholt/rssmonster/"
           target="_blank"
           rel="noopener noreferrer"
-        >RSSMonster v2.4.0</a>
+        >RSSMonster v3.0.0</a>
       </div>
     </div>
   </div>
@@ -460,6 +460,7 @@
 <script>
 import { mapStores } from 'pinia';
 import { useSelectionStore } from '../../store/selection.js';
+import { smartFolderCountLabel } from '../../services/smartFolderPresentation.js';
 import { useOverviewStore } from '../../store/overview.js';
 import { useUiStore } from '../../store/ui.js';
 import { useAuthStore } from '../../store/auth.js';
@@ -593,6 +594,7 @@ export default {
     }
   },
   methods: {
+    smartFolderCountLabel,
     // Sort copies for display so automatic sorting never overwrites the saved manual order.
     sortCategoryItems(items, categories = false) {
       if (this.isManualOrder) return items;

@@ -51,6 +51,7 @@ import {
 import { notifyActionError } from '../../services/actionNotifications.js';
 import { isArticleKeyboardEventEligible } from '../../services/articleKeyboardCommands.js';
 import { useMediaQuery } from '../../composables/useMediaQuery.js';
+import { smartFolderCountLabel, smartFolderRequiresUnread } from '../../services/smartFolderPresentation.js';
 import { hasReachedArticleCollectionEnd, usesSnapshotReadScope } from '../../services/articleCollectionState.js';
 
 // Only collection rows contribute to completion. Expanded siblings can also be on screen.
@@ -212,6 +213,17 @@ export default {
       return this.overviewStore.unreadCount;
     },
 
+    // A live unread search can refill while the open list keeps its original IDs.
+    remainingFolderMatches() {
+      const { smartFolderId, search } = this.selectionStore.currentSelection;
+      if (smartFolderId == null || !smartFolderRequiresUnread(search) || this.showingNewOnly ||
+        this.hasMore || this.currentViewUnreadCount) return null;
+      const folder = this.overviewStore.smartFolders.find(item => item.id === smartFolderId);
+      if (this.offlineReadingStore.pendingCount || this.overviewStore.smartFolderCountsStatus !== 'success' ||
+        !folder?.ArticleCount) return 0;
+      return smartFolderCountLabel(folder);
+    },
+
     // Groups the stable collection labels and counts rendered by either layout.
     collectionSummary() {
       if (this.offlineReadingStore.readOnly) return { status: '%', selectedTag: null, sourceCount: new Set(this.articles.map(article => article.feedId)).size, unreadCount: this.articles.filter(article => article.status === 'unread').length, totalCount: this.articles.length };
@@ -219,6 +231,7 @@ export default {
         status: this.selectionStore.currentSelection.status,
         selectedTag: this.selectionStore.currentSelection.tag,
         unreadCount: this.currentViewUnreadCount,
+        remainingFolderMatches: this.remainingFolderMatches,
         sourceCount: this.currentViewSourceCount,
         oldestPublishedAt: this.oldestPublishedAt,
         totalCount: this.totalCount ?? this.container.length

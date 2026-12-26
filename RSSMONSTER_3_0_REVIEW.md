@@ -6,6 +6,21 @@
 
 Reviewed 2026-12-26 on `rssmonster-3.0` through `7212e61e7cb1e81d2d542316e0f62246690808c2`. The client tests and image builds used the verified Git tree `366d805476c852fc94a8225f05f836492457a989`. No image was published or deployed.
 
+## Scope of the 3.0.0 candidate
+
+The [3.0.0 release notes](RELEASE_NOTES_v3.0.0.md) cover the client architecture
+work as well as the PostgreSQL and PWA changes. The release branch inherits all
+14 commits from GitHub main at `877b1399` through local main at `f87f29be`.
+That range includes reading session isolation, collection and observation
+handling, count reconciliation, startup improvements and the client audit.
+The [2.4 benchmark](client/tests/browser/2.4-baseline.md) records the database
+used for comparison. Its client changes ship with 3.0.0.
+
+The candidate also includes the subsequent cursor precision, exposure batching,
+cross-tab synchronization and limited Smart Folder fixes. The image digests
+below apply only to the earlier reviewed tree. Rebuild and rehearse the final
+candidate before promotion.
+
 ## Blocking
 
 - **Physical devices.** No Android or Apple device was available. Complete the [PWA checklist](client/PWA_TESTING.md#phase-7-follow-up) on Android Chrome and iOS/iPadOS Safari in installed and browser modes. Record OS and browser versions, offline cold launch, queued changes across restart, foreground reconnect, storage pressure, tablet layout, keyboard, touch and both themes.

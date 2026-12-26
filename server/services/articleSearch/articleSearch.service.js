@@ -67,33 +67,17 @@ const appendCursorCondition = (where, condition) => {
   where[Op.and].push(condition);
 };
 
-// Returns the persisted sort values needed to continue after one article.
-const cursorPositionForArticle = article => {
-  const publishedAt = articleValue(article, 'publishedAt');
-  const articleId = Number(articleValue(article, 'id'));
-  const position = {
-    publishedAt: new Date(publishedAt).toISOString(),
-    articleId
-  };
-
-  return position;
-};
-
-// Applies the strict keyset boundary represented by a validated cursor position.
+// Compare the ordered pair as one PostgreSQL index boundary, including exact ties.
 const applyCursorPosition = (articleQuery, sort, position) => {
-  const publishedAt = new Date(position?.publishedAt);
-  const articleId = Number(position?.articleId);
-  if (!Number.isSafeInteger(articleId) || Number.isNaN(publishedAt.getTime())) {
+  const { publishedAt, articleId } = position;
+  if (!Number.isSafeInteger(articleId) || typeof publishedAt !== 'string' || Number.isNaN(Date.parse(publishedAt))) {
     throw new ArticleSearchCursorError('CURSOR_MALFORMED', 'The article cursor is malformed.');
   }
 
-  const comparison = sort === 'asc' ? Op.gt : Op.lt;
-  appendCursorCondition(articleQuery.where, {
-    [Op.or]: [
-      { publishedAt: { [comparison]: publishedAt } },
-      { publishedAt, id: { [comparison]: articleId } }
-    ]
-  });
+  const comparison = sort === 'asc' ? '>' : '<';
+  appendCursorCondition(articleQuery.where, db.sequelize.literal(
+    `(articles."publishedAt", articles.id) ${comparison} (${db.sequelize.escape(publishedAt)}::timestamptz, ${articleId})`
+  ));
 };
 
 /**
@@ -601,8 +585,18 @@ export const searchArticles = async ({
         ? pageSize
         : Math.min(pageSize, remainingCount);
       const requestedRowCount = pageCapacity > 0 ? pageCapacity + 1 : 0;
+      // Keep microseconds across page requests. The driver truncates timestamptz to JS milliseconds.
+      const cursorTimestamp = db.sequelize.literal(
+        `to_char(articles."publishedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`
+      );
       const pageRows = requestedRowCount > 0
-        ? await executeSearch({ ...articleQuery, limit: requestedRowCount })
+        ? await Article.findAll({
+          where: articleQuery.where,
+          order: articleQuery.order,
+          attributes: ['id', [cursorTimestamp, 'cursorTimestamp']],
+          limit: requestedRowCount,
+          raw: true
+        })
         : [];
       const hasMore = pageRows.length > pageCapacity
         && (remainingCount === null || remainingCount > pageCapacity);
@@ -616,7 +610,7 @@ export const searchArticles = async ({
           queryHash,
           sort: logicalSort,
           snapshotMaxArticleId,
-          position: cursorPositionForArticle(articles.at(-1)),
+          position: { publishedAt: articles.at(-1).cursorTimestamp, articleId: articles.at(-1).id },
           consumedCount: nextConsumedCount,
           totalCount,
           sourceCount,

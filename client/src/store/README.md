@@ -310,7 +310,9 @@ The [Article counter module](articleCounters.js) decides how a completed read op
 
 - A confirmed single read counts each changed Article once. An empty `readArticles` list means no transition. A displayed Event contributes at most one local Briefing or active Smart Folder decrement.
 - Queued or offline changes invalidate outstanding Smart Folder counts and defer the refresh until synchronization. A direct bulk read refreshes the overview and Smart Folder counts together.
-- Only a matching originating unread-only folder receives an immediate decrement. Overlapping folders still need authoritative counts after navigation. A missing count stays unknown.
+- Only a matching originating unread-only folder below its result limit receives an immediate decrement. Overlapping folders still need authoritative counts after navigation. A missing count stays unknown.
+- A count at the effective limit is a lower bound. For example, `50+` means at least 50 matches. Reading an Article can bring another match into the first 50, so the badge waits for the server to report a count below the limit before resuming immediate decrements.
+- The open list retains its original IDs. Once that list is read, **Load more unread articles** reloads the same unread-only Smart Folder when its refreshed count is positive. This keeps the result limit and leaves unseen matches unread.
 - The [shared query builder](../services/smartFolderQuery.js) serves Settings and saving the current view. [Expression parsing](../services/smartFolderPresentation.js) distinguishes explicit `unread:true` for the Settings API from the effective unread filter used by search, where `read` takes precedence. Neither rule changes the result limit.
 
 Read-state transitions reconcile unread and read totals at three levels:
@@ -439,17 +441,20 @@ Automatic reads eligible for the durable queue commit locally immediately.
 Replay normally starts 600 ms after the first assignment. During rapid scrolling,
 the tab waits for a 150 ms pause, with a deadline of 1,500 ms from the first
 assignment. This groups writes and avoids refreshing overview and Smart Folder
-counts for each short burst. A manual action can start replay sooner. Peers schedule a fallback
-after two seconds in case the writing tab closes. Session teardown cancels the
-timers. Duplicate resolution and grouped Event reads keep
-their existing server contracts.
+counts for each short burst. A manual action can start replay sooner.
+A peer waits for two seconds of silence after the last remote assignment
+before taking over. Remote notifications never postpone the peer's own
+local replay deadline. Session teardown cancels the timers. Duplicate
+resolution and grouped Event reads keep their existing server contracts.
 
 An automatic read carries a local queue flag. Replay sends only the existing
 action ID, Article ID, kind and value. After acknowledging a short automatic
 batch, replay counts time already spent waiting during the write toward
 the next 600 ms window. If the oldest eligible automatic read has waited
 that long, replay continues under the current lease. Otherwise the writer
-releases the lease and schedules the remaining delay. Full batches can
+releases the lease. A local timer already following the scroll pause and
+maximum deadline keeps control of the next batch. Only reads without
+that timer need a separate wake-up for the remaining delay. Full batches can
 continue draining the backlog. Explicit replay and retry
 deadlines keep their existing behavior.
 

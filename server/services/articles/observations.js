@@ -1,3 +1,4 @@
+import { Op } from 'sequelize';
 import db from '../../models/index.js';
 import htmlToVisibleText from '../crawl/content/htmlToVisibleText.js';
 import { unfilteredCanonicalArticleWhere } from '../duplicates/articleDuplicates.js';
@@ -52,6 +53,29 @@ export function validObservations(rows) {
 export async function recordObservations(userId, rows) {
   const where = { userId, id: rows.map(row => row.articleId), ...unfilteredCanonicalArticleWhere() };
   const fields = ['id', 'firstSeen', 'attentionBucket'];
+  // A scroll batch often contains only first exposures. Update unseen rows once
+  // and recover previously seen rows only when a delivery overlaps or retries.
+  if (rows.every(row => row.visibleSeconds === 0)) {
+    const ids = [...new Set(where.id)];
+    const owned = {
+      ...where,
+      id: ids,
+      feedId: { [Op.in]: db.sequelize.literal(
+        `(SELECT id FROM feeds WHERE "userId" = ${db.sequelize.escape(userId)})`
+      ) }
+    };
+    const [, updated] = await retryDatabaseWrite(() => db.Article.update({ firstSeen: new Date() }, {
+      where: { ...owned, firstSeen: null }, returning: fields
+    }));
+    const result = updated.map(({ id, firstSeen, attentionBucket }) => ({ id, firstSeen, attentionBucket }));
+    if (result.length === ids.length) return result;
+    const changed = new Set(result.map(article => article.id));
+    const previous = await db.Article.findAll({
+      where: { ...owned, id: ids.filter(id => !changed.has(id)) }, attributes: fields, raw: true
+    });
+    return result.concat(previous);
+  }
+
   const needsText = rows.some(row => row.visibleSeconds > 0 && row.readingWordCount === undefined);
   const articles = await db.Article.findAll({
     where,

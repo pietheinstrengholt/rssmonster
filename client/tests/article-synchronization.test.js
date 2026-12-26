@@ -67,6 +67,38 @@ describe('article synchronization coordinator', () => {
     service.stop();
   });
 
+  it('keeps the active scroll window when new automatic reads arrive during replay', async () => {
+    vi.useFakeTimers();
+    const { service, database, send, reconcile } = fixture();
+    let queue = [{ ...action, automatic: true }];
+    database.getActions.mockImplementation(async () => queue);
+    database.dispatchActions.mockImplementation(async () => queue);
+    send.mockImplementation(async actions => {
+      queue = [];
+      return { data: { articles: [], results: actions.map(({ actionId }) => ({ actionId, outcome: 'applied' })) } };
+    });
+    const read = id => {
+      queue.push({ ...action, articleId: id, actionId: String(id), createdAt: Date.now(), automatic: true });
+      service.schedule();
+    };
+    database.acknowledgeActions.mockImplementationOnce(async () => {
+      read(43);
+      return true;
+    });
+
+    await service.request();
+    for (let id = 44; id <= 53; id++) {
+      await vi.advanceTimersByTimeAsync(100);
+      read(id);
+    }
+    expect(send).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(150);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0]).toHaveLength(11);
+    expect(reconcile).toHaveBeenCalledOnce();
+    service.stop();
+  });
+
   it('does not requeue acknowledged reads if inspecting the following batch fails', async () => {
     vi.useFakeTimers();
     const { service, database } = fixture();
@@ -162,6 +194,21 @@ describe('article synchronization coordinator', () => {
     await service.request();
     expect(reconcile).not.toHaveBeenCalled();
     expect(database.completeSynchronization).not.toHaveBeenCalled();
+  });
+
+  it('keeps peer replay on standby while the writer is scrolling, then recovers after silence', async () => {
+    vi.useFakeTimers();
+    const validate = vi.fn(async () => ({ user: { id: account.userId, accountKey: account.accountKey } }));
+    const { service, send } = fixture({ validate });
+    for (let i = 0; i < 5; i++) {
+      service.schedule(true);
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    await vi.advanceTimersByTimeAsync(1499);
+    expect(validate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledOnce();
+    service.stop();
   });
 
   it('lets a peer recover unsent work after the initiating tab closes', async () => {

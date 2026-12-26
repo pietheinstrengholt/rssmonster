@@ -69,6 +69,25 @@ describe('article cursor pagination', () => {
     await sequelize.authenticate();
   }, 50_000);
 
+  it.each(['asc', 'desc'])('continues %s pages across distinct PostgreSQL microseconds and exact ties', async sort => {
+    const { user, feed } = await createUserFeed('cursor-precision');
+    const ids = [];
+    for (const fraction of ['001123', '001456', '001456']) {
+      const row = await createArticle(user, feed, 'Precision', new Date());
+      await sequelize.query('UPDATE articles SET "publishedAt" = :stamp WHERE id = :id', {
+        replacements: { stamp: '2026-08-10T12:00:00.' + fraction + 'Z', id: row.id }
+      });
+      ids.push(row.id);
+    }
+
+    const first = await getPage(user, { sort, pageSize: 1 }).expect(200);
+    const second = await getPage(user, { sort, pageSize: 1, cursor: first.body.page.nextCursor }).expect(200);
+    const third = await getPage(user, { sort, pageSize: 1, cursor: second.body.page.nextCursor }).expect(200);
+    expect([first, second, third].flatMap(response => response.body.page.itemIds))
+      .toEqual(sort === 'asc' ? ids : ids.reverse());
+    expect(third.body.page.hasMore).toBe(false);
+  });
+
   it('restores explicit reading choices after stale page and ID requests', async () => {
     const { user, category, feed } = await createUserFeed('selection');
     const auth = authHeaderFor(user);

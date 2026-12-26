@@ -11,7 +11,7 @@ import {
   fetchOverviewCounts as fetchOverviewCountsAPI
 } from '../api/manager';
 import { articleStateActions } from '../services/articleStateActions.js';
-import { smartFolderRequiresUnread } from '../services/smartFolderPresentation.js';
+import { smartFolderAtLimit, smartFolderRequiresUnread } from '../services/smartFolderPresentation.js';
 import { normalizeResourceError } from './resourceState.js';
 import { useSelectionStore } from './selection.js';
 import { useOfflineReadingStore } from './offlineReading.js';
@@ -902,7 +902,7 @@ export const useOverviewStore = defineStore('overview', {
         idsMatch(folder.id, smartFolderId)
       );
 
-      if (smartFolder?.ArticleCount != null) {
+      if (smartFolder?.ArticleCount != null && !smartFolderAtLimit(smartFolder)) {
         if (deferRefresh) runtime.optimisticFolders.add(smartFolder.id);
         smartFolder.ArticleCount = normalizeCount(smartFolder.ArticleCount - 1);
       }

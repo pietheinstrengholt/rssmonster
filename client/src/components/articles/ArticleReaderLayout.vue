@@ -182,6 +182,8 @@
           v-if="collectionTailState.showEndState"
           :unread-count="currentViewUnreadCount"
           :has-unread-articles="collectionTailState.hasUnreadArticles"
+          :remaining-folder-matches="collectionSummary.remainingFolderMatches"
+          @load-more-unread="$emit('forceReload')"
           :show-actions="collectionTailState.showEndStateActions"
           :show-dismiss="collectionTailState.showEndStateDismiss"
           @mark-all-read="$emit('flush-pool')"

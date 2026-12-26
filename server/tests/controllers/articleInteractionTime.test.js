@@ -339,3 +339,27 @@ it('batches owned observations without changing read state, weakening attention 
   expect(article.attentionBucket).toBe(bucket);
   expect(await db.ProcessingJob.count({ where: { userId: user.id, type: 'personalization_refresh' } })).toBe(1);
 });
+
+it('returns only owned exposure fields on first delivery and mixed retries, once per eligible Article', async () => {
+  const { article: foreign } = await fixture();
+  const { article, user, post } = await fixture();
+  const extra = values => db.Article.create({
+    userId: user.id, feedId: article.feedId, title: 'Exposure', publishedAt: old, ...values
+  });
+  const seen = await extra({ firstSeen: old, attentionBucket: 4 });
+  const filtered = await extra({ filteredInd: true });
+  const duplicate = await extra({ duplicateOfArticleId: article.id });
+  const send = (...rows) => post('observations', {
+    observations: rows.map(row => ({ articleId: row.id, visibleSeconds: 0 }))
+  }, null);
+
+  const first = await send(article, article).expect(200);
+  expect(first.body.articles).toEqual([{ id: article.id, firstSeen: expect.any(String), attentionBucket: 0 }]);
+  const next = await extra({});
+  const retry = await send(article, seen, next, filtered, duplicate, foreign).expect(200);
+  expect(retry.body.articles.sort((a, b) => a.id - b.id)).toEqual([
+    first.body.articles[0],
+    { id: seen.id, firstSeen: old.toISOString(), attentionBucket: 4 },
+    { id: next.id, firstSeen: expect.any(String), attentionBucket: 0 }
+  ]);
+});

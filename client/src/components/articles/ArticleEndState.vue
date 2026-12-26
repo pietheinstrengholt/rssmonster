@@ -7,7 +7,7 @@
 
       <div class="article-end-state-copy">
         <h3 class="article-end-state-title">
-          You've reached the end.
+          {{ remainingFolderMatches ? "You've finished this list." : "You've reached the end." }}
         </h3>
 
         <p v-if="endStateText" class="article-end-state-text">
@@ -16,7 +16,13 @@
       </div>
     </div>
 
-    <div v-if="showActions" class="article-end-state-actions">
+    <div v-if="remainingFolderMatches" class="article-end-state-actions">
+      <button class="article-end-state-primary" type="button" @click="$emit('load-more-unread')">
+        Load more unread articles
+      </button>
+    </div>
+
+    <div v-else-if="showActions" class="article-end-state-actions">
       <button class="article-end-state-primary" type="button" @click="$emit('mark-all-read')">
         <BootstrapIcon icon="check-lg" aria-hidden="true" />
         Mark {{ unreadCount }} as read
@@ -31,13 +37,14 @@
 
 <script>
 export default {
-  emits: ['mark-all-read', 'dismiss'],
+  emits: ['mark-all-read', 'dismiss', 'load-more-unread'],
   props: {
     unreadCount: {
       type: Number,
       required: true
     },
     hasUnreadArticles: Boolean,
+    remainingFolderMatches: { type: [Number, String], default: null },
     showActions: {
       type: Boolean,
       required: true
@@ -50,6 +57,11 @@ export default {
   computed: {
     // Returns the supporting text for the current article end state.
     endStateText() {
+      if (this.remainingFolderMatches) {
+        const label = this.remainingFolderMatches === 1 ? 'article remains' : 'articles remain';
+        return `${this.remainingFolderMatches} unread ${label} in this Smart Folder.`;
+      }
+      if (this.remainingFolderMatches === 0) return 'All articles in this list are read.';
       // Hot and other non-actionable collections can still contain unread Articles.
       if (!this.showActions) return this.hasUnreadArticles || this.unreadCount > 0 ? '' : 'Everything is already read.';
 

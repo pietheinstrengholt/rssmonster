@@ -584,6 +584,29 @@ describe('data store overview and count behavior', () => {
     expect(store.smartFolders[0].ArticleCount).toBe(2);
   });
 
+  it.each(['unread:true title:"Windows 11" sort:recommended limit:50', 'unread:true'])(
+    'waits for the server at the result cap and resumes immediate decrements below it (%s)', async query => {
+      vi.useFakeTimers();
+      const store = createStore();
+      const folder = { id: 7, query, limitCount: query.includes('limit:') ? 100 : 50, ArticleCount: 50 };
+      store.smartFolders = [folder];
+      useSelectionStore().setSmartFolder(folder);
+      fetchSmartFolderCounts
+        .mockResolvedValueOnce({ data: { smartFolders: [{ id: 7, ArticleCount: 50 }] } })
+        .mockResolvedValueOnce({ data: { smartFolders: [{ id: 7, ArticleCount: 38 }] } });
+
+      store.decreaseActiveSmartFolderCount(7, { deferRefresh: true });
+      expect(store.smartFolders[0].ArticleCount).toBe(50);
+      await store.fetchSmartFolderCounts({ progress: true });
+      expect(store.smartFolders[0].ArticleCount).toBe(50);
+      store.decreaseActiveSmartFolderCount(7);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(store.smartFolders[0].ArticleCount).toBe(38);
+      store.decreaseActiveSmartFolderCount(7);
+      expect(store.smartFolders[0].ArticleCount).toBe(37);
+    }
+  );
+
   it.each([
     ['saved:true', 5],
     ['title:"unread:true"', 5],

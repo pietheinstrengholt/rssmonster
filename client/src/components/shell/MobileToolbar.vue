@@ -108,7 +108,7 @@
           role="menuitem"
           @click="selectionStore.setSmartFolder(folder)"
         >
-          {{ folder.name }} {{ folder.ArticleCount ?? '—' }}
+          {{ folder.name }} {{ smartFolderCountLabel(folder) ?? '—' }}
         </button>
         <button v-if="overviewStore.smartFolderCountsStatus === 'error'" type="button" class="app-dropdown__item"
           role="menuitem" title="Smart Folder counts may be outdated" @click="overviewStore.fetchSmartFolderCounts()">
@@ -638,6 +638,7 @@
 import { toolbarSelectionComputed, toolbarSelectionMethods } from './toolbarSelection.js';
 import { mapStores } from 'pinia';
 import { useSelectionStore } from '../../store/selection.js';
+import { smartFolderCountLabel } from '../../services/smartFolderPresentation.js';
 import { useOverviewStore } from '../../store/overview.js';
 import { useUiStore } from '../../store/ui.js';
 import {
@@ -677,6 +678,7 @@ export default {
     this.uiStore.setMobileSearchOpen(false);
   },
   methods: {
+    smartFolderCountLabel,
     ...toolbarSelectionMethods,
     // This function emits a toolbar selection event.
     emitClickEvent(eventType, value) {

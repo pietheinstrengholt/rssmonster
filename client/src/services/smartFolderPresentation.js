@@ -25,6 +25,18 @@ export function smartFolderRequiresUnread(query) {
   return read === undefined ? unread === true : !read;
 }
 
+// A full result can hide additional matches. Only the server knows when the count drops below the cap.
+export function smartFolderAtLimit({ query, limitCount, ArticleCount }) {
+  const limits = tokenizeSmartFolderQuery(query)
+    .map(token => token.match(/^limit:(\d+)[.,;]*$/i))
+    .filter(Boolean);
+  return ArticleCount === (Number(limits.at(-1)?.[1]) || Number(limitCount) || 50);
+}
+
+export function smartFolderCountLabel(folder) {
+  return smartFolderAtLimit(folder) ? `${folder.ArticleCount}+` : folder.ArticleCount;
+}
+
 // Resolves the same last-token-wins presentation used by article search.
 export function smartFolderPresentation(query) {
   const presentation = { sort: 'desc', grouping: 'none', includeDevelopingEvents: false };

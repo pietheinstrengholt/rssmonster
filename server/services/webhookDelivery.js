@@ -107,7 +107,7 @@ export const sendWebhookRequest = async ({
   const secret = secretValue ? decryptSecret(secretValue) : null;
   const headers = {
     'Content-Type': 'application/json',
-    'User-Agent': 'RSSMonster/2.4.0',
+    'User-Agent': 'RSSMonster/3.0.0',
     'X-RSSMonster-Event': 'article.matched',
     'X-RSSMonster-Delivery': String(payload.deliveryId)
   };
