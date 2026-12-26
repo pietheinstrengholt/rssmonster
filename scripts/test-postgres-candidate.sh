@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# A unique project keeps cleanup scoped to this invocation, including on failure.
+project="rssmonster-3-smoke-$(openssl rand -hex 8)"
+RSSMONSTER_CANDIDATE_PASSWORD="$(openssl rand -hex 24)"
+export RSSMONSTER_CANDIDATE_PASSWORD
+compose=(docker compose --env-file /dev/null -p "$project" -f "$PWD/docker-compose.postgres.yml")
+trap '"${compose[@]}" down -v' EXIT
+"${compose[@]}" up -d --wait postgres
+"${compose[@]}" exec -T -e PGPASSWORD="$RSSMONSTER_CANDIDATE_PASSWORD" postgres psql -h 127.0.0.1 -X -v ON_ERROR_STOP=1 -U postgres -d rssmonster_candidate <<'SQL'
+SELECT version();
+DO $$
+BEGIN
+  IF current_setting('server_version_num')::int / 10000 <> 18
+     OR EXISTS (SELECT FROM pg_tables WHERE schemaname = 'public') THEN
+    RAISE EXCEPTION 'Expected an empty PostgreSQL 18 database';
+  END IF;
+END $$;
+\getenv app_password POSTGRES_PASSWORD
+CREATE ROLE rssmonster LOGIN PASSWORD :'app_password';
+CREATE DATABASE rssmonstertest OWNER rssmonster;
+SQL
+
+# The migration role owns its test database and has no cluster privileges.
+export NODE_ENV=test DB_DIALECT=postgres DB_HOSTNAME=127.0.0.1
+export DB_DATABASE=rssmonstertest DB_USERNAME=rssmonster DB_PASSWORD="$RSSMONSTER_CANDIDATE_PASSWORD"
+address=$("${compose[@]}" port postgres 5432)
+export DB_PORT="${address##*:}"
+cd server
+npm test -- tests/migrations/postgres.test.js
+npm run db
+npm run db:status -- --json
+npm run seed:island-taxonomy
+npm run db

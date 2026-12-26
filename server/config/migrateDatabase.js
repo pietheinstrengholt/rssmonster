@@ -1,173 +1,105 @@
-import Umzug from 'umzug';
-import { fileURLToPath, pathToFileURL } from 'node:url';
-import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import path from 'node:path';
-import { BASELINE_24 } from '../migrations/lib/baseline24Definition.mjs';
-import mysqlBaseline from '../migrations/lib/baseline24-mysql.json' with { type: 'json' };
-import sqliteBaseline from '../migrations/lib/baseline24-sqlite.json' with { type: 'json' };
-import mysqlHistory from '../migrations/lib/history24-mysql.json' with { type: 'json' };
-import sqliteHistory from '../migrations/lib/history24-sqlite.json' with { type: 'json' };
-import mysqlLegacy from '../migrations/lib/legacy24-mysql.json' with { type: 'json' };
-import { withMigrationConnection, withMigrationLock } from './migrationLock.js';
-import { inspectMigrationSchema, reconcileHistoricalSqlite, rememberSqliteSequences, restoreSqliteSequences, schemaHash, validateHistoricalSqliteData, validateMigrationData } from './migrationSchema.js';
-import { beginMigration, completeMigration, initializeMigrationState, readMigrationHistory } from './migrationState.js';
+import { readdir } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
+import pg from 'pg';
 
-const migrationsDirectory = fileURLToPath(new URL('../migrations', import.meta.url));
-const historicalDirectory = fileURLToPath(new URL('../migrations/pre-2.4', import.meta.url));
-const migrationPattern = /^\d.*\.(?:mjs|js)$/;
+const directory = new URL('../migrations/', import.meta.url);
 
-// Retain historical filenames and SequelizeMeta while accepting new ESM migrations.
-export const createDatabaseMigrator = (db, migrationsPath, { baseline = false, storage, beforeUp } = {}) =>
-  new Umzug({
-    storage: storage || 'sequelize', storageOptions: { sequelize: db.sequelize },
-    migrations: {
-      path: migrationsPath ?? (baseline ? migrationsDirectory : historicalDirectory),
-      traverseDirectories: !baseline,
-      pattern: baseline ? /^\d.*\.(?:mjs|js)$/ : /^(?!20261012010000-baseline-2\.4\.mjs$)\d.*\.(?:mjs|js)$/,
-      params: [db.sequelize.getQueryInterface(), db.Sequelize],
-      customResolver: filename => ({
-        up: async (...args) => {
-          if (beforeUp) await beforeUp(path.basename(filename));
-          const migration = await import(pathToFileURL(filename));
-          return (migration.default || migration).up(...args);
-        },
-        down: async (...args) => { const migration = await import(pathToFileURL(filename)); return (migration.default || migration).down(...args); }
-      })
-    }, logging: console.log
-  });
+const baseline = ['0001-tables.mjs', '0002-indexes-and-references.mjs', '0003-taxonomy.mjs'];
 
-const requirePrefix = (recorded, available, label) => {
-  const index = recorded.findIndex((name, index) => name !== available[index]);
-  if (index !== -1) {
-    throw new Error(`Inconsistent ${label} migration history: expected ${available[index]}, found ${recorded[index]}; executed filenames are not a contiguous ordered prefix. No migrations were applied.`);
-  }
-};
-
-const mismatch = (label, expected, actual) => new Error(`Unrecognized ${label} schema: expected fingerprint ${expected}, found ${actual}. History and schema cannot be safely reconciled; no speculative repair or baseline recreation is permitted.`);
-
-// Existing MySQL installations can have the verified pre-reset layout rather
-// than the archived reference layout. Accept only exact native fingerprints at
-// their recorded checkpoints; retain the actual schema and tracking hash.
-const matchesCheckpoint = (dialect, migration, hash) => Boolean(migration && (
-  migration.schemaHash === hash || (dialect === 'mysql' && mysqlLegacy.schemas.some(schema => schema.lastMigration === migration.name && schema.schemaHash === hash))
-));
-
-// Shared, read-only recognition: never creates metadata or executes migrations.
-export const inspectDatabaseMigrations = async (sequelize, migrationsPath = migrationsDirectory) => {
-  await sequelize.authenticate();
-  if (sequelize.getDialect() === 'mysql') {
-    const [[server]] = await sequelize.query('SELECT VERSION() AS version');
-    if (/mariadb/i.test(server.version)) throw new Error('Version-aware migration recognition requires validated MySQL or SQLite checkpoints. MariaDB adoption is not supported; no schema or history was modified.');
-  }
-  const catalog = sequelize.getDialect() === 'sqlite' ? sqliteHistory : mysqlHistory;
-  const baseline = sequelize.getDialect() === 'sqlite' ? sqliteBaseline : mysqlBaseline;
-  const baselineHash = schemaHash(baseline);
-  const history = await readMigrationHistory(sequelize);
-  const current = await inspectMigrationSchema(sequelize);
-  const historicalNames = catalog.migrations.map(migration => migration.name);
-  const rootNames = (await readdir(migrationsPath)).filter(name => migrationPattern.test(name)).sort();
-  if (!rootNames.includes(BASELINE_24) || rootNames.some(name => name !== BASELINE_24 && name < BASELINE_24)) {
-    throw new Error('Invalid root migration inventory: baseline 2.4 must exist and incremental filenames must follow it.');
-  }
-  const archivedPaths = (await readdir(historicalDirectory, { recursive: true })).filter(name => migrationPattern.test(path.basename(name)));
-  const archivedNames = archivedPaths.map(name => path.basename(name)).sort();
-  if (JSON.stringify(archivedNames) !== JSON.stringify(historicalNames)) throw new Error('Historical archive does not match the approved 72-migration checkpoint inventory.');
-  for (const migration of catalog.migrations) {
-    const relative = archivedPaths.find(filename => path.basename(filename) === migration.name);
-    const source = await readFile(path.join(historicalDirectory, relative));
-    if (createHash('sha256').update(source.toString('utf8').replace(/\r\n/g, '\n')).digest('hex') !== migration.sourceHash) throw new Error(`Historical migration changed: ${migration.name}. Refusing execution against a different checkpoint definition.`);
-  }
-  const incrementalNames = rootNames.filter(name => name !== BASELINE_24);
-  const historicalDone = history.names.filter(name => historicalNames.includes(name));
-  const incrementalDone = history.names.filter(name => incrementalNames.includes(name));
-  const unknown = history.names.filter(name => !historicalNames.includes(name) && !rootNames.includes(name) && !(/^\d{14}.*\.(?:mjs|js|cjs)$/.test(name) && name < historicalNames[0]));
-  if (unknown.length) throw new Error(`Unknown migration history: ${unknown.join(', ')}. Refusing speculative reconciliation.`);
-  requirePrefix(historicalDone, historicalNames, 'historical');
-  requirePrefix(incrementalDone, incrementalNames, 'incremental');
-  const recordedBaseline = history.names.includes(BASELINE_24);
-  const legacyEndpoint = historicalDone.length === historicalNames.length && matchesCheckpoint(sequelize.getDialect(), catalog.migrations.at(-1), current.hash);
-  const baselineCompatible = current.hash === baselineHash || (sequelize.getDialect() === 'mysql' && legacyEndpoint);
-  if ((!recordedBaseline && incrementalDone.length) || (recordedBaseline && historicalDone.length && historicalDone.length !== historicalNames.length)) {
-    throw new Error('Inconsistent history: incremental/baseline tracking conflicts with incomplete historical migrations.');
-  }
-  const empty = !history.names.length && !current.definition.tables.length;
-  const last = recordedBaseline ? incrementalDone.at(-1) || BASELINE_24 : historicalDone.at(-1) || null;
-  if (history.state) {
-    if (history.state.lastMigration !== last || history.state.schemaHash !== current.hash || history.state.baselineVersion !== (recordedBaseline ? '2.4.0' : null)) {
-      throw new Error(`Migration state, SequelizeMeta and actual schema disagree: history ends at ${last}, state ends at ${history.state.lastMigration}; expected schema ${history.state.schemaHash}, found ${current.hash}. Refusing speculative recovery.`);
-    }
-  }
-  if (recordedBaseline && !incrementalDone.length && !baselineCompatible && !(!history.state && legacyEndpoint)) {
-    throw mismatch('recorded 2.4 baseline', baselineHash, current.hash);
-  }
-  if (!empty && !history.names.length) throw new Error('Existing schema has no migration history. Refusing to initialize or recreate it.');
-  const legacyHash = catalog.migrations.at(-1).schemaHash;
-  if (!history.state || !recordedBaseline) {
-    const expected = empty ? current.hash : recordedBaseline ? baselineHash : catalog.migrations[historicalDone.length - 1]?.schemaHash;
-    const knownEndpoint = historicalDone.length === historicalNames.length && (baselineCompatible || legacyEndpoint);
-    const knownLegacy = !recordedBaseline && matchesCheckpoint(sequelize.getDialect(), catalog.migrations[historicalDone.length - 1], current.hash);
-    if (!expected || (current.hash !== expected && !knownEndpoint && !knownLegacy)) throw mismatch(last || 'legacy', expected || 'a known historical checkpoint', current.hash);
-  }
-  await validateMigrationData(sequelize);
-  if (sequelize.getDialect() === 'sqlite' && current.hash === legacyHash && current.hash !== baselineHash) await validateHistoricalSqliteData(sequelize);
-  return { catalog, baselineHash, baselineCompatible, history, current, historicalNames, incrementalNames, historicalDone, incrementalDone, recordedBaseline, empty, last, legacyHash };
-};
-
-export const migrateDatabase = async (db, migrationsPath = migrationsDirectory) => {
-  const { sequelize } = db;
-  await withMigrationLock(sequelize, async assertHeld => withMigrationConnection(sequelize, async () => {
-    const { catalog, baselineHash, history, current, recordedBaseline, empty, last, legacyHash } = await inspectDatabaseMigrations(sequelize, migrationsPath);
-    const raw = createDatabaseMigrator(db, migrationsPath, { baseline: true });
-    await raw.storage.executed(); // Preserve Umzug's exact SequelizeMeta definition.
-    await initializeMigrationState(sequelize, history, current.hash, last, recordedBaseline ? '2.4.0' : null);
-    const retainedSequences = new Map();
-    const beforeUp = async name => {
-      await assertHeld();
-      await rememberSqliteSequences(sequelize, retainedSequences);
-      await beginMigration(sequelize, name);
-    };
-    const storageFor = version => ({
-      executed: () => raw.storage.executed(),
-      logMigration: async name => {
-        await restoreSqliteSequences(sequelize, retainedSequences);
-        const applied = await inspectMigrationSchema(sequelize);
-        const checkpoint = catalog.migrations.find(migration => migration.name === name);
-        const expected = name === BASELINE_24 ? baselineHash : checkpoint?.schemaHash;
-        if (expected && applied.hash !== expected && !matchesCheckpoint(sequelize.getDialect(), checkpoint, applied.hash)) throw mismatch(name, expected, applied.hash);
-        await validateMigrationData(sequelize);
-        await completeMigration(sequelize, name, applied.hash, version, assertHeld);
-      },
-      unlogMigration: () => { throw new Error('Version-aware migrations do not automatically roll back or remove history.'); }
-    });
-    if (empty) {
-      await createDatabaseMigrator(db, migrationsPath, { baseline: true, beforeUp, storage: storageFor('2.4.0') }).up({ to: BASELINE_24 });
-    } else if (!recordedBaseline || (!history.state && current.hash === legacyHash && current.hash !== baselineHash)) {
-      const beforeHistoricalUp = async name => {
-        // Generic Sequelize SQLite addConstraint/changeColumn rebuilds can also
-        // drop referenced tables. Pinning alone is insufficient: disable FK
-        // enforcement for the rebuild and validate every result before logging.
-        if (sequelize.getDialect() === 'sqlite') await sequelize.query('PRAGMA foreign_keys = OFF');
-        await beforeUp(name);
-      };
-      try {
-        await createDatabaseMigrator(db, historicalDirectory, { beforeUp: beforeHistoricalUp, storage: storageFor(null) }).up();
-      } finally {
-        if (sequelize.getDialect() === 'sqlite') await sequelize.query('PRAGMA foreign_keys = ON');
-      }
-      const endpoint = await inspectMigrationSchema(sequelize);
-      const compatibleEndpoint = matchesCheckpoint(sequelize.getDialect(), catalog.migrations.at(-1), endpoint.hash);
-      if (endpoint.hash !== baselineHash && !compatibleEndpoint) throw mismatch('2.4 endpoint', legacyHash, endpoint.hash);
-      await validateMigrationData(sequelize);
-      const reconcileSqlite = sequelize.getDialect() === 'sqlite' && endpoint.hash !== baselineHash;
-      if (reconcileSqlite) await validateHistoricalSqliteData(sequelize);
-      await beforeUp(BASELINE_24);
-      if (reconcileSqlite) await reconcileHistoricalSqlite(sequelize);
-      await restoreSqliteSequences(sequelize, retainedSequences);
-      const adopted = await inspectMigrationSchema(sequelize);
-      if (adopted.hash !== baselineHash && !(sequelize.getDialect() === 'mysql' && matchesCheckpoint('mysql', catalog.migrations.at(-1), adopted.hash))) throw mismatch('2.4 baseline adoption', baselineHash, adopted.hash);
-      await completeMigration(sequelize, BASELINE_24, adopted.hash, '2.4.0', assertHeld, { alreadyRecorded: recordedBaseline });
-    }
-    await createDatabaseMigrator(db, migrationsPath, { baseline: true, beforeUp, storage: storageFor('2.4.0') }).up();
+const loadMigrations = async () => {
+  const names = (await readdir(directory)).filter(name => /^\d{4}-.*\.mjs$/.test(name)).sort();
+  if (baseline.some((name, i) => names[i] !== name)) throw new Error('Missing PostgreSQL baseline migration.');
+  return Promise.all(names.map(async name => {
+    const { sql } = await import(new URL(name, directory));
+    return { name, sql, checksum: createHash('sha256').update(sql.replaceAll('\r\n', '\n')).digest('hex') };
   }));
 };
+
+// Record definitions, never row counts, sequence positions or installation-specific OIDs.
+const catalog = async client => {
+  const { rows } = await client.query(`
+    SELECT c.relname AS relation, c.relkind AS kind,
+      (SELECT jsonb_agg(jsonb_build_array(a.attname, format_type(a.atttypid, a.atttypmod),
+          a.attnotnull, a.attidentity, a.attgenerated, col.collname, pg_get_expr(d.adbin, d.adrelid))
+          ORDER BY a.attnum)
+       FROM pg_attribute a
+       LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+       LEFT JOIN pg_collation col ON col.oid = a.attcollation
+       WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS columns,
+      (SELECT jsonb_object_agg(conname, pg_get_constraintdef(oid))
+       FROM pg_constraint WHERE conrelid = c.oid) AS constraints,
+      (SELECT jsonb_object_agg(indexrelid::regclass::text, pg_get_indexdef(indexrelid))
+       FROM pg_index WHERE indrelid = c.oid) AS indexes
+    FROM pg_class c
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'f', 'S', 'v', 'm')
+    ORDER BY c.relname COLLATE "C"
+  `);
+  return rows;
+};
+
+const inspect = async (client, migrations) => {
+  const schema = await catalog(client);
+  if (!schema.length) return 0;
+  if (!schema.some(row => row.relation === 'rssmonster_migrations' && row.kind === 'r')) {
+    throw new Error('PostgreSQL public schema is not empty. RSSMonster 3.0 cannot adopt an existing database.');
+  }
+  const { rows } = await client.query('SELECT name, checksum, schema FROM rssmonster_migrations ORDER BY name');
+  if (rows.length < baseline.length || rows.some(({ name, checksum }, i) =>
+    name !== migrations[i]?.name || checksum !== migrations[i]?.checksum)) {
+    throw new Error('Unknown, incomplete or modified RSSMonster migration history.');
+  }
+  if (!isDeepStrictEqual(schema, rows.at(-1).schema)) {
+    throw new Error('PostgreSQL schema drift detected. Restore the verified schema before migrating.');
+  }
+  return rows.length;
+};
+
+// One dedicated session owns the lock until disconnect, including rollback and status checks.
+const run = async (config, apply) => {
+  if (config.dialect !== 'postgres') throw new Error('RSSMonster 3.0 migrations require PostgreSQL.');
+  const migrations = await loadMigrations();
+  const client = new pg.Client({
+    host: config.host, port: config.port, database: config.database,
+    user: config.username, password: config.password
+  });
+  await client.connect();
+  try {
+    const { rows: [lock] } = await client.query(`
+      SELECT current_schema() AS target, pg_try_advisory_lock(hashtext('rssmonster:migrations')) AS acquired
+    `);
+    if (!lock.acquired) throw new Error('Another process holds the database migration lock. Retry after it finishes.');
+    if (lock.target !== 'public') throw new Error('RSSMonster requires public as the current PostgreSQL schema.');
+    await client.query(apply ? 'BEGIN' : 'BEGIN READ ONLY');
+    await client.query('SET LOCAL search_path = public');
+    const applied = await inspect(client, migrations);
+    const pending = migrations.slice(applied);
+    if (apply && pending.length) {
+      if (!applied) {
+        await client.query(`
+          CREATE TABLE rssmonster_migrations (
+            name text PRIMARY KEY,
+            checksum text NOT NULL,
+            schema jsonb NOT NULL,
+            applied_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP
+          )
+        `);
+      }
+      for (const { name, sql, checksum } of pending) {
+        await client.query(sql);
+        await client.query('INSERT INTO rssmonster_migrations (name, checksum, schema) VALUES ($1, $2, $3)',
+          [name, checksum, JSON.stringify(await catalog(client))]);
+      }
+    }
+    await client.query('COMMIT');
+    return { dialect: 'postgres', applied: apply ? migrations.length : applied, pending: apply ? 0 : pending.length };
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    await client.end();
+  }
+};
+
+export const migrateDatabase = config => run(config, true);
+export const databaseStatus = config => run(config, false);

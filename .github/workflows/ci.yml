@@ -1,16 +1,35 @@
 name: CI
 
 on:
+  workflow_call:
+    secrets:
+      CODECOV_TOKEN:
+        required: false
   push:
-    branches: [master]
+    branches: [master, rssmonster-3.0]
     paths-ignore:
       - "docs/**"
   pull_request:
-    branches: [master]
+    branches: [master, rssmonster-3.0]
     paths-ignore:
       - "docs/**"
 
 jobs:
+  postgres-smoke:
+    name: PostgreSQL candidate database
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+        working-directory: server
+      - name: Verify PostgreSQL migrations, models and optional seeding
+        run: bash scripts/test-postgres-candidate.sh
+
   server-mysql:
     name: Server — MySQL
     runs-on: ubuntu-24.04
@@ -65,14 +84,7 @@ jobs:
           mysql -h 127.0.0.1 -u root -proot -e "DROP DATABASE IF EXISTS rssmonstertest;"
           mysql -h 127.0.0.1 -u root -proot -e "CREATE DATABASE rssmonstertest;"
 
-      - name: Run migrations
-        working-directory: server
-        run: npm run db
-
-      - name: Seed database
-        working-directory: server
-        run: npx sequelize db:seed:all
-
+      # The compatibility suites use isolated model fixtures until Phase 2.
       - name: Enforce no tracked vector artifacts
         working-directory: server
         run: npm run check:vector-artifacts
@@ -117,18 +129,6 @@ jobs:
       - name: Install server dependencies
         working-directory: server
         run: npm ci
-
-      - name: Verify migrations and seeders
-        working-directory: server
-        env:
-          DB_STORAGE: ${{ runner.temp }}/rssmonster-seed-smoke.sqlite
-        run: |
-          npm run db
-          npx sequelize db:seed:all
-
-      - name: Prepare SQLite test database
-        working-directory: server
-        run: npm run db
 
       # The full suite retains MySQL-specific locking and concurrency contracts.
       - name: Test SQLite compatibility

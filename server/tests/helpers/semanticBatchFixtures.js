@@ -1,7 +1,29 @@
-import { canonicalArticleState } from '../../migrations/lib/articleStateMigration.mjs';
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { resolveSemanticVectorFixturePath } from '../../utils/semanticVectorFixtures.js';
+
+// Keep historical fixture keys compatible with the current Article state names.
+const ARTICLE_STATE_ALIASES = Object.freeze({
+  sentimentScore: 'toneScore', minSentimentScore: 'minToneScore',
+  favoriteInd: 'savedInd', favoritedAt: 'savedAt', clickedAmount: 'openedOriginalCount', lastClickedAt: 'lastOpenedOriginalAt',
+  favoriteCount: 'savedCount', clickedCount: 'openedOriginalCount',
+  feedClickAvg: 'feedOpenedOriginalAvg', feedClickRatio: 'feedOpenedOriginalRatio',
+  neverDeleteFavorites: 'neverDeleteSaved', neverDeleteClicked: 'neverDeleteOpenedOriginals',
+  neverDeleteClickedArticles: 'neverDeleteOpenedOriginalArticles',
+  stars: 'saves', clicks: 'openedOriginals', favorites: 'saved',
+  starredCount: 'savedCount', starredArticleIds: 'savedArticleIds', clickedArticleIds: 'openedOriginalArticleIds',
+  totalFavorites: 'totalSaved', totalClicked: 'totalOpenedOriginal', totalClickedArticles: 'totalOpenedOriginalArticles',
+  favorite: 'saved', clicked: 'openedOriginal'
+});
+
+function canonicalArticleState(value) {
+  if (Array.isArray(value)) return value.map(canonicalArticleState);
+  if (!value || typeof value !== 'object' || value instanceof Date) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(([key, item]) => {
+    const canonical = Object.hasOwn(ARTICLE_STATE_ALIASES, key) ? ARTICLE_STATE_ALIASES[key] : key;
+    return canonical !== key && Object.hasOwn(value, canonical) ? [] : [[canonical, canonicalArticleState(item)]];
+  }));
+}
 
 export const batchFixtureUrl = batch => new URL(`../fixtures/semantic-regression-batch${String(batch).padStart(3, '0')}.json`, import.meta.url);
 export const loadSemanticBatch = async batch => canonicalArticleState(JSON.parse(await readFile(batchFixtureUrl(batch), 'utf8')));

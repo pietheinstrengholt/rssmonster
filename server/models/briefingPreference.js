@@ -70,7 +70,7 @@ export default (sequelize) => sequelize.define(
     },
     // Requires each briefing event to contain at least this many distinct sources.
     minDistinctSources: {
-      type: DataTypes.TINYINT,
+      type: DataTypes.SMALLINT,
       allowNull: false,
       defaultValue: 1,
       validate: {

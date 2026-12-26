@@ -1,22 +1,31 @@
 name: Deploy RSSMonster
 
 on:
-  # Docs-only changes do not start CI, so they cannot trigger this deployment.
-  workflow_run:
-    workflows:
-      - CI
-    types:
-      - completed
-    branches:
-      - master
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full commit SHA at the selected branch tip
+        required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
+  test:
+    if: inputs.revision == github.sha && github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/ci.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
   deploy:
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    needs: test
     runs-on: self-hosted
     environment: production
-
     steps:
-      - name: Deploy
-        run: |
-          bash /home/piethein/rssmonster-dev/deploy.sh
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Deploy tested master revision
+        run: bash deploy.sh /home/piethein/rssmonster-dev "${{ github.sha }}"

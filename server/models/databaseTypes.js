@@ -1,11 +1,17 @@
 import { DataTypes } from 'sequelize';
 
-// Uses SQLite integer affinity while preserving unsigned MySQL integer columns.
-export const unsignedIntegerType = sequelize => sequelize.getDialect() === 'sqlite'
-  ? DataTypes.INTEGER
-  : DataTypes.INTEGER.UNSIGNED;
+// PostgreSQL enforces unsigned ranges through column checks.
+export const unsignedIntegerType = sequelize => {
+  if (sequelize.getDialect() === 'postgres') return DataTypes.BIGINT;
+  return sequelize.getDialect() === 'mysql' ? DataTypes.INTEGER.UNSIGNED : DataTypes.INTEGER;
+};
 
-// Uses SQLite integer affinity while preserving unsigned MySQL big-integer columns.
-export const unsignedBigIntType = sequelize => sequelize.getDialect() === 'sqlite'
+// PostgreSQL uses signed bigint identities with a nonnegative check.
+export const unsignedBigIntType = sequelize => sequelize.getDialect() !== 'mysql'
   ? DataTypes.BIGINT
   : DataTypes.BIGINT.UNSIGNED;
+
+// Preserve the larger publisher fields in the MySQL test schema.
+export const publisherTextType = sequelize => sequelize.getDialect() === 'mysql'
+  ? DataTypes.TEXT('medium')
+  : DataTypes.TEXT;

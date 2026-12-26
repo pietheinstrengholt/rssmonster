@@ -1,69 +1,38 @@
 name: Docker Publish
 
 on:
-  # Docs-only pushes are excluded by the upstream CI workflow, so they do not
-  # produce the workflow_run completion that triggers this publish workflow.
-  workflow_run:
-    workflows:
-      - CI
-    types:
-      - completed
-    branches:
-      - master
-
   workflow_dispatch:
     inputs:
-      ref:
-        description: Git ref, branch, tag, or commit SHA to publish
+      revision:
+        description: Full commit SHA at the selected branch tip
         required: true
-        default: master
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: docker-publish-${{ github.event.workflow_run.head_sha || inputs.ref }}
+  group: docker-publish-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
+  test:
+    if: inputs.revision == github.sha && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/rssmonster-3.0')
+    uses: ./.github/workflows/ci.yml
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
   docker:
-    name: Build and push Docker image
+    needs: test
+    name: Build and push candidate images
     runs-on: ubuntu-latest
 
-    if: >
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success') ||
-      github.event_name == 'workflow_dispatch'
-
     steps:
-      - name: Resolve source revision
-        id: source
-        shell: bash
-        run: |
-          if [[ "${{ github.event_name }}" == "workflow_run" ]]; then
-            echo "ref=${{ github.event.workflow_run.head_sha }}" >> "$GITHUB_OUTPUT"
-          else
-            echo "ref=${{ inputs.ref }}" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Checkout tested revision
         uses: actions/checkout@v7
         with:
-          ref: ${{ steps.source.outputs.ref }}
-          fetch-depth: 0
-
-      - name: Resolve commit SHA
-        id: commit
-        shell: bash
-        run: |
-          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "short_sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
-
-      - name: Verify workflow revision
-        if: github.event_name == 'workflow_run'
-        shell: bash
-        run: |
-          test "${{ steps.commit.outputs.sha }}" = "${{ github.event.workflow_run.head_sha }}"
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -82,14 +51,12 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: rssmonster/rssmonster
-          tags: |
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_run' }}
-            type=raw,value=sha-${{ steps.commit.outputs.short_sha }}
-            type=ref,event=tag
+          flavor: latest=false
+          tags: type=raw,value=candidate-${{ github.sha }}
           labels: |
             org.opencontainers.image.title=RSSMonster
             org.opencontainers.image.description=Self-hosted RSS aggregator and reader
-            org.opencontainers.image.revision=${{ steps.commit.outputs.sha }}
+            org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
       - name: Extract inference Docker metadata
@@ -97,14 +64,12 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: rssmonster/rssmonster-inference
-          tags: |
-            type=raw,value=latest,enable=${{ github.event_name == 'workflow_run' }}
-            type=raw,value=sha-${{ steps.commit.outputs.short_sha }}
-            type=ref,event=tag
+          flavor: latest=false
+          tags: type=raw,value=candidate-${{ github.sha }}
           labels: |
             org.opencontainers.image.title=RSSMonster Inference
             org.opencontainers.image.description=Inference service for RSSMonster
-            org.opencontainers.image.revision=${{ steps.commit.outputs.sha }}
+            org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
       - name: Build and push application
@@ -145,7 +110,7 @@ jobs:
           {
             echo "## Docker images published"
             echo
-            echo "- Commit: \`${{ steps.commit.outputs.sha }}\`"
+            echo "- Commit: \`${{ github.sha }}\`"
             echo "- Application digest: \`${{ steps.app-build.outputs.digest }}\`"
             echo "- Inference digest: \`${{ steps.inference-build.outputs.digest }}\`"
             echo "- Application tags:"

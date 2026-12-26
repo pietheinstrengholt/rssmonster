@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import normalizeUrl from '../services/crawl/content/normalizeUrl.js';
 import { computeArticleQuality } from '../services/articles/articleQuality.js';
 import { hashOriginalContent, hashVisibleText } from '../utils/articleContentHashes.js';
-import { unsignedIntegerType } from './databaseTypes.js';
+import { publisherTextType, unsignedIntegerType } from './databaseTypes.js';
 
 const TAU_HOURS = 48; // tune this globally
 
@@ -190,12 +190,20 @@ export default (sequelize) => {
       // Stores the selected lead image's pixel width; null when unknown.
       imageWidth: {
         type: unsignedIntegerType(sequelize),
-        allowNull: true
+        allowNull: true,
+        get() {
+          const value = this.getDataValue('imageWidth');
+          return value == null ? value : Number(value);
+        }
       },
       // Stores the selected lead image's pixel height; null when unknown.
       imageHeight: {
         type: unsignedIntegerType(sequelize),
-        allowNull: true
+        allowNull: true,
+        get() {
+          const value = this.getDataValue('imageHeight');
+          return value == null ? value : Number(value);
+        }
       },
       // Stores the selected lead image's media type; null when unknown.
       imageMimeType: {
@@ -227,34 +235,34 @@ export default (sequelize) => {
       // Publisher-declared provenance; separate from this entry's identity and subscription.
       originalSource: { type: DataTypes.JSON, allowNull: true, defaultValue: null },
       // Stores the publisher-provided article description; null when the feed omits it.
-      description: DataTypes.TEXT('medium'),
+      description: publisherTextType(sequelize),
       // Stores sanitized display HTML derived from the raw publisher description.
       descriptionHtml: {
-        type: DataTypes.TEXT('medium'),
+        type: publisherTextType(sequelize),
         allowNull: true,
         defaultValue: null
       },
       // Stores visible text derived from the raw publisher description.
       descriptionText: {
-        type: DataTypes.TEXT('medium'),
+        type: publisherTextType(sequelize),
         allowNull: true,
         defaultValue: null
       },
       // Preserves the raw feed content for processing; null when no source body is available.
       contentOriginal: {
-        type: DataTypes.TEXT('medium'),
+        type: publisherTextType(sequelize),
         allowNull: true,
         defaultValue: null
       },
       // Stores sanitized display HTML derived from source content; null when unavailable.
       contentHtml: {
-        type: DataTypes.TEXT('medium'),
+        type: publisherTextType(sequelize),
         allowNull: true,
         defaultValue: null
       },
       // Stores visible plain text used for analysis and embeddings; null when unavailable.
       contentText: {
-        type: DataTypes.TEXT('medium'),
+        type: publisherTextType(sequelize),
         allowNull: true,
         defaultValue: null
       },
@@ -347,7 +355,7 @@ export default (sequelize) => {
         }
       },
       // Stores the publisher language hint, falling back to content detection when absent.
-      language: DataTypes.TEXT('tiny'),
+      language: DataTypes.TEXT,
       // Scores the absence of promotional content from 0 to 100, defaulting to zero.
       advertisementScore: {
         type: DataTypes.INTEGER,
@@ -411,7 +419,7 @@ export default (sequelize) => {
       // These are estimates, not proof of completion or dislike. Read-state changes add no attention.
       // The current writer only increases the bucket; this does not repair older inflated values.
       attentionBucket: {
-        type: DataTypes.TINYINT,
+        type: DataTypes.SMALLINT,
         allowNull: false,
         defaultValue: 0
       },

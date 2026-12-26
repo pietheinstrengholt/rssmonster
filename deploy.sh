@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# Resolve the RSSMonster root directory from this script's location.
-APP_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# CI runs the tested script from a separate checkout against the deployment tree.
+if [[ $# != 2 || ! $2 =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Usage: bash deploy.sh /path/to/deployment <tested-master-sha>" >&2
+  exit 1
+fi
+APP_DIR="$(cd -- "$1" && pwd)"
+TESTED_REVISION="$2"
 SERVER_DIR="$APP_DIR/server"
 CLIENT_DIR="$APP_DIR/client"
 INFERENCE_DIR="$APP_DIR/inference"
@@ -437,10 +442,6 @@ fi
 echo "Current branch: $CURRENT_BRANCH"
 echo "Starting Git revision: ${OLD_REVISION:-unknown}"
 
-log "Resetting local changes"
-run_with_timeout 1m git reset --hard HEAD
-run_with_timeout 1m git clean -fd -e .env -e .deploy.lock -e server/.env -e client/.env -e inference/.env -e deploy.log
-
 log "Fetching latest changes"
 run_with_timeout 2m git fetch --prune origin
 if ! git show-ref --verify --quiet "refs/remotes/origin/$CURRENT_BRANCH"; then
@@ -450,8 +451,17 @@ fi
 TARGET_REVISION="$(git rev-parse --verify "origin/$CURRENT_BRANCH^{commit}")"
 echo "Target Git revision: $TARGET_REVISION"
 
+if [[ "$CURRENT_BRANCH" != master || "$TARGET_REVISION" != "$TESTED_REVISION" ]]; then
+  echo "Deployment requires master at the tested revision. Refusing to reset the checkout."
+  exit 1
+fi
+
+log "Resetting local changes"
+run_with_timeout 1m git reset --hard HEAD
+run_with_timeout 1m git clean -fd -e .env -e .deploy.lock -e server/.env -e client/.env -e inference/.env -e deploy.log
+
 log "Updating branch $CURRENT_BRANCH"
-run_with_timeout 2m git reset --hard "origin/$CURRENT_BRANCH"
+run_with_timeout 2m git reset --hard "$TESTED_REVISION"
 NEW_REVISION="$(git rev-parse --verify HEAD)"
 if ! pm2_app_exists "$PM2_INFERENCE_APP_NAME"; then
   INFERENCE_CHANGED=true

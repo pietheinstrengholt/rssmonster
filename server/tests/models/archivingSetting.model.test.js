@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DataTypes } from 'sequelize';
 import db from '../../models/index.js';
-import { up, down } from '../../migrations/pre-2.4/20260919000000-add-archiving-settings.mjs';
 
 const { ArchivingSetting, User } = db;
 
@@ -49,40 +47,5 @@ describe('ArchivingSetting', () => {
     ['maximumArticlesTotal', 1.5]
   ])('rejects invalid %s: %s', async (field, value) => {
     await expect(ArchivingSetting.build({ userId: 1, [field]: value }).validate()).rejects.toThrow();
-  });
-
-  it('migrates defaults and ownership constraints and rolls back', async () => {
-    const query = db.sequelize.getQueryInterface();
-    const table = 'archiving_settings_migration_test';
-    const adapter = {
-      createTable: (_name, columns, options) => query.createTable(table, columns, options),
-      // SQLite index names are database-wide, so isolate them along with the table.
-      addIndex: (name, fields, options) => query.addIndex(table, fields, { ...options, name: options.name.replace(name, table) }),
-      dropTable: () => query.dropTable(table)
-    };
-    const user = await User.create({ username: `archive-migration-${Date.now()}`, password: 'test-password' });
-    const row = { userId: user.id, createdAt: new Date(), updatedAt: new Date() };
-    try {
-      await up(adapter, DataTypes);
-      await query.bulkInsert(table, [row]);
-      const [settings] = await query.select(null, table);
-      expect(Boolean(settings.neverDeleteUnreadArticles)).toBe(true);
-      expect(Boolean(settings.neverDeleteFavorites)).toBe(true);
-      expect(Boolean(settings.neverDeleteClickedArticles)).toBe(false);
-      expect(settings).toMatchObject({
-        maximumArticleAge: 7,
-        maximumArticleAgeUnit: 'days',
-        maximumArticlesPerFeed: null,
-        maximumArticlesTotal: null
-      });
-      await expect(query.bulkInsert(table, [row])).rejects.toThrow();
-      await user.destroy();
-      expect(await query.select(null, table)).toHaveLength(0);
-      await expect(query.bulkInsert(table, [row])).rejects.toThrow();
-    } finally {
-      await down(adapter);
-      await user.destroy();
-    }
-    expect(await query.showAllTables()).not.toContain(table);
   });
 });

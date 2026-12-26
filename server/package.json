@@ -85,6 +85,8 @@
     "mysql2": "3.26.0",
     "nodemailer": "^10.6.2",
     "openid-client": "6.9.1",
+    "pg": "8.23.1",
+    "pg-hstore": "2.3.4",
     "sanitize-html": "^2.18.2",
     "sequelize": "^6.37.8",
     "sequelize-cli": "^6.6.5",

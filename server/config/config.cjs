@@ -4,17 +4,12 @@ const path = require('node:path');
 
 dotenv.config({ quiet: true });
 
-const SUPPORTED_DIALECTS = new Set(['mysql', 'mariadb', 'sqlite']);
-
-// Resolves and validates the selected database dialect.
+// Keep the old engines confined to the existing test matrix until its Phase 2 cutover.
 const getDialect = () => {
-  const dialect = process.env.DB_DIALECT || 'mysql';
-
-  if (!SUPPORTED_DIALECTS.has(dialect)) {
-    throw new Error('DB_DIALECT must be "mysql", "mariadb", or "sqlite".');
-  }
-
-  return dialect;
+  const dialect = process.env.DB_DIALECT || 'postgres';
+  if (dialect === 'postgres') return dialect;
+  if (process.env.NODE_ENV === 'test' && ['mysql', 'mariadb', 'sqlite'].includes(dialect)) return dialect;
+  throw new Error('RSSMonster 3.0 requires DB_DIALECT=postgres and a fresh PostgreSQL database.');
 };
 
 // Requires one environment variable for the selected database dialect.
@@ -31,6 +26,18 @@ const requireEnvironmentVariable = key => {
 // Creates the shared database configuration for one runtime environment.
 const createDatabaseConfig = logging => {
   const dialect = getDialect();
+
+  if (dialect === 'postgres') {
+    return {
+      dialect,
+      username: requireEnvironmentVariable('DB_USERNAME'),
+      password: requireEnvironmentVariable('DB_PASSWORD'),
+      database: requireEnvironmentVariable('DB_DATABASE'),
+      host: requireEnvironmentVariable('DB_HOSTNAME'),
+      port: process.env.DB_PORT || 5432,
+      logging
+    };
+  }
 
   if (dialect === 'sqlite') {
     const storage = path.resolve(
