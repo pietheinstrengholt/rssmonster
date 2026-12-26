@@ -61,3 +61,19 @@ test('memory loss during a case cancels active work and stops further launches',
   }, () => started === 2 ? { total: 100, available: 19 } : healthy()), /headroom/);
   assert.equal(started, 2);
 });
+
+test('mixed HTTP benchmark isolates each thread budget and reserves memory for all models', () => {
+  const mixed = benchmarkPlan('mixed', undefined, 6);
+  assert.equal(mixed.workers, 1);
+  assert.deepEqual(mixed.cases.map(args => args.at(-1)), ['auto', '4', '6']);
+  assert.ok(mixed.reserve >= 6 * 1024 ** 3);
+  assert.throws(() => benchmarkPlan('mixed', '2'));
+  assert.deepEqual(benchmarkPlan('mixed', '4', 4).cases, [mixed.cases[1]]);
+});
+
+test('summary quality runs once without competing model sessions', () => {
+  const quality = benchmarkPlan('summaries');
+  assert.equal(quality.workers, 1);
+  assert.deepEqual(quality.cases, [['--import', './scripts/offline.js', 'scripts/benchmark-summaries.js']]);
+  assert.throws(() => benchmarkPlan('summaries', '2'));
+});

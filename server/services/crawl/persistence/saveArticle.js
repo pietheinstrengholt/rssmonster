@@ -54,9 +54,9 @@ const metadataContainsConstraint = (metadata, constraint) => metadata.some(value
 
 // This function identifies an article unique index from explicit field metadata.
 const conflictFromFields = error => {
-  // Tracks distinct field names while performing conflict from fields.
+  // Sequelize returns column names as an array on SQLite and a field-value map on MySQL.
   const fieldNames = new Set([
-    ...Object.keys(error?.fields || {}),
+    ...(Array.isArray(error?.fields) ? error.fields : Object.keys(error?.fields || {})),
     ...(error?.errors || []).map(item => item?.path)
   ].filter(Boolean));
   // Keeps the matches entries eligible while performing conflict from fields.

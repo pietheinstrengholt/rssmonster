@@ -137,6 +137,24 @@ describe('article_enrichment processing-job handler', () => {
     return { article, job, providerTags };
   };
 
+  it('reads the Article body only for inference and excludes vectors from locked version checks', async () => {
+    const { article, job } = await createTarget({ articleOverrides: { articleVector: [1, 0] } });
+    const reads = vi.spyOn(Article, 'findByPk');
+    try {
+      await expect(handleArticleEnrichmentJob(job)).resolves.toMatchObject({ status: 'completed' });
+      const fields = reads.mock.calls.filter(([id]) => id === article.id).map(([, options]) => options.attributes);
+      expect(fields).toHaveLength(2);
+      expect(fields[0]).toContain('contentText');
+      expect(fields[1]).not.toContain('contentText');
+      for (const projection of fields) {
+        expect(projection).not.toContain('articleVector');
+        expect(projection).not.toContain('contentOriginal');
+      }
+    } finally {
+      reads.mockRestore();
+    }
+  });
+
   it('retries failed article analysis with a fresh attempt budget and persists inference', async () => {
     const { article, job } = await createTarget({
       articleOverrides: { aiAnalysisStatus: 'failed' },

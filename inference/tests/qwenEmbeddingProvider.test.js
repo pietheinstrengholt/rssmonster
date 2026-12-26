@@ -82,13 +82,13 @@ describe('Qwen3 embedding provider', () => {
     expect(pipelineMock).toHaveBeenCalledWith(
       'feature-extraction',
       'onnx-community/Qwen3-Embedding-0.6B-ONNX',
-      { dtype: 'fp32', device: 'cpu' }
+      { dtype: 'fp32', device: 'cpu', session_options: { enableCpuMemArena: false } }
     );
   });
 
   it('passes the configured thread budget to the local ONNX session', async () => {
     const provider = createQwenEmbeddingProvider({ environment: { INFERENCE_CPU_THREADS: '1' } });
     await provider.initialize();
-    expect(pipelineMock.mock.calls.at(-1).at(-1).session_options).toEqual({ intraOpNumThreads: 1 });
+    expect(pipelineMock.mock.calls.at(-1).at(-1).session_options).toEqual({ enableCpuMemArena: false, intraOpNumThreads: 1 });
   });
 });

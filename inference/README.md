@@ -55,6 +55,12 @@ priority, request cancellation and health responses. Only model inputs and
 results cross the worker boundary. Cancelling a running request still holds
 the shared execution slot until the native operation finishes.
 
+Embeddings have priority over scoring and generation at execution boundaries.
+When lower-priority work is waiting, one event-loop turn after an embedding
+lets its serial provider submit the next queued embedding. The shared gate
+allows one such handoff before draining normally. It never interrupts native
+work or loads a second copy of the models.
+
 Readiness waits for all configured models. A model call error rejects its
 request. An unexpected worker exit fails readiness, rejects outstanding work
 and closes the listener with a failing process exit code. Restart the service
@@ -82,8 +88,15 @@ contains no request IDs, Article data, prompts, model output or credentials.
   scoring or generation. `executions` includes failed work that started.
   Divide by elapsed time for throughput. `waitMs` and `executionMs` are
   accumulated time waiting at the shared gate and running the local task,
-  respectively. A task crossing a sample boundary reports its whole time
+  respectively. `maxWaitMs` is the longest individual gate wait in the interval.
+  A task crossing a sample boundary reports its whole time
   when it settles. Provider FIFO wait is separate in the debug queue logs.
+
+- `summaries` groups completed summary attempts by outcome. Each group reports
+  count, total wall-clock duration in milliseconds (including queue wait),
+  token limit hits and, where available, total completion tokens. Counts reset
+  each minute. Skipped Articles and provider errors are outside these totals.
+  Debug logs add the parse outcome, model and thread setting per attempt.
 
 Use these measurements alongside worker queue depth and job completion
 rates. A single Article may require multiple local model operations.
@@ -162,6 +175,20 @@ CLASSIFICATION_MODEL=onnx-community/ModernBERT-base-nli-ONNX
 Article classification is orchestrated as three separate calls: bullet
 summarization and tag generation use `GENERATION_PROVIDER`; combined
 advertisement/tone/quality scoring uses `CLASSIFICATION_PROVIDER`.
+
+Local Article summaries request three concise facts in the Article language
+with a budget of 144 new tokens. If generation reaches the budget while writing
+the array, the parser can recover three fully quoted, nonempty JSON strings
+at the beginning of the expected field. It discards unfinished strings. This
+recovery applies only to capped local summaries. Remote prompts and budgets,
+tags, scores and the classification response shape are unchanged.
+
+The outcome is `accepted` for usable JSON (including wrapped JSON) or
+`recovered` for a salvaged prefix. Empty results distinguish `empty` (no text),
+`malformed`, `limit_incomplete` (malformed at the cap), `invalid_shape`,
+`empty_array` and `filtered` (no usable strings). Reaching the cap alone does
+not prove truncation. These outcomes do not schedule retries. Provider errors
+still propagate to the caller.
 
 Qwen generation uses `onnx-community/Qwen3.5-0.8B-ONNX` in non-thinking mode
 through the model card's Transformers.js processor and conditional-generation
@@ -272,8 +299,36 @@ selection. Restart inference after changing it. This controls threads within an
 operation in each session. Tokenization, other native threads and concurrent
 processes can still consume additional CPU. Remote providers are unaffected.
 
-Measure with `npm run benchmark -- inference` from the repository root before
+Local sessions disable the ONNX CPU memory arena so that successive models
+can release temporary buffers instead of each reserving its high-water mark.
+Model weights remain resident. Track available host memory and pressure as
+well as process RSS. Leave at least 20% of host memory available with MySQL,
+workers and inference running together. Include disposable databases and
+other workloads in the budget. A thread setting is not a memory limit.
+
+Measure with `npm run benchmark -- mixed` from the repository root before
 choosing a value. See [benchmark isolation](../docs/contributing.md#isolate-performance-benchmarks).
+
+### Local budget reference
+
+A 16-logical-CPU, 19.53 GiB development host ran the four-Article mixed
+benchmark once per setting with the default cached models. The baseline was
+`6e714519` (the six-thread baseline also recorded token counts). Times exclude
+model startup and the idle check. Embedding wait sums four gate waits.
+
+| ONNX threads | Elapsed before / after | Embedding wait before / after | Mean cores after | Peak MiB after |
+| --- | --- | --- | --- | --- |
+| Automatic | 75.95 / 48.57 s | 62.36 / 35.30 s | 9.89 | 5,448 |
+| 4 | 75.99 / 45.57 s | 65.56 / 34.80 s | 5.34 | 5,262 |
+| 6 | 76.29 / 47.93 s | 63.27 / 34.69 s | 7.71 | 5,242 |
+
+Four threads gave the best measured CPU and throughput trade-off here.
+Automatic selection remains the default. Scores matched across runs. Two of
+four summaries were empty before, and all four returned three relevant facts
+afterwards. A separate four-thread run returned three distinct bullets with
+source-word overlap for 19 of 20 fixture Articles. One reached the token cap.
+These small samples cannot establish factual accuracy or steady-state memory
+usage for another workload.
 
 By default the service listens at `http://127.0.0.1:3001`. Configure the listener with `INFERENCE_HOST` and `INFERENCE_PORT`. Configure model storage with `INFERENCE_MODEL_CACHE_DIR`, the maximum embedding batch size with `EMBEDDING_MAX_BATCH_SIZE`, and the local embedding pending-work bound with `EMBEDDING_QUEUE_MAX_PENDING`.
 

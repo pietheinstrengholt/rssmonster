@@ -1,6 +1,6 @@
 import { activeIslandWhere } from './islandDeadline.js';
 import { behavioralIntent, behavioralIntentCompatibility, behavioralIntentTypeCompatibility } from './behavioralIntent.js';
-import { Op } from 'sequelize';
+import { IndexHints, Op, Transaction } from 'sequelize';
 import { BEHAVIOR_TIMESTAMP_FIELDS, activeSignal, signalTimestamp, latestBehaviorTimestamp, behaviorTimestampExpression } from '../articles/articleBehaviorTime.js';
 import db from '../../models/index.js';
 import { unfilteredCanonicalArticleWhere } from '../duplicates/articleDuplicates.js';
@@ -105,31 +105,54 @@ export function prepareIslandEvidence(islands, evidence, explicitEvidence = evid
     suppressedExplicitEvidenceCount: explicitEvidence.filter(a => a.negativeInd || a.positiveInd || a.savedInd).length - fallbackEvidence.length };
 }
 
-// Apply interaction windows and stable interaction ordering before the existing evidence bounds.
-export async function loadIslandEvidence(userId, { transaction, now = Date.now(), positiveOnly = false } = {}) {
-  const where = { userId, ...unfilteredCanonicalArticleWhere(), filteredInd: false, articleVector: { [Op.ne]: null } };
-  const attributes = ['title', 'description', 'advertisementScore', 'aiAnalysisCompletedAt', 'advertisementScoreActionOverrideInd', 'id', 'userId', 'feedId', 'publishedAt', 'articleVector', 'embedding_model', 'positiveInd', 'negativeInd', 'savedInd', 'openedOriginalCount', 'attentionBucket', ...BEHAVIOR_TIMESTAMP_FIELDS];
-  const query = (extra, limit, fields = BEHAVIOR_TIMESTAMP_FIELDS) => db.Article.findAll({ where: { ...where, ...extra }, attributes,
-    order: [[behaviorTimestampExpression(db.sequelize, fields, now), 'DESC'], ['id', 'ASC']], limit, raw: true, transaction });
+// Each branch uses the same full clock, so its top N contains every possible
+// winner of the combined top N. Missing clocks sort last in both dialects.
+const recentEvidence = (groups, limit) => [...new Map(groups.flat()
+  .filter(row => row.evidenceAt != null)
+  .map(row => [row.id, row])).values()]
+  .sort((a, b) => a.evidenceAt > b.evidenceAt ? -1 : a.evidenceAt < b.evidenceAt ? 1 : a.id - b.id)
+  .slice(0, limit);
+
+async function readIslandEvidence(userId, { now, positiveOnly, confidenceOnly }, transaction) {
+  const where = { userId, ...unfilteredCanonicalArticleWhere(), articleVector: { [Op.ne]: null } };
+  // Let Sequelize decode JSON support IDs on SQLite as well as MySQL.
+  const islandRows = await db.Island.findAll({ where: { userId, ...activeIslandWhere(now), mutedInd: false,
+    ...(positiveOnly ? { weight: { [Op.gt]: 0 } } : {}) }, attributes: ['id', 'userId', 'label', 'generatedLabel', 'weight', 'islandVector', 'embedding_model', 'supportArticleIds'], order: [['id', 'ASC']], transaction });
+  const islands = islandRows.map(row => row.get({ plain: true }));
+
+  // MySQL otherwise chooses userId alone and reads every wide Article three
+  // times. This existing index can test all flags except openedOriginalCount.
+  const behaviorIndex = db.sequelize.getDialect() === 'mysql'
+    ? [{ type: IndexHints.FORCE, values: ['articles_behavior_read_idx'] }] : undefined;
+  const query = (extra, limit, fields, indexHints) => {
+    const clock = behaviorTimestampExpression(db.sequelize, fields, now);
+    return db.Article.findAll({ where: { ...where, ...extra }, attributes: ['id', [clock, 'evidenceAt']],
+      order: [[db.sequelize.col('evidenceAt'), 'DESC'], ['id', 'ASC']], limit, indexHints, raw: true, transaction });
+  };
   const recent = field => db.Sequelize.where(behaviorTimestampExpression(db.sequelize, [field], now), {
     [Op.gte]: new Date(now - EXPLICIT_WINDOW_DAYS * DAY_MS), [Op.lte]: new Date(now)
   });
   const implicitQuery = (field, condition) => query({ positiveInd: 0, negativeInd: 0, savedInd: 0,
     ...condition, [field]: { [Op.gte]: new Date(now - IMPLICIT_WINDOW_DAYS * DAY_MS), [Op.lte]: new Date(now) }
   }, IMPLICIT_EVIDENCE_LIMIT, [field]);
-  const [islands, evidence, negative, positive, openedOriginal, read] = await Promise.all([
-    db.Island.findAll({ where: { userId, ...activeIslandWhere(now), mutedInd: false,
-      ...(positiveOnly ? { weight: { [Op.gt]: 0 } } : {}) }, attributes: ['id', 'userId', 'label', 'generatedLabel', 'weight', 'islandVector', 'embedding_model', 'supportArticleIds'], order: [['id', 'ASC']], raw: true, transaction }),
-    query({ [Op.and]: [db.Sequelize.where(behaviorTimestampExpression(db.sequelize, BEHAVIOR_TIMESTAMP_FIELDS, now), { [Op.ne]: null })],
-      [Op.or]: [{ positiveInd: 1 }, { savedInd: 1 }, { negativeInd: 1 }, { openedOriginalCount: { [Op.gt]: 0 } }, { attentionBucket: { [Op.gte]: 3 } }] }, EVIDENCE_LIMIT),
-    query({ negativeInd: 1, [Op.and]: [recent('negativeFeedbackAt')] }, EXPLICIT_EVIDENCE_LIMIT, ['negativeFeedbackAt']),
-    query({ negativeInd: 0, [Op.or]: [
-      { positiveInd: 1, [Op.and]: [recent('positiveFeedbackAt')] },
-      { savedInd: 1, [Op.and]: [recent('savedAt')] }
-    ] }, EXPLICIT_EVIDENCE_LIMIT, ['positiveFeedbackAt', 'savedAt']),
-    implicitQuery('lastOpenedOriginalAt', { openedOriginalCount: { [Op.gt]: 0 } }),
-    implicitQuery('lastMeaningfulReadAt', { attentionBucket: { [Op.gte]: 3 } })
+
+  const opened = { openedOriginalCount: { [Op.gt]: 0 } };
+  const meaningful = { attentionBucket: { [Op.gte]: 3 } };
+  const positiveFlags = [{ positiveInd: 1 }, { savedInd: 1 }];
+  const [behavior, clicks, negative, positive, openedOriginal, read] = await Promise.all([
+    islands.length ? query({ [Op.or]: [...positiveFlags, { negativeInd: 1 }, meaningful] },
+      EVIDENCE_LIMIT, BEHAVIOR_TIMESTAMP_FIELDS, behaviorIndex) : [],
+    islands.length ? query(opened, EVIDENCE_LIMIT, BEHAVIOR_TIMESTAMP_FIELDS) : [],
+    confidenceOnly ? [] : query({ negativeInd: 1, [Op.and]: [recent('negativeFeedbackAt')] },
+      EXPLICIT_EVIDENCE_LIMIT, ['negativeFeedbackAt'], behaviorIndex),
+    // Keep the flag-only predicate available for index condition pushdown.
+    confidenceOnly ? [] : query({ negativeInd: 0, [Op.or]: positiveFlags,
+      [Op.and]: [{ [Op.or]: [recent('positiveFeedbackAt'), recent('savedAt')] }]
+    }, EXPLICIT_EVIDENCE_LIMIT, ['positiveFeedbackAt', 'savedAt'], behaviorIndex),
+    confidenceOnly ? [] : implicitQuery('lastOpenedOriginalAt', opened),
+    confidenceOnly ? [] : implicitQuery('lastMeaningfulReadAt', meaningful)
   ]);
+  const evidence = recentEvidence([behavior, clicks], EVIDENCE_LIMIT);
   const supportIslandsByArticleId = new Map();
   for (const island of islands) {
     for (const id of islandSupportArticleIds(island.supportArticleIds)) {
@@ -137,19 +160,31 @@ export async function loadIslandEvidence(userId, { transaction, now = Date.now()
       supportIslandsByArticleId.get(id).push(island);
     }
   }
-  // One owned, bounded read supplements recent evidence; stale IDs never bypass eligibility.
-  const retained = supportIslandsByArticleId.size ? await db.Article.findAll({
-    where: { ...where, id: [...supportIslandsByArticleId.keys()] }, attributes, raw: true, transaction
+  // Hydrate each selected vector once, including overlap with retained support.
+  const ids = new Set([...evidence, ...negative, ...positive, ...openedOriginal, ...read].map(row => String(row.id)));
+  for (const id of supportIslandsByArticleId.keys()) ids.add(id);
+  const attributes = ['title', 'description', 'advertisementScore', 'aiAnalysisCompletedAt', 'advertisementScoreActionOverrideInd', 'id', 'userId', 'feedId', 'publishedAt', 'articleVector', 'embedding_model', 'positiveInd', 'negativeInd', 'savedInd', 'openedOriginalCount', 'attentionBucket', ...BEHAVIOR_TIMESTAMP_FIELDS];
+  const articles = ids.size ? await db.Article.findAll({
+    where: { ...where, id: [...ids] }, attributes, raw: true, transaction
   }) : [];
-  const support = retained.filter(article => supportIslandsByArticleId.get(String(article.id))
-    .some(island => isCurrentIslandSupport(article, island, now)));
-  const confidenceEvidence = [...new Map([...evidence, ...support].map(article => [String(article.id), article])).values()];
-  // Two bounded reads preserve each signal's clock; deduplicate and apply one
-  // combined cap so an Article with both signals occupies only one slot.
-  const implicit = [...new Map([...openedOriginal, ...read].map(article => [String(article.id), article])).values()]
+  const byId = new Map(articles.map(article => [article.id, article]));
+  const hydrate = rows => rows.map(row => byId.get(row.id)).filter(Boolean);
+  const support = articles.filter(article => supportIslandsByArticleId.get(String(article.id))
+    ?.some(island => isCurrentIslandSupport(article, island, now)));
+  const confidence = [...new Map([...hydrate(evidence), ...support].map(article => [article.id, article])).values()];
+  const implicit = [...new Set(hydrate([...openedOriginal, ...read]))]
     .sort((a, b) => recentImplicitTimestamp(b, now) - recentImplicitTimestamp(a, now) || Number(a.id) - Number(b.id))
     .slice(0, IMPLICIT_EVIDENCE_LIMIT);
-  return { ...prepareIslandEvidence(islands, confidenceEvidence, [...negative, ...positive], implicit), now };
+  return [islands, confidence, hydrate([...negative, ...positive]), implicit];
+}
+
+export async function loadIslandEvidence(userId, { transaction, now = Date.now(), positiveOnly = false, confidenceOnly = false } = {}) {
+  // Ranking and hydration must observe the same Article state. Release the
+  // connection before doing the vector comparisons in prepareIslandEvidence.
+  const read = tx => readIslandEvidence(userId, { now, positiveOnly, confidenceOnly }, tx);
+  const rows = transaction ? await read(transaction) : await db.sequelize.transaction(
+    db.sequelize.getDialect() === 'sqlite' ? {} : { isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ }, read);
+  return { ...prepareIslandEvidence(...rows), now };
 }
 
 export function normalizedRelationship(sim, threshold) {

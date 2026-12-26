@@ -10,6 +10,7 @@ import {
 import modernBertArticleScoringProvider from './providers/modernBertArticleScoringProvider.js';
 import qwenGenerationProvider from '../generation/providers/qwenGenerationProvider.js';
 import { getSafeErrorDetails, logInferenceDebug } from '../debug.js';
+import { recordSummary } from '../resourceMonitor.js';
 import { getInferenceRequestId } from '../middleware/requestLifecycle.js';
 import { isInferenceQueueControlError } from '../queue/inferenceWorkQueue.js';
 
@@ -79,18 +80,52 @@ const truncateContentForLLM = (text, maxChars = 3500) => {
   return `${text.slice(0, 3000)}\n...\n${text.slice(-500)}`;
 };
 
-const parseJsonObject = raw => {
-  if (typeof raw !== 'string' || !raw) return {};
+// Only salvage a complete JSON string prefix of a capped local summary.
+// Never complete an unfinished sentence or search arbitrary prose for facts.
+const cappedSummary = raw => {
+  const opening = /^\s*\{\s*"contentSummaryBullets"\s*:\s*\[/.exec(raw);
+  if (!opening) return null;
+  const item = /\s*("(?:[^"\\]|\\.)*")\s*([,\]]|$)/y;
+  item.lastIndex = opening[0].length;
+  const bullets = [];
+  while (bullets.length < 3) {
+    const match = item.exec(raw);
+    if (!match) return null;
+    try {
+      const fact = JSON.parse(match[1]).trim();
+      if (!fact) return null;
+      bullets.push(fact);
+    } catch {
+      return null;
+    }
+    if (match[2] !== ',') break;
+  }
+  return bullets.length === 3 ? { contentSummaryBullets: bullets } : null;
+};
+
+const parseJsonObject = (raw, diagnostics = {}) => {
+  diagnostics.parse = 'empty';
+  if (typeof raw !== 'string' || !raw.trim()) return {};
   try {
-    return JSON.parse(raw);
+    diagnostics.parse = 'json';
+    return JSON.parse(raw) ?? {};
   } catch {
     const match = raw.match(/\{[\s\S]*\}/);
-    if (!match) return {};
-    try {
-      return JSON.parse(match[0]);
-    } catch {
-      return {};
+    if (match) {
+      try {
+        diagnostics.parse = 'wrapped';
+        return JSON.parse(match[0]) ?? {};
+      } catch {
+        // Record only the outcome. The response may contain publisher content.
+      }
     }
+    const recovered = diagnostics.limitReached && cappedSummary(raw);
+    if (recovered) {
+      diagnostics.parse = 'recovered';
+      return recovered;
+    }
+    diagnostics.parse = 'malformed';
+    return {};
   }
 };
 
@@ -105,7 +140,7 @@ const bucketScore = (value, fallback = 70) => {
 
 const callOpenAI = ({
   prompt, maxCompletionTokens, rateLimitDelayMs, operation, model,
-  requestClient = client, capability = 'GENERATION', reasoningEffort
+  requestClient = client, capability = 'GENERATION', reasoningEffort, diagnostics
 }) => {
   const result = openAIQueue.then(async () => {
     try {
@@ -121,7 +156,7 @@ const callOpenAI = ({
         ...(omitTemperature ? {} : { temperature: 0.2 }),
         max_completion_tokens: maxCompletionTokens
       }, { capability, operation, reasoningEffort });
-      return parseJsonObject(raw);
+      return parseJsonObject(raw, diagnostics);
     } catch (error) {
       if (error?.message?.includes('429') || error?.message?.toLowerCase().includes('rate limit')) {
         rateLimitDelay = rateLimitDelayMs;
@@ -146,16 +181,23 @@ const callGenerationProvider = ({
   prompt,
   maxCompletionTokens,
   rateLimitDelayMs,
-  operation
+  operation,
+  diagnostics
 }, context = {}) => {
   if (generationConfig.provider === 'local') {
     return qwenGenerationProvider.generate({
       systemPrompt: 'You produce strict JSON only.',
       prompt,
       maxNewTokens: maxCompletionTokens,
+      ...(diagnostics && { includeUsage: true }),
       operation,
       ...getGenerationRequestContext(context)
-    }).then(parseJsonObject).catch(error => {
+    }).then(result => {
+      if (!diagnostics || typeof result === 'string') return parseJsonObject(result, diagnostics);
+      diagnostics.completionTokens = result.completionTokens;
+      diagnostics.limitReached = result.completionTokens >= maxCompletionTokens;
+      return parseJsonObject(result.text, diagnostics);
+    }).catch(error => {
       if (isInferenceQueueControlError(error)) throw error;
       console.error(
         `Error during article ${operation}${getRequestLogContext()}:`,
@@ -170,9 +212,18 @@ const callGenerationProvider = ({
     maxCompletionTokens,
     rateLimitDelayMs,
     operation,
+    diagnostics,
     model: generationConfig.articleModel,
     reasoningEffort: generationConfig.reasoningEffort
   });
+};
+
+const summaryOutcome = ({ parse, limitReached }, candidates, bullets) => {
+  if (parse === 'empty' || parse === 'recovered') return parse;
+  if (parse === 'malformed') return limitReached ? 'limit_incomplete' : 'malformed';
+  if (!Array.isArray(candidates)) return 'invalid_shape';
+  if (!candidates.length) return 'empty_array';
+  return bullets.length ? 'accepted' : 'filtered';
 };
 
 // Generates only the concise factual bullets used by article presentation.
@@ -190,13 +241,17 @@ export async function generateBulletSummary({
   const prompt = [
     'You are a precise, neutral, and reliable assistant summarizing one RSS article.',
     '',
-    'Write 3-6 bullet point summaries:',
+    generationConfig.provider === 'local'
+      ? 'Write exactly three short facts in the article language. Use at most 15 words per fact.'
+      : 'Write 3-6 bullet point summaries:',
     '- Each bullet expresses one clear fact or takeaway.',
     '- Use no filler, commentary, or subjective language.',
     '- Each bullet must stand on its own.',
     '',
     'Return ONLY valid JSON with exactly this key:',
-    '{"contentSummaryBullets":["string"]}',
+    generationConfig.provider === 'local'
+      ? '{"contentSummaryBullets":["First fact.","Second fact.","Third fact."]}'
+      : '{"contentSummaryBullets":["string"]}',
     '',
     `Feed Name: ${feedName || 'unknown'}`,
     `Article Title: ${title || ''}`,
@@ -206,9 +261,11 @@ export async function generateBulletSummary({
     truncateContentForLLM(text),
     '```'
   ].join('\n');
+  const diagnostics = {};
   const parsed = await callGenerationProvider({
+    diagnostics,
     prompt,
-    maxCompletionTokens: 250,
+    maxCompletionTokens: generationConfig.provider === 'local' ? 144 : 250,
     rateLimitDelayMs,
     operation: 'article-bullet-summary'
   }, context);
@@ -218,9 +275,15 @@ export async function generateBulletSummary({
       .map(bullet => bullet.trim())
       .slice(0, 7)
     : [];
+  const outcome = summaryOutcome(diagnostics, parsed.contentSummaryBullets, bullets);
+  const durationMs = Date.now() - startedAt;
+  recordSummary(outcome, durationMs, diagnostics);
   logInferenceDebug(
     `completed bullet-summary provider=${generationConfig.provider} ` +
-    `count=${bullets.length} durationMs=${Date.now() - startedAt}`
+    `count=${bullets.length} durationMs=${durationMs} ` +
+    `outcome=${outcome} parse=${diagnostics.parse} completionTokens=${diagnostics.completionTokens ?? 'unknown'} ` +
+    `limitReached=${diagnostics.limitReached ?? 'unknown'} model=${generationConfig.provider === 'local' ? generationConfig.modelId : generationConfig.articleModel} ` +
+    `threads=${generationConfig.provider === 'local' ? process.env.INFERENCE_CPU_THREADS || 'auto' : 'remote'}`
   );
   return bullets;
 }

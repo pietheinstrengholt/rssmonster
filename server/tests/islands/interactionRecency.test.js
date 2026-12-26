@@ -106,6 +106,28 @@ describe('interaction-based Island recency', () => {
     expect(evaluateArticleInterest(candidate, fallback).score).toBeGreaterThan(0);
   });
 
+  it('ranks overlapping signals once, breaks ties by id and hydrates only the bounded union', async () => {
+    const user = await db.User.create({ username: `overlap-${randomUUID()}` });
+    const category = await db.Category.create({ userId: user.id, name: 'Overlap' });
+    const feed = await db.Feed.create({ userId: user.id, categoryId: category.id, feedName: 'Overlap', url: `https://${user.id}.example/rss` });
+    const base = { userId: user.id, feedId: feed.id, title: 'Release', publishedAt: old,
+      embedding_model: 'test-model', articleVector: [1, 0] };
+    const opened = { openedOriginalCount: 1, lastOpenedOriginalAt: today };
+    const saved = { savedInd: 1, savedAt: today };
+    const rows = await db.Article.bulkCreate(Array.from({ length: 502 }, (_, index) =>
+      ({ ...base, ...(index % 2 ? opened : saved) })));
+    const both = await db.Article.create({ ...base, ...saved, ...opened, lastOpenedOriginalAt: old });
+    await db.Island.create({ userId: user.id, label: 'Overlap', weight: 0.6, lastBehaviorAt: today,
+      islandVector: [1, 0], embedding_model: 'test-model', supportArticleIds: [both.id] });
+    const reads = vi.spyOn(db.Article, 'findAll');
+    const result = await loadIslandEvidence(user.id, { now });
+    expect(result.islands[0].seedArticleIds).toEqual([...rows.slice(0, 500).map(row => row.id), both.id]);
+    expect(result.implicitEvidence.map(row => row.id)).toEqual(rows.filter((_, i) => i % 2).slice(0, 100).map(row => row.id));
+    const vectorReads = reads.mock.calls.filter(([options]) => options.attributes.includes('articleVector'));
+    expect(vectorReads).toHaveLength(1);
+    expect(vectorReads[0][0].where.id).toHaveLength(501);
+  });
+
   it('selects recent interaction on an old article before bounded evidence limits and honors signed windows in SQL', async () => {
     const user = await db.User.create({ username: `recency-${randomUUID()}` });
     const category = await db.Category.create({ userId: user.id, name: 'Recency' });

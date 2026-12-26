@@ -6,6 +6,7 @@ import { computeRecommended } from '../../services/recommendations/recommendedSc
 import { up, down } from '../../migrations/pre-2.4/20260914000000-remove-topics.mjs';
 import { up as addEmbeddingModels } from '../../migrations/pre-2.4/20260915000000-add-aggregate-embedding-models.mjs';
 import { up as addInteractionClocks } from '../../migrations/pre-2.4/20260914001000-add-article-interaction-timestamps.mjs';
+import { up as addArticleQueryIndexes } from '../../migrations/pre-2.4/20260919002000-add-article-query-performance-indexes.mjs';
 import { renameReadingStateColumns } from '../../migrations/pre-2.4/20261012000000-standardize-saved-opened-original.mjs';
 import { up as standardizeToneScore } from '../../migrations/pre-2.4/20261012002000-standardize-tone-score.mjs';
 import { up as addInterestScoredAt } from '../../migrations/pre-2.4/20260915001000-add-interest-scored-at.mjs';
@@ -57,6 +58,8 @@ async function installHistoricalSchema() {
   }
   // Keep the current models usable while isolating the historical relationship upgrade.
   await addInteractionClocks(qi, db.Sequelize);
+  // Current MySQL scoring uses the behavior index, originally created before favoriteInd was renamed.
+  if (db.sequelize.getDialect() === 'mysql') await addArticleQueryIndexes(qi);
   await renameReadingStateColumns(qi);
   // This fixture deliberately retains the historical settings table name.
   const toneTable = name => name === 'user_settings' ? 'settings' : name;

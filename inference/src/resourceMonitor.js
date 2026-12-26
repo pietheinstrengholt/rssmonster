@@ -1,6 +1,16 @@
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { takeLocalInferenceMetrics } from './queue/localInferencePriorityGate.js';
 
+// Keys are fixed outcome codes. Never retain prompts, completions or request identifiers.
+let summaries = {};
+export const recordSummary = (outcome, durationMs, { completionTokens, limitReached }) => {
+  const stats = summaries[outcome] ??= { count: 0, durationMs: 0, limitHits: 0 };
+  stats.count++;
+  stats.durationMs += durationMs;
+  if (limitReached) stats.limitHits++;
+  if (completionTokens !== undefined) stats.completionTokens = (stats.completionTokens ?? 0) + completionTokens;
+};
+
 export const startResourceMonitor = (logger = console) => {
   const delay = monitorEventLoopDelay({ resolution: 20 });
   delay.enable();
@@ -20,8 +30,10 @@ export const startResourceMonitor = (logger = console) => {
       loopUtilization: performance.eventLoopUtilization(loop, previousLoop).utilization,
       loopDelayP95Ms: delay.percentile(95) / 1e6,
       loopDelayMaxMs: delay.max / 1e6,
+      summaries,
       local: takeLocalInferenceMetrics()
     });
+    summaries = {};
     delay.reset();
     previousTime = now;
     previousCpu = cpu;

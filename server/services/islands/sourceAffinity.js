@@ -6,7 +6,7 @@ const { Article, Feed, sequelize, Sequelize: { Op, QueryTypes } } = db;
 const FEED_BATCH_SIZE = 20;
 
 export async function refreshSourceAffinityForUser(userId, { assertLease } = {}) {
-  const context = await loadIslandEvidence(userId, { positiveOnly: true });
+  const context = await loadIslandEvidence(userId, { positiveOnly: true, confidenceOnly: true });
   const islands = context.islands.filter(island => island.preferenceStrength > 0);
   const threshold = resolveIslandArticleScoreThreshold();
   let afterId = 0;

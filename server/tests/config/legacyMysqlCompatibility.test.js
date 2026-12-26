@@ -67,21 +67,24 @@ describe.skipIf(db.sequelize.getDialect() !== 'mysql')('verified legacy MySQL la
       await query.bulkInsert('user_settings', [{ userId: 41, status: index ? 'saved' : 'favorite', viewMode: index >= 2 ? 'expanded' : 'full', createdAt: now, updatedAt: now }]);
       const before = await databaseStatus(db.sequelize);
       expect(before.validation).toBe('Passed');
-      expect(before.pending).toBe(9 - index);
+      expect(before.pending).toBe(10 - index);
       expect(before.baseline).toBe(index === 3 ? '2.4.0 (adoption required)' : 'Pre-2.4 (recognized checkpoint)');
       await migrateDatabase(db);
       const after = await inspectMigrationSchema(db.sequelize);
       // Naming migrations converge to this verified layout, rather than recreating
       // frozen tables or changing nullable tags, index names or the publisher check.
-      // The nullable affinity score is the only change to the verified legacy layout.
+      // Remove only the two expected additions before comparing the frozen fingerprint.
       const previousDefinition = structuredClone(after.definition);
       const articles = previousDefinition.tables.find(table => table.name === 'articles');
       const affinityColumn = '  `semanticAffinityScore` float DEFAULT NULL,\n';
+      const identityIndex = '  KEY `articles_user_feed_identity_crawl_idx` (`userId`,`feedId`,`externalIdType`,`externalId`(255)),\n';
+      expect(articles.create).toContain(identityIndex);
+      articles.create = articles.create.replace(identityIndex, '');
       expect(articles.create).toContain(affinityColumn);
       articles.create = articles.create.replace(affinityColumn, '');
       expect(schemaHash(previousDefinition)).toBe(legacy.schemas.at(-1).schemaHash);
       const [names] = await db.sequelize.query('SELECT name FROM SequelizeMeta ORDER BY name');
-      expect(names.map(row => row.name)).toHaveLength(78);
+      expect(names.map(row => row.name)).toHaveLength(79);
       expect(names.map(row => row.name)).toEqual(expect.arrayContaining([...recorded, BASELINE_24]));
       const [tracking] = await db.sequelize.query(`SELECT * FROM \`${MIGRATION_STATE_TABLE}\``);
       expect(tracking[0]).toMatchObject({ schemaHash: after.hash, baselineVersion: '2.4.0', inProgress: null });
@@ -93,7 +96,7 @@ describe.skipIf(db.sequelize.getDialect() !== 'mysql')('verified legacy MySQL la
       await migrateDatabase(db);
       expect(await inspectMigrationSchema(db.sequelize)).toEqual(after);
       expect((await db.sequelize.query('SELECT name FROM SequelizeMeta ORDER BY name'))[0]).toEqual(names);
-      expect(await databaseStatus(db.sequelize)).toMatchObject({ state: 'Up to date', baseline: '2.4.0', applied: 78, pending: 0, validation: 'Passed', inconsistencies: [] });
+      expect(await databaseStatus(db.sequelize)).toMatchObject({ state: 'Up to date', baseline: '2.4.0', applied: 79, pending: 0, validation: 'Passed', inconsistencies: [] });
     });
   }, 120000);
 

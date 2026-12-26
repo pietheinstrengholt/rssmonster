@@ -8,6 +8,17 @@ const GiB = 1024 ** 3;
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 export function benchmarkPlan(suite, workers, capacity = availableParallelism()) {
+  if (suite === 'summaries') {
+    if (workers !== undefined) throw new Error('Summaries run serially');
+    return { workers: 1, reserve: 3 * GiB,
+      cases: [['--import', './scripts/offline.js', 'scripts/benchmark-summaries.js']] };
+  }
+  if (suite === 'mixed') {
+    const budgets = ['auto', ...[4, 6].filter(n => n <= capacity).map(String)];
+    if (workers !== undefined && !budgets.includes(workers)) throw new Error('Unsupported mixed thread budget');
+    return { workers: 1, reserve: 7 * GiB, cases: (workers ? [workers] : budgets)
+      .map(n => ['--import', './scripts/offline.js', 'scripts/benchmark-mixed.js', n]) };
+  }
   if (suite === 'inference') {
     if (workers !== undefined && workers !== 'worker') throw new Error('Inference measurements run serially');
     const flags = workers === 'worker' ? ['--worker'] : [];
@@ -15,7 +26,7 @@ export function benchmarkPlan(suite, workers, capacity = availableParallelism())
     return { workers: 1, reserve: 3 * GiB, cases: ['embedding', 'scoring', 'generation']
       .flatMap(model => budgets.map(n => ['scripts/benchmark-local.js', model, String(n), ...flags])) };
   }
-  if (suite !== 'browser') throw new Error('Choose browser or inference');
+  if (suite !== 'browser') throw new Error('Choose browser, inference, mixed or summaries');
   const count = workers === undefined ? 2 : Number(workers);
   if (![1, 2].includes(count)) throw new Error('Use one or two browser workers');
   const cases = [[], ['--continuous'], ['--mobile-refresh']];
@@ -86,6 +97,6 @@ function execute(cwd, args, signal) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const plan = benchmarkPlan(process.argv[2], process.argv[3]);
   console.log({ workers: plan.workers, cases: plan.cases.length, ...memorySnapshot() });
-  const cwd = resolve(root, process.argv[2] === 'inference' ? 'inference' : 'client');
+  const cwd = resolve(root, process.argv[2] === 'browser' ? 'client' : 'inference');
   await runCases(plan, execute.bind(null, cwd));
 }

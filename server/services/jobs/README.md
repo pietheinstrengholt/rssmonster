@@ -1,5 +1,11 @@
 # Processing Jobs
 
+Article enrichment reads the visible body only during preparation. The
+locked persistence, failure and retry checks reload the fields needed for
+ownership, eligibility and the analysis input hash. They do not retrieve
+publisher HTML or vectors. The work still revalidates the version and
+provider tags under the Article lock before writing.
+
 ## Personalization refresh status
 
 The authenticated `GET /api/setting/processing-jobs` response includes `personalization`:

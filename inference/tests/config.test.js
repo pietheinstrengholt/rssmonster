@@ -12,9 +12,9 @@ import {
 
 describe('inference config', () => {
   it('preserves automatic model threading unless configured', () => {
-    expect(getLocalSessionOptions({})).toEqual({});
+    expect(getLocalSessionOptions({})).toEqual({ session_options: { enableCpuMemArena: false } });
     expect(getLocalSessionOptions({ INFERENCE_CPU_THREADS: '6' }, 8))
-      .toEqual({ session_options: { intraOpNumThreads: 6 } });
+      .toEqual({ session_options: { enableCpuMemArena: false, intraOpNumThreads: 6 } });
   });
 
   it.each(['0', '-1', '1.5', 'many', '99999999999'])('rejects invalid thread count %s', value => {

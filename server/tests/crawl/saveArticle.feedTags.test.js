@@ -471,6 +471,14 @@ describe('saveArticle feed tags', () => {
     expect(mocked.articleFindOne).not.toHaveBeenCalled();
   });
 
+  it('rejects SQLite conflicts with ambiguous or unrelated columns', async () => {
+    const { buildConcurrentWinnerLookup } = await import('../../services/crawl/persistence/saveArticle.js');
+    const articleValues = { feedId: 7, urlHash: 'raw', normalizedUrlHash: 'normalized' };
+    for (const fields of [['feedId', 'urlHash', 'normalizedUrlHash'], ['feedId', 'externalId']]) {
+      expect(buildConcurrentWinnerLookup({ error: { fields }, articleValues })).toBeNull();
+    }
+  });
+
   it('resolves unambiguous Sequelize field metadata without relying on an index property', async () => {
     const { buildConcurrentWinnerLookup } = await import(
       '../../services/crawl/persistence/saveArticle.js'

@@ -251,13 +251,13 @@ describe('ModernBERT article scoring provider', () => {
     expect(pipelineMock).toHaveBeenCalledWith(
       'zero-shot-classification',
       'onnx-community/ModernBERT-base-nli-ONNX',
-      { dtype: 'q8', device: 'cpu' }
+      { dtype: 'q8', device: 'cpu', session_options: { enableCpuMemArena: false } }
     );
   });
 
   it('passes the configured thread budget to the local ONNX session', async () => {
     const provider = createModernBertArticleScoringProvider({ environment: { INFERENCE_CPU_THREADS: '1' } });
     await provider.initialize();
-    expect(pipelineMock.mock.calls.at(-1).at(-1).session_options).toEqual({ intraOpNumThreads: 1 });
+    expect(pipelineMock.mock.calls.at(-1).at(-1).session_options).toEqual({ enableCpuMemArena: false, intraOpNumThreads: 1 });
   });
 });

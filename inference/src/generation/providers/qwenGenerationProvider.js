@@ -80,7 +80,7 @@ export const createQwenGenerationProvider = ({
     await initializationPromise;
   };
 
-  const runGeneration = async ({ systemPrompt, prompt, maxNewTokens }) => {
+  const runGeneration = async ({ systemPrompt, prompt, maxNewTokens, includeUsage }) => {
     await initialize();
     const conversation = [
       { role: 'system', content: systemPrompt },
@@ -95,10 +95,13 @@ export const createQwenGenerationProvider = ({
       max_new_tokens: maxNewTokens,
       do_sample: false
     });
-    return processor.batch_decode(
+    const decoded = processor.batch_decode(
       outputs.slice(null, [inputs.input_ids.dims.at(-1), null]),
       { skip_special_tokens: true }
     )[0];
+    return includeUsage
+      ? { text: decoded, completionTokens: outputs.dims.at(-1) - inputs.input_ids.dims.at(-1) }
+      : decoded;
   };
 
   const generate = ({ signal, requestId, operation, ...input }) => generationQueue.enqueue(

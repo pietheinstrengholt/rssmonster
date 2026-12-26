@@ -53,6 +53,21 @@ describe('interest funnel diagnostics', () => {
     expect(withIsland.diagnostics).toMatchObject({ suppressedExplicitEvidenceCount: 1, zeroReason: 'below_similarity_threshold' });
   });
 
+  it('keeps the eligibility breakdown without loading evidence for an empty crawl window', async () => {
+    const user = await db.User.create({ username: `empty-window-${randomUUID()}` });
+    const category = await db.Category.create({ userId: user.id, name: 'Window' });
+    const feed = await db.Feed.create({ userId: user.id, categoryId: category.id, feedName: 'Window', url: `https://${user.id}.example/rss` });
+    await db.Article.create({ userId: user.id, feedId: feed.id, title: 'Existing article', status: 'unread' });
+    const islands = vi.spyOn(db.Island, 'findAll');
+    try {
+      const result = await scoreArticlesFromIslandsForUser(user.id, { createdAtFrom: new Date(Date.now() + 60000) });
+      expect(result).toMatchObject({ eligibility: { before_creation_window: 1 }, scannedCount: 0, candidatesRescored: 0 });
+      expect(islands).not.toHaveBeenCalled();
+    } finally {
+      islands.mockRestore();
+    }
+  });
+
   it('records neutral unchanged evaluations across batches without touching excluded articles', async () => {
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now);
     const user = await db.User.create({ username: `diagnostic-${randomUUID()}` });
@@ -64,7 +79,9 @@ describe('interest funnel diagnostics', () => {
     const filtered = await db.Article.create({ ...values, filteredInd: true });
     const duplicate = await db.Article.create({ ...values, duplicateOfArticleId: eligible[0].id });
     const foreign = await db.User.create({ username: `diagnostic-other-${randomUUID()}` });
-    const foreignArticle = await db.Article.create({ ...values, userId: foreign.id });
+    const foreignCategory = await db.Category.create({ userId: foreign.id, name: 'Other' });
+    const foreignFeed = await db.Feed.create({ userId: foreign.id, categoryId: foreignCategory.id, feedName: 'Other', url: `https://${foreign.id}.example/rss` });
+    const foreignArticle = await db.Article.create({ ...values, userId: foreign.id, feedId: foreignFeed.id });
     const result = await scoreArticlesFromIslandsForUser(user.id);
     expect(result).toMatchObject({ scannedCount: 201, candidatesRescored: 201, neutralCount: 201,
       unchangedCount: 201, interestScoresChanged: 0, recordedEvaluationCount: 201, updatedCount: 0,

@@ -293,7 +293,8 @@ describe('Qwen generation provider', () => {
       'onnx-community/Qwen3.5-0.8B-ONNX',
       {
         dtype: { embed_tokens: 'q4', vision_encoder: 'q4', decoder_model_merged: 'q4' },
-        device: 'cpu'
+        device: 'cpu',
+        session_options: { enableCpuMemArena: false }
       }
     );
   });
@@ -301,6 +302,6 @@ describe('Qwen generation provider', () => {
   it('passes the configured thread budget to the local ONNX session', async () => {
     const provider = createQwenGenerationProvider({ environment: { INFERENCE_CPU_THREADS: '1' } });
     await provider.initialize();
-    expect(fromModel.mock.calls.at(-1).at(-1).session_options).toEqual({ intraOpNumThreads: 1 });
+    expect(fromModel.mock.calls.at(-1).at(-1).session_options).toEqual({ enableCpuMemArena: false, intraOpNumThreads: 1 });
   });
 });

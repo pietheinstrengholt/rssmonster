@@ -602,6 +602,15 @@ export default (sequelize) => {
         {
           name: 'articles_user_visible_created_idx',
           fields: ['userId', 'filteredInd', 'duplicateOfArticleId', 'createdAt']
+        },
+        {
+          name: 'articles_behavior_read_idx',
+          fields: ['userId', 'positiveInd', 'negativeInd', 'savedInd', 'filteredInd', 'duplicateOfArticleId', 'lastMeaningfulReadAt', 'attentionBucket']
+        },
+        {
+          name: 'articles_user_feed_identity_crawl_idx',
+          fields: ['userId', 'feedId', 'externalIdType',
+            sequelize.getDialect() === 'mysql' ? { name: 'externalId', length: 255 } : 'externalId']
         }
       ],
       charset: 'utf8mb4',

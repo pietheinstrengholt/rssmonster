@@ -71,6 +71,7 @@ export const createInferenceWorkQueue = ({
   concurrency = 1,
   maximumPending,
   cancelPendingOnly = false,
+  handoffPriority,
   onEvent = () => {},
   now = Date.now
 } = {}) => {
@@ -88,6 +89,7 @@ export const createInferenceWorkQueue = ({
     failed: 0
   };
   let running = 0;
+  let handedOff = false;
 
   const getSnapshot = () => Object.freeze({
     running,
@@ -135,6 +137,14 @@ export const createInferenceWorkQueue = ({
       }
     }
 
+    // Give the outer serial queue a turn to submit its next high-priority
+    // request. Allow only one such handoff before serving waiting lower work.
+    if (!handedOff && job.priority === handoffPriority && pendingJobs[0]?.priority < job.priority) {
+      handedOff = true;
+      setImmediate(drain);
+      return;
+    }
+    handedOff = false;
     drain();
   };
 
@@ -211,7 +221,8 @@ export const createInferenceWorkQueue = ({
       return Promise.reject(new InferenceQueueAbortError('pre_enqueue', metadata));
     }
 
-    if (running >= concurrency && pendingJobs.length >= maximumPending) {
+    const startImmediately = running < concurrency && pendingJobs.length === 0;
+    if (!startImmediately && pendingJobs.length >= maximumPending) {
       counters.rejected += 1;
       emit('rejected_full', metadata);
       return Promise.reject(new InferenceQueueFullError(getSnapshot(), metadata));
@@ -238,7 +249,6 @@ export const createInferenceWorkQueue = ({
       state: 'pending'
     };
 
-    const startImmediately = running < concurrency;
     counters.accepted += 1;
     if (!startImmediately) queuePendingJob(job);
     if (signal) {

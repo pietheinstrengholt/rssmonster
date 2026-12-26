@@ -76,6 +76,19 @@ describe('concurrent article recovery integration', () => {
     });
   });
 
+  it('matches the complete publisher ID within its feed and type even with a shared long prefix', async () => {
+    const prefix = 'x'.repeat(300);
+    const identity = { externalId: prefix + 'b', externalIdType: 'guid' };
+    const incoming = articleData('target', identity);
+    await saveArticle(feed, articleData('prefix', { ...identity, externalId: prefix + 'a' }), analysis, actionResult);
+    await saveArticle(feed, articleData('type', { ...identity, externalIdType: 'atom-id' }), analysis, actionResult);
+    await saveArticle(secondFeed, articleData('other', identity), analysis, actionResult);
+    expect((await updateArticle(feed, incoming)).matched).toBe(false);
+
+    const target = await saveArticle(feed, incoming, analysis, actionResult);
+    expect(await updateArticle(feed, incoming)).toMatchObject({ matched: true, article: { id: target.article.id } });
+  });
+
   it('recovers and reconciles the exact raw-URL winner without external identity', async () => {
     const suffix = uniqueName('url');
     const link = `https://example.com/race/${suffix}`;

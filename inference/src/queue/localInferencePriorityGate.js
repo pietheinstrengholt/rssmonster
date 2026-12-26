@@ -9,6 +9,7 @@ export const LOCAL_INFERENCE_PRIORITIES = Object.freeze({
 // Serializes local model execution so pending embeddings win shared CPU/model resources.
 const localInferenceQueue = createInferenceWorkQueue({
   concurrency: 1,
+  handoffPriority: LOCAL_INFERENCE_PRIORITIES.embedding,
   cancelPendingOnly: true,
   maximumPending: 64
 });
@@ -30,9 +31,11 @@ export const runLocalInference = (task, options) => {
     try {
       return await task();
     } finally {
-      const stats = totals.get(capability) || { executions: 0, waitMs: 0, executionMs: 0 };
+      const stats = totals.get(capability) || { executions: 0, waitMs: 0, maxWaitMs: 0, executionMs: 0 };
       stats.executions++;
-      stats.waitMs += Math.round(started - queued);
+      const waitMs = Math.round(started - queued);
+      stats.waitMs += waitMs;
+      stats.maxWaitMs = Math.max(stats.maxWaitMs, waitMs);
       stats.executionMs += Math.round(performance.now() - started);
       totals.set(capability, stats);
     }

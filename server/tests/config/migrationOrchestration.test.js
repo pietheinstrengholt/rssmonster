@@ -73,6 +73,10 @@ describe.each(dialects)('version-aware migrations (%s)', dialect => {
       await migrateDatabase(database);
       await expectRetainedData(database.sequelize);
       const after = (await inspectMigrationSchema(database.sequelize)).definition.tables.find(table => table.name === 'feeds');
+      const identity = (await query.showIndex('articles')).find(index => index.name === 'articles_user_feed_identity_crawl_idx');
+      expect(identity).toMatchObject({ unique: false });
+      expect(identity.fields.map(field => field.attribute)).toEqual(['userId', 'feedId', 'externalIdType', 'externalId']);
+      if (dialect === 'mysql') expect(identity.fields[3].length).toBe(255);
       expect(after.foreignKeys).toEqual(before.foreignKeys);
       expect(after.indexes).toEqual(before.indexes);
       expect(after.create).toBe(dialect === 'mysql' ? before.create.replace('`url` varchar(255) COLLATE utf8mb4_unicode_ci', '`url` varchar(255) COLLATE utf8mb4_bin') : before.create);
@@ -82,7 +86,7 @@ describe.each(dialects)('version-aware migrations (%s)', dialect => {
         expect((await database.sequelize.query('SELECT url FROM feeds WHERE userId = 41 AND url = :url', { replacements: { url } }))[0]).toEqual([{ url }]);
       }
       await expect(query.bulkInsert('feeds', [{ userId: 41, categoryId: 42, feedName: 'Duplicate', url: 'https://example.test/Feed.xml', feedTags: '[]', createdAt: now, updatedAt: now }])).rejects.toThrow();
-      expect(await history(database.sequelize)).toEqual([BASELINE_24, '20261013010000-align-feed-url-collation.mjs', '20261013011000-normalize-sqlite-migration-dates.mjs', '20261018080000-add-multi-island-score.mjs', '20261018220000-add-semantic-affinity-score.mjs', '20261021000000-remove-multi-island-score.mjs']);
+      expect(await history(database.sequelize)).toEqual([BASELINE_24, '20261013010000-align-feed-url-collation.mjs', '20261013011000-normalize-sqlite-migration-dates.mjs', '20261018080000-add-multi-island-score.mjs', '20261018220000-add-semantic-affinity-score.mjs', '20261021000000-remove-multi-island-score.mjs', '20261226085500-add-article-crawl-identity-index.mjs']);
     });
   });
 

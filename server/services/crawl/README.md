@@ -395,6 +395,16 @@ externalId
 
 represents the stable identity of a feed entry.
 
+The non-unique `articles_user_feed_identity_crawl_idx` index supports both
+publisher identity and legacy alias lookups. MySQL indexes the first 255
+characters of `externalId` to fit the InnoDB key limit. SQLite indexes the
+full value. Both databases still compare the complete ID using the column's
+existing collation. A shared prefix alone never establishes identity.
+
+The index is installed by the normal `npm run db` upgrade from `server/`.
+Building it requires additional disk space and can delay writes on large
+Article tables. It adds no uniqueness constraint and rewrites no identities.
+
 ---
 
 # Article Updates
@@ -726,7 +736,8 @@ occurs only after those transactions succeed.
 
 Insert-race recovery is limited to recognized feed-scoped exact-URL and normalized-URL unique
 constraints. The winner is reloaded using exactly the fields in the violated constraint, then the
-normal update classifier is applied to that specific row. Unknown unique errors are rethrown.
+normal update classifier is applied to that specific row. Recovery accepts both MySQL field maps
+and SQLite column lists. Unknown or ambiguous conflicts are rethrown.
 
 Losing a recognized race to another crawler is considered a successful outcome.
 

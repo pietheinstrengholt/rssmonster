@@ -111,10 +111,28 @@ or opening browsers.
   calls and peak process RSS so far. It checks repeatability within the run
   without saving generated content or vectors. Measure live service RSS and
   health separately under representative load before changing deployment defaults.
+- `npm run benchmark -- mixed` starts a loopback HTTP listener with all three
+  cached local models in one worker. Fresh processes compare automatic, four
+  and six threads when supported. Append `auto`, `4` or `6` for one run. After
+  embedding and scoring warm-up, each of four fixed Articles has an embedding
+  request 250 ms into classification. Health is sampled every 250 ms. Compare
+  gate wait and execution separately, elapsed time, scores, CPU cores, health
+  P95, minimum available memory, peak RSS and RSS at completion and five
+  seconds later. The brief idle sample cannot establish long-term stability.
+  `useful` counts results with three or more bullets and a topic match.
+- `npm run benchmark -- summaries` isolates local generation through the Article
+  classification endpoint, skipping tags and scoring. It samples every other
+  eligible Article with at least 500 visible characters from the first regression
+  fixture, up to 20. It reports nonempty results, results with three distinct
+  bullets and results where every bullet shares a word of at least five letters
+  with the title or first 3,500 visible characters. These checks are proxies for relevance.
+  Review factual accuracy separately. Both suites disable model downloads,
+  use no database and save neither generated content nor vectors. Enable
+  `INFERENCE_DEBUG=true` to see outcome codes and token usage.
 
 The runner requires 20% available memory plus a starting allowance of 1 GiB per
-browser worker or 3 GiB for inference. It checks headroom before each case and
-every 500 ms during execution. Linux full memory stall pressure of 1% or higher
+browser worker, 3 GiB for single-model suites or 7 GiB for mixed inference.
+It checks headroom before each case and every 500 ms during execution. Linux full memory stall pressure of 1% or higher
 over the 10-second window also stops the run where available. A failed probe
 cancels its siblings. These are sampled safeguards. They cannot prevent sudden
 allocation spikes or coordinate separately launched commands. Investigate

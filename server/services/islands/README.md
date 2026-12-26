@@ -1,5 +1,33 @@
 # Interest Island System
 
+## Reading Article evidence
+
+An interest scoring pass keeps one evaluation clock. It counts eligibility
+even when the crawl window is empty, but loads evidence only after finding
+a candidate. All subsequent batches share that context. Feed affinity uses
+positive Islands and their confidence only, so it skips both Article fallback
+windows. Its Island set can differ from the scorer's and must stay separate.
+
+Ranking and vector loading use the caller's transaction or a short consistent
+read transaction. Selection is scoped to the user's unfiltered canonical
+Articles with vectors. The confidence query ranks two overlapping groups,
+feedback/saves/meaningful reads and opened originals. Both use the same
+latest valid interaction time across **all** signals, including the legacy
+publication fallback, then ascending Article ID. A row outside the top 500
+of its own group already has 500 rows ahead of it in the union. Deduplicating
+and merging the two top lists therefore preserves the global 500 limit.
+Retained Island support is still revalidated separately.
+
+On MySQL, `articles_behavior_read_idx` lets index condition pushdown check
+the feedback and attention flags before fetching full Article rows. The
+opened-original branch has a separate access path. The index is already in
+the 2.4 baseline. The Article model declares it too for model-created schemas.
+Other dialects use the same predicates without the MySQL index hint.
+
+Explicit feedback and recent implicit engagement keep their independent
+windows and limits. The selected IDs and retained support IDs share one
+owned vector read. No evidence is cached across users or scoring passes.
+
 ## Interest evaluation diagnostics
 
 The scorer emits `[INTEREST FUNNEL]` for each successful pass. `eligibility` counts

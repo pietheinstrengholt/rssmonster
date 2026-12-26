@@ -131,6 +131,10 @@ const jobTarget = job => {
   };
 };
 
+// All locked reads verify the same input hash. Only preparation needs the body.
+const versionFields = ['id', 'userId', 'feedId', 'title', 'description', 'contentTextHash', 'language',
+  'filteredInd', 'aiAnalysisStatus', 'aiAnalysisCompletedAt'];
+
 const versionMatches = ({ article, providerTags, target }) =>
   (rowValue(article, 'contentTextHash') || null) === target.expectedContentTextHash &&
   buildArticleAnalysisInputHash({ article, providerTags }) === target.expectedAnalysisInputHash;
@@ -145,6 +149,7 @@ const skipArticle = async (article, transaction) => {
 
 const prepareAnalysisInput = async target => sequelize.transaction(async transaction => {
   const article = await Article.findByPk(target.articleId, {
+    attributes: [...versionFields, 'contentText'],
     transaction,
     lock: transaction.LOCK.UPDATE
   });
@@ -209,6 +214,7 @@ const prepareAnalysisInput = async target => sequelize.transaction(async transac
 const persistAnalysis = async ({ target, analysis, completedAt }) =>
   sequelize.transaction(async transaction => {
     const article = await Article.findByPk(target.articleId, {
+      attributes: versionFields,
       transaction,
       lock: transaction.LOCK.UPDATE
     });
@@ -318,6 +324,7 @@ export const markArticleEnrichmentFailed = async job => {
 
   return sequelize.transaction(async transaction => {
     const article = await Article.findByPk(target.articleId, {
+      attributes: versionFields,
       transaction,
       lock: transaction.LOCK.UPDATE
     });
@@ -348,6 +355,7 @@ export const resetArticleEnrichmentForRetry = async (job, transaction) => {
   }
   if (target.obsolete) return;
   const article = await Article.findOne({
+    attributes: versionFields,
     where: { id: target.articleId, userId: target.userId },
     transaction,
     lock: transaction.LOCK.UPDATE

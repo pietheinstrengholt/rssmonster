@@ -21,13 +21,15 @@ const DEFAULT_GENERATION_QUEUE_MAX_PENDING = 4;
 
 // Preserve ONNX Runtime's default thread selection when no CPU budget is configured.
 export const getLocalSessionOptions = (environment, capacity = availableParallelism()) => {
+  // The models run serially. Avoid retaining each session's largest temporary buffers.
+  const options = { enableCpuMemArena: false };
   const value = environment.INFERENCE_CPU_THREADS;
-  if (value === undefined || value === '') return {};
+  if (value === undefined || value === '') return { session_options: options };
   const threads = Number(value);
   if (!Number.isInteger(threads) || threads < 1 || threads > capacity) {
     throw new Error(`INFERENCE_CPU_THREADS must be an integer between 1 and ${capacity}`);
   }
-  return { session_options: { intraOpNumThreads: threads } };
+  return { session_options: { ...options, intraOpNumThreads: threads } };
 };
 
 const parsePort = value => {

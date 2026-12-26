@@ -32,20 +32,18 @@ export async function explainArticleInterests(userId, articles, options = {}) {
 // Refresh all eligible unread scores, including neutral articles without vectors or relationships.
 export async function scoreArticlesFromIslandsForUser(userId, options = {}) {
   const { createdAtFrom, transaction } = options;
-  const context = await loadIslandEvidence(userId, options);
+  // Keep the original evaluation clock even when an empty scan avoids the evidence read.
+  const { now = Date.now() } = options;
+  let context;
+  let relatedVectors;
   const threshold = options.articleScoreThreshold ?? resolveIslandArticleScoreThreshold();
   const similarity = (a, b) => embeddingSimilarity(a.articleVector ?? a.islandVector, b.articleVector ?? b.islandVector, a.embedding_model, b.embedding_model, { parseStrings: true, coerceNumbers: true });
-  // Feedback can also change support confidence for existing matching Islands.
-  const relatedVectors = options.relatedToArticle ? [options.relatedToArticle,
-    ...context.islands.filter(island => similarity(options.relatedToArticle, island)
-      >= DEFAULT_ARTICLE_AFFINITY_THRESHOLD)
-  ] : null;
   const summary = { userId, implicitScoredCount: 0, fallbackScoredCount: 0, behavioralScoredCount: 0, updatedCount: 0, candidatesRescored: 0, interestScoresChanged: 0 };
   Object.assign(summary, { scannedCount: 0, scopeSkippedCount: 0, positiveCount: 0, negativeCount: 0,
     neutralCount: 0, unchangedCount: 0, recordedEvaluationCount: 0, zeroReasons: {}, islandMatches: { zero: 0, one: 0, multiple: 0 },
     semanticAffinityScoresChanged: 0, semanticAffinityScores: { positive: 0, zero: 0, null: 0 },
     storedSemanticAffinityScores: { positive: 0, zero: 0, null: 0 },
-    scope: createdAtFrom ? 'created_since' : relatedVectors ? 'related_feedback' : 'all_unread',
+    scope: createdAtFrom ? 'created_since' : options.relatedToArticle ? 'related_feedback' : 'all_unread',
     createdAtFrom: createdAtFrom || null });
   // One owned aggregate explains rows outside the scan without loading their vectors.
   // These mutually exclusive reasons follow the updater's deterministic eligibility order.
@@ -67,6 +65,14 @@ export async function scoreArticlesFromIslandsForUser(userId, options = {}) {
     }, attributes: ['title', 'description', 'advertisementScore', 'aiAnalysisCompletedAt', 'advertisementScoreActionOverrideInd', 'id', 'articleVector', 'embedding_model', 'interestScore', 'semanticAffinityScore', 'positiveInd', 'negativeInd', 'savedInd', 'openedOriginalCount', 'attentionBucket'],
     order: [['id', 'ASC']], limit: ARTICLE_BATCH_SIZE, transaction });
     if (!batch.length) break;
+    if (!context) {
+      context = await loadIslandEvidence(userId, { ...options, now });
+      // Feedback can also change support confidence for existing matching Islands.
+      relatedVectors = options.relatedToArticle ? [options.relatedToArticle,
+        ...context.islands.filter(island => similarity(options.relatedToArticle, island)
+          >= DEFAULT_ARTICLE_AFFINITY_THRESHOLD)
+      ] : null;
+    }
     summary.scannedCount += batch.length;
     afterId = batch.at(-1).id;
     const articles = relatedVectors
