@@ -158,6 +158,26 @@ describe('semantic_label processing-job handler', () => {
     expect(completedByAnotherWorker.update).not.toHaveBeenCalled();
   });
 
+  it('retains the deterministic Island label when inference explicitly returns no suggestion', async () => {
+    const island = targetRow({ id: 30, userId: 7, label: 'Original',
+      populationAudit: [{ sourceArticles: { articles: [{ title: 'Source' }] } }] });
+    const result = await handleSemanticLabelJob(job('island', 30), {
+      ...createDependencies({ island }), environment: enabledEnvironment,
+      requestLabels: vi.fn().mockResolvedValue({ island: null })
+    });
+    expect(result).toMatchObject({ status: 'unlabelled', reason: 'no_suggestion' });
+    expect(island.update).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, '   ', 'x'.repeat(500)])('still rejects malformed labels without recording model content', async value => {
+    const event = targetRow({ id: 10, userId: 7 });
+    await expect(handleSemanticLabelJob(job('event', 10), {
+      ...createDependencies({ event, eventTitles: ['Source'] }), environment: enabledEnvironment,
+      requestLabels: vi.fn().mockResolvedValue({ event: value })
+    })).rejects.toMatchObject({ code: 'SEMANTIC_LABEL_INVALID_RESULT', retryable: false });
+    expect(event.update).not.toHaveBeenCalled();
+  });
+
   it('marks transient inference failures retryable without exposing title context', async () => {
     const event = targetRow({ id: 10, userId: 7 });
     const dependencies = createDependencies({ event, eventTitles: ['Private current title'] });

@@ -931,7 +931,7 @@ describe('data store overview and count behavior', () => {
     const detail = { account, remote: true, synchronized: true };
     const revision = store.articleAvailabilityRevision;
     for (let i = 0; i < 3; i++) handleReadingChange(offline, { detail });
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(0);
     expect(fetchOverviewCounts).toHaveBeenCalledOnce();
     expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
     expect(store.articleAvailabilityRevision).toBe(revision);

@@ -401,6 +401,21 @@ When adding state, first identify its owner. Authentication facts belong to auth
 
 ## Offline reading and synchronization
 
+The offline notice shows a loading message until the downloaded collection
+resolves. A successful empty collection shows zero. A failed initial load
+shows that downloads are unavailable.
+
+Each IndexedDB operation keeps its own transaction and account checks.
+One idle connection can be reused for up to one second between operations
+during rapid reading. Failed transactions, version changes and unexpected
+closes retire the connection.
+
+A successful online bulk read signals other tabs for the same account.
+Matching and snapshot operations can return totals without individual
+Article updates. Online peers refresh Top Tags and reload the first page
+of their own selection, preserving the new-only filter. Offline peers
+keep their downloaded collection. Smart Folder result limits are unchanged.
+
 `offlineReading.js` owns account/device configuration, snapshot progress, offline
 presentation and synchronization status. Article collections remain component-local.
 `services/offlineReading.js` downloads an independent bounded all-status selection
@@ -497,7 +512,9 @@ Initialization and the writing tab’s final reconciliation fetch directly.
 After initialization, overview polls preserve optimistic counters while a status
 assignment awaits acknowledgement. A local transition invalidates an older
 in-flight count response. Synchronization refreshes counts on the writing tab
-and peers coalesce completion notifications for 500 ms. Acknowledgements skip
+and peers coalesce completion notifications on the next timer turn. The
+writer already batched these assignments. Ordinary membership changes still
+use a 500 ms delay. Acknowledgements skip
 the arrival query unless an existing new-Article count needs reconciliation.
 Crawl completion and periodic overview polling still check for arrivals.
 A replay that finds the queue empty after acquiring the account lease rechecks

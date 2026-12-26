@@ -103,10 +103,13 @@ it('keeps the original matching scope while waiting for synchronization', async 
   vi.spyOn(offlineDatabase, 'reconcileArticles').mockResolvedValue(true);
   api.post.mockResolvedValueOnce({ data: { updatedCount: 1 } });
   const selection = { feedId: '10', categoryId: '5' };
+  const changed = vi.fn();
+  window.addEventListener('offline:state-changed', changed, { once: true });
   const saving = markAllAsRead(selection);
   Object.assign(selection, { feedId: '%', categoryId: '%' });
   lease.resolve({ epoch: 0 });
   await saving;
+  expect(changed.mock.calls[0][0].detail).toMatchObject({ bulkRead: true, countsChanged: true });
   expect(api.post).toHaveBeenCalledWith('/articles/markasread', {
     scope: 'matching', feedId: '10', categoryId: '5'
   });

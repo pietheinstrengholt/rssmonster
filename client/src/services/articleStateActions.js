@@ -181,15 +181,15 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
       }
     },
     // These server-only changes affect counts without assigning a read or saved state.
-    async changeMembership(work) {
+    async changeMembership(work, changes = {}) {
       const current = session;
       const response = await work();
       if (current !== session) throw new Error('The article account changed.');
-      if (current) publish(current.account, undefined, { countsChanged: true });
+      if (current) publish(current.account, undefined, { countsChanged: true, ...changes });
       return response;
     },
-    async online(work, fallback) {
-      if (!session || typeof indexedDB === 'undefined') return this.changeMembership(work);
+    async online(work, fallback, changes = {}) {
+      if (!session || typeof indexedDB === 'undefined') return this.changeMembership(work, changes);
       const current = session;
       const response = await withOfflineAccountLease(current.account, async lease => {
         if (session !== current || lease.epoch !== current.epoch) throw new Error('The article account changed.');
@@ -204,7 +204,7 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
         const articles = Array.isArray(data) ? data : [data, ...(data?.articles || []), ...(data?.readArticles || [])].filter(article => article?.id);
         const applied = await database.reconcileArticles(current.account, current.epoch, articles);
         if (!applied || session !== current) throw new Error('The article account changed.');
-        publish(current.account, undefined, { articles, countsChanged: true });
+        publish(current.account, undefined, { articles, countsChanged: true, ...changes });
         return result;
       }, database, 10000);
       if (response === false) throw new Error('Article synchronization is busy. Please try again.');

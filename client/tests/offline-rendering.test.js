@@ -39,6 +39,18 @@ afterEach(() => {
 });
 
 describe('downloaded article rendering', () => {
+  it('distinguishes a loading snapshot from a genuinely empty offline library', async () => {
+    const snapshot = Promise.withResolvers();
+    offlineReading.loadSnapshot.mockReturnValueOnce(snapshot.promise);
+    wrapper = mount(ArticleFeed, { global: { plugins: [pinia] } });
+    await flushPromises();
+    expect(wrapper.text()).toContain('Loading downloaded articles');
+    expect(wrapper.text()).not.toContain('0 on this device');
+    snapshot.resolve([]);
+    await flushPromises();
+    expect(wrapper.text()).toContain('0 on this device');
+  });
+
   it('hydrates the existing feed and article renderer without fetching article bodies', async () => {
     const requests = vi.spyOn(api, 'get');
     wrapper = mount(ArticleFeed, { global: { plugins: [pinia] } });

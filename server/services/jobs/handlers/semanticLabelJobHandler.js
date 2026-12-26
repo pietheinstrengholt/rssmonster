@@ -131,7 +131,11 @@ export const handleSemanticLabelJob = async (job, options = {}) => {
   } catch (error) {
     throw inferenceError(error);
   }
-  const label = normalizeGeneratedSemanticLabel(response?.[parsed.targetType]);
+  // The provider explicitly declines generic or unusable suggestions with null.
+  // Leave the deterministic display name in place without failing the job.
+  const suggestion = response?.[parsed.targetType];
+  if (suggestion === null) return { status: 'unlabelled', reason: 'no_suggestion' };
+  const label = normalizeGeneratedSemanticLabel(suggestion);
   if (!label) {
     throw new SemanticLabelJobError(
       'SEMANTIC_LABEL_INVALID_RESULT',

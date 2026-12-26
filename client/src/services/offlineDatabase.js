@@ -37,10 +37,42 @@ export const openOfflineDatabase = () => new Promise((resolve, reject) => {
 
 const accountKey = account => [account.apiOrigin, account.userId, account.accountKey];
 
+// Consecutive scroll writes, overlays and replay use separate transactions.
+// Keep one idle connection briefly so each step need not reopen IndexedDB.
+let idleConnection;
+const releaseConnection = database => {
+  if (idleConnection) {
+    database.close();
+    return;
+  }
+  const close = () => {
+    if (idleConnection?.database !== database) return;
+    clearTimeout(idleConnection.timer);
+    idleConnection = null;
+    database.close();
+  };
+  database.onversionchange = database.onclose = close;
+  idleConnection = { database, close, factory: indexedDB, timer: setTimeout(close, 1000) };
+};
+
+const takeConnection = () => {
+  if (idleConnection && idleConnection.factory !== indexedDB) idleConnection.close();
+  if (!idleConnection) return openOfflineDatabase();
+  const { database, timer } = idleConnection;
+  clearTimeout(timer);
+  idleConnection = null;
+  return database;
+};
+
 // Queue requests inside the transaction; resolve only once persistence has completed.
 const runTransaction = async (mode, queue, diagnostic) => {
   const opening = performance.now();
-  const database = await openOfflineDatabase();
+  const database = await takeConnection();
+  let closed = false;
+  database.onversionchange = database.onclose = () => {
+    closed = true;
+    database.close();
+  };
   try {
     diagnostic.openElapsedMs = Math.round(performance.now() - opening);
     diagnostic.databaseVersion = database.version;
@@ -74,7 +106,10 @@ const runTransaction = async (mode, queue, diagnostic) => {
       }
     });
   } finally {
-    database.close();
+    if (!closed) {
+      if (diagnostic.phase === 'complete') releaseConnection(database);
+      else database.close();
+    }
   }
 };
 

@@ -132,7 +132,8 @@ export function handleReadingChange(offline, event) {
   if (event.detail.sent?.some(action => action.automatic)) overview.scheduleCountProgress();
   if (event.detail.synchronized) overview.cancelCountProgress();
   if (event.detail.remote && event.detail.synchronized) {
-    overview.scheduleMembershipRefresh({ checkArrivals: false });
+    // The writer already batched these reads. Coalesce only same-turn notices.
+    overview.scheduleMembershipRefresh({ checkArrivals: false, delay: 0 });
   }
   if (event.detail.local) {
     // The originating tab leads replay. Peers can take over if it closes.

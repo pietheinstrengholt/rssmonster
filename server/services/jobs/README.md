@@ -1,5 +1,11 @@
 # Processing Jobs
 
+A semantic label job treats an explicit `null` suggestion as a completed
+attempt without a generated label (`unlabelled`, `no_suggestion`). The
+existing title stays in place. Malformed non-null suggestions still fail
+with `SEMANTIC_LABEL_INVALID_RESULT`. This distinction affects presentation
+only and leaves Event and Interest Island membership and scoring unchanged.
+
 Article enrichment reads the visible body only during preparation. The
 locked persistence, failure and retry checks reload the fields needed for
 ownership, eligibility and the analysis input hash. They do not retrieve

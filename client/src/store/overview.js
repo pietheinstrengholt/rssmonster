@@ -641,14 +641,16 @@ export const useOverviewStore = defineStore('overview', {
     },
 
     // Direct mutations may arrive in bursts from several tabs.
-    scheduleMembershipRefresh({ checkArrivals = true } = {}) {
+    scheduleMembershipRefresh({ checkArrivals = true, delay = SMART_FOLDER_COUNT_REFRESH_DELAY_MS } = {}) {
       const runtime = getSmartFolderCountRefreshRuntime(this);
-      this.scheduleSmartFolderCountsRefresh();
+      this.scheduleSmartFolderCountsRefresh(delay);
       clearTimeout(runtime.overviewTimer);
       runtime.overviewTimer = setTimeout(() => {
         runtime.overviewTimer = null;
-        if (!useOfflineReadingStore().pendingCount) void this.fetchOverviewCounts({ background: true, checkArrivals });
-      }, SMART_FOLDER_COUNT_REFRESH_DELAY_MS);
+        // The peer's pendingCount can still reflect the previous batch. The
+        // actual status queue is checked inside fetchOverviewCounts.
+        if (!delay || !useOfflineReadingStore().pendingCount) void this.fetchOverviewCounts({ background: true, checkArrivals });
+      }, delay);
     },
 
     // This action cancels the trailing Smart Folder count refresh owned by this session.
@@ -666,14 +668,14 @@ export const useOverviewStore = defineStore('overview', {
     },
 
     // This action invalidates stale count requests and coalesces automatic read updates.
-    scheduleSmartFolderCountsRefresh() {
+    scheduleSmartFolderCountsRefresh(delay = SMART_FOLDER_COUNT_REFRESH_DELAY_MS) {
       const runtime = getSmartFolderCountRefreshRuntime(this);
       ++this.smartFolderCountsRequestId;
       clearTimeout(runtime.timer);
       runtime.timer = setTimeout(() => {
         runtime.timer = null;
         void this.fetchSmartFolderCounts({ background: true });
-      }, SMART_FOLDER_COUNT_REFRESH_DELAY_MS);
+      }, delay);
     },
 
     // This action fetches top tags for the active selection grouping.

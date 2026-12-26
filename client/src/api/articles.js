@@ -151,7 +151,7 @@ export const markAllAsRead = (currentSelection, snapshotArticleIds) => {
   // Pinia can mutate the selection while another tab holds the account lease.
   const scope = { ...normalizeArticleParams(currentSelection), scope: 'matching' };
   if (snapshotArticleIds !== undefined) scope.snapshotArticleIds = [...snapshotArticleIds];
-  return articleStateActions.online(() => api.post('/articles/markasread', scope));
+  return articleStateActions.online(() => api.post('/articles/markasread', scope), undefined, { bulkRead: true });
 };
 
 /**

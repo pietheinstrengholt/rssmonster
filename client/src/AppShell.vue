@@ -522,6 +522,20 @@ export default {
   methods: {
     handleOfflineStateChange(event) {
       if (handleReadingChange(this.offlineReadingStore, event) === false) return;
+      // Matching and snapshot reads return totals without per-Article patches.
+      // Refresh this tab's selection without importing the writer's preferences.
+      if (event.detail.remote && event.detail.bulkRead && !this.offlineReadingStore.readOnly) {
+        const isCurrent = sessionGuard(this);
+        const selection = this.selectionStore.currentSelection;
+        return refreshApplied([
+          this.overviewStore.fetchTopTags(),
+          ...refreshableFeeds(this.$refs.articleFeed).map(ref => ref.showingNewOnly && ref.loadedSelection
+            ? ref.refreshArticleIds(ref.loadedSelection, { newOnly: true })
+            : ref.refreshArticleIds(selection))
+        ]).catch(() => {
+          if (isCurrent()) this.showActionError('Could not refresh articles. Please try again.');
+        });
+      }
       // Backend outages can recover while the browser still reports online; successful replay is another recovery opportunity.
       if (!event.detail?.local && this.offlineReadingStore?.readOnly && ['idle', 'failed'].includes(this.offlineReadingStore.syncStatus) && navigator.onLine !== false) void this.recoverConnectivity();
     },

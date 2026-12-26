@@ -61,6 +61,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -441,6 +442,39 @@ describe('AppShell connectivity recovery', () => {
   });
 });
 
+
+it('refreshes the peer list and Tags only for a matching remote bulk read', async () => {
+  vi.useFakeTimers();
+  const context = createRecoveryContext();
+  const account = { apiOrigin: 'https://reader.example', userId: 1 };
+  const offline = useOfflineReadingStore();
+  offline.account = account;
+  context.offlineReadingStore = offline;
+  const refreshArticleIds = vi.fn().mockResolvedValue(true);
+  context.$refs.articleFeed = { refreshArticleIds };
+  const tags = vi.spyOn(context.overviewStore, 'fetchTopTags').mockResolvedValue(true);
+  context.recoverConnectivity = vi.fn();
+  const receive = detail => AppShell.methods.handleOfflineStateChange.call(context, {
+    detail: { account, remote: true, countsChanged: true, bulkRead: true, ...detail }
+  });
+  await receive({ account: { ...account, userId: 2 } });
+  await receive({ remote: false });
+  await receive({ bulkRead: false });
+  expect(refreshArticleIds).not.toHaveBeenCalled();
+  expect(tags).not.toHaveBeenCalled();
+  await receive({});
+  expect(refreshArticleIds).toHaveBeenCalledExactlyOnceWith(context.selectionStore.currentSelection);
+  expect(tags).toHaveBeenCalledOnce();
+  offline.readOnly = true;
+  await receive({});
+  expect(refreshArticleIds).toHaveBeenCalledOnce();
+
+  offline.readOnly = false;
+  const loadedSelection = { status: 'unread' };
+  context.$refs.articleFeed = { refreshArticleIds, showingNewOnly: true, loadedSelection };
+  await receive({});
+  expect(refreshArticleIds).toHaveBeenLastCalledWith(loadedSelection, { newOnly: true });
+});
 
 it('recovers an offline collection after successful replay while the browser already reports online', () => {
   const { pinia } = createFocusedStores();

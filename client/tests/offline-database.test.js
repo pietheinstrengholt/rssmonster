@@ -57,6 +57,23 @@ const mockStorage = outcomes => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('offline storage recovery', () => {
+  it('reuses the connection during a burst and releases it on version changes and idle', async () => {
+    vi.useFakeTimers();
+    try {
+      const { open, connections } = mockStorage([{ result: [] }, { result: [] }]);
+      await offlineDatabase.getActions(account);
+      await offlineDatabase.getActions(account);
+      expect(open).toHaveBeenCalledOnce();
+      expect(connections[0].transaction).toHaveBeenCalledTimes(2);
+      connections[0].onversionchange();
+      expect(connections[0].close).toHaveBeenCalledOnce();
+      await offlineDatabase.getActions(account);
+      expect(open).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(connections[1].close).toHaveBeenCalledOnce();
+    } finally { vi.useRealTimers(); }
+  });
+
   it.each([['failed', true], ['dispatched', false], ['pending', false]])('checks %s actions under the lease before completing sync', async (state, completed) => {
     const put = vi.fn();
     const leaseState = { epoch: 1, leaseOwner: 'tab', leaseUntil: Date.now() + 10000, needsReconciliation: true };
@@ -94,7 +111,10 @@ describe('offline storage recovery', () => {
     service.setSession(account, 0);
     await expect(service.overlay([{ id: 41, status: 'unread' }])).resolves.toEqual([{ id: 41, status: 'read' }]);
     expect(open).toHaveBeenCalledTimes(2);
-    for (const connection of connections) expect(connection.close).toHaveBeenCalledOnce();
+    expect(connections[0].close).toHaveBeenCalledOnce();
+    expect(connections[1].close).not.toHaveBeenCalled();
+    connections[1].onversionchange();
+    expect(connections[1].close).toHaveBeenCalledOnce();
     expect(connections[0].close.mock.invocationCallOrder[0]).toBeLessThan(connections[1].transaction.mock.invocationCallOrder[0]);
   });
 

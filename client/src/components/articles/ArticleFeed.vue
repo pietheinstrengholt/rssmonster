@@ -1,5 +1,10 @@
 <template>
-  <p v-if="offlineReadingStore.readOnly" class="app-notice app-notice--info" role="status">Downloaded articles · Offline reading · {{ articles.length }} on this device · Read and saved changes are stored on this device and synchronize when connected. Search and live rankings are unavailable.</p>
+  <p v-if="offlineReadingStore.readOnly" class="app-notice app-notice--info" role="status">
+    Downloaded articles · Offline reading ·
+    <template v-if="hasLoadedContent">{{ articles.length }} on this device</template>
+    <template v-else>{{ paginationError ? 'Downloads unavailable' : 'Loading downloaded articles…' }}</template>
+    · Read and saved changes are stored on this device and synchronize when connected. Search and live rankings are unavailable.
+  </p>
   <SmartFoldersGridOverview
     v-if="showSmartFoldersOverview"
     :smart-folders="overviewStore.smartFolders"
