@@ -43,13 +43,14 @@ Express negotiation. The PWA caches the canonical URLs once. Encoded copies
 do not count as separate offline assets or change the raw limits.
 
 The production HTML hints at shared shell assets and one toolbar layout
-when a nonempty token cookie exists. The browser may fetch these public
+when a nonempty `rssmonster-v3-token` cookie exists. The browser may fetch these public
 files before Vue starts. The hints do not execute the shell, attach styles
 or authenticate a user. Keep [the offline policy](pwa-policy.js) and
 [the startup tests](tests/startup-assets.test.js) aligned with chunk names.
-Registration is deferred. Workbox must still skip waiting and claim open
-clients, including the first tab. Check first-visit activation and a
-service-worker-controlled return separately.
+Registration is deferred. The first worker claims the page without a reload.
+A replacement worker waits until all controlled tabs close, keeping the
+active shell and cached assets together. Test both paths using the
+[update procedure](PWA_TESTING.md#application-updates).
 
 ## December 2026 production baseline
 

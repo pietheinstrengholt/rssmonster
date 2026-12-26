@@ -13,7 +13,7 @@ const pair = () => {
 };
 const defaults = pair();
 let app, admin, user;
-const token = person => `Bearer ${jwt.sign({ userId: person.id }, getJwtSecret())}`;
+const token = person => `Bearer ${jwt.sign({ userId: person.id, accountKey: person.accountKey }, getJwtSecret())}`;
 const endpoint = (method, person = admin) => request(app)[method]('/api/setting/server/push').set('Authorization', token(person));
 beforeAll(async () => {
   app = (await import('../../app.js')).default;

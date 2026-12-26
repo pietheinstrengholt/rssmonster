@@ -62,9 +62,10 @@ still valid. Its successful response includes the authenticated user, the
 decoded token data, and whether agentic features are enabled.
 
 For saved-session startup or background synchronization, send the JSON body `{"identityOnly":true}`
-with the same authorization header. This returns only `user.id` and
-`user.role` inside the `user` object and skips assistant discovery.
-Token expiry, account existence and password-change checks still apply.
+with the same authorization header. This returns only `user.id`, `user.role` and
+`user.accountKey` inside the `user` object and skips assistant discovery.
+The account UUID must match the signed session and the current database row.
+Sessions without this claim require a new login. Token expiry and password-change checks still apply.
 Omit the option for a full session response.
 
 JWT lifetime is controlled by `JWT_EXPIRES_IN` and defaults to 86,400 seconds
@@ -242,7 +243,7 @@ limits, and revocation.
 | `GET` | `/api/push/configuration` | Read Push availability and public VAPID key |
 | `GET` | `/api/push/subscription` | Report whether the user has any stored Push subscription |
 | `POST` | `/api/push/subscription/status` | Check body field `endpoint` for the authenticated user. Returns `{ "subscribed": true }` for a match and `{ "subscribed": false }` otherwise. Leaves ownership unchanged. |
-| `POST` | `/api/push/subscription` | Save `endpoint`, `keys`, and optional `expirationTime` from a browser subscription |
+| `POST` | `/api/push/subscription` | Send `accountKey` from the validated account alongside `endpoint`, `keys` and optional `expirationTime` |
 | `DELETE` | `/api/push/subscription` | Remove the user's subscription identified by body field `endpoint` |
 
 Account updates use the full form contract; inspect `client/src/api/auth.js` and
@@ -409,12 +410,13 @@ single-Article route remains available.
 
 ## Durable article state synchronization
 
-`POST /api/articles/sync-actions` requires the existing bearer session. Invalid,
-expired and revoked sessions return HTTP 401; malformed bodies return HTTP 400
-before any mutation. The authenticated user supplies ownership, never the body.
+`POST /api/articles/sync-actions` requires the bearer session and the `accountKey`
+captured when the queue was created. Missing or mismatched keys and invalid,
+expired or revoked sessions return HTTP 401. Invalid actions return HTTP 400
+before any mutation. The authenticated session determines ownership.
 
 ```json
-{"actions":[{"actionId":"8792c568-3795-4987-a8fc-53591c57100d","articleId":42,"kind":"set-status","value":"read"}]}
+{"accountKey":"e21d51ef-9d65-4743-8dbb-cb9153ad033a","actions":[{"actionId":"8792c568-3795-4987-a8fc-53591c57100d","articleId":42,"kind":"set-status","value":"read"}]}
 ```
 
 `actions` contains 1–50 assignments in order. Each UUID targets a positive safe
@@ -438,7 +440,7 @@ not historical projections. Read and saved fields resolve independently by last
 server-accepted assignment; delayed offline intent can overwrite a newer online
 value. Client clocks and `updatedAt` are not conflict revisions.
 
-Migration `20261009000000-add-article-sync-actions.mjs` creates
+The 3.0 PostgreSQL baseline creates
 `article_sync_actions`, unique on `(userId, actionId)`, with normalized payload,
 terminal outcome/error and timestamps. User deletion cascades; article deletion
 retains receipts. Receipt rollback deliberately refuses data deletion: restore a

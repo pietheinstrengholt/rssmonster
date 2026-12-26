@@ -62,8 +62,12 @@ await caches.keys()
 
 ## Application updates
 
-The configured strategy is `registerType: 'autoUpdate'`: a newly installed
-worker uses `skipWaiting`, claims clients, and does not display a refresh prompt.
+The first worker claims open pages. Updates wait for existing tabs to close.
+Deferred registration does not force a reload or present a refresh prompt.
+After `npm run verify:build`, run `OFFLINE_WORKER_UPDATE=1 OFFLINE_BENCHMARK=1 npm run test:offline-browser`
+with the [browser test prerequisites](src/store/README.md#offline-reading-and-synchronization).
+This serves two revisions of the built worker, tests an offline reload with
+pending edits and verifies activation after the old windows close.
 
 1. Keep the production page open after the first build.
 2. Make a temporary, identifiable change to a precached asset and run
@@ -71,8 +75,9 @@ worker uses `skipWaiting`, claims clients, and does not display a refresh prompt
    without needing a second registration mechanism.
 3. Return to the open application. Reload, navigate, or use the Service Workers
    **Update** action to cause the browser to check for the new worker.
-4. Confirm `controllerchange` occurs once, the new worker reaches `activated`,
-   there is no waiting worker, and the registration count remains one.
+4. Confirm the new worker is waiting and the open tab keeps its controller
+   and reading position. Close all controlled tabs and installed windows.
+   Reopen RSSMonster and verify one registration with the new worker active.
 5. Confirm the changed asset is present in the current Workbox precache.
 6. In Application > Cache Storage, confirm old Workbox precache names and
    entries that are not part of the current manifest have been removed.
@@ -112,7 +117,32 @@ Use a mobile viewport so the Options sheet is available.
 10. Reopen Options, press **Disable notifications**, and confirm a later crawl
     does not deliver another notification to that browser.
 
-## Automated real-browser validation record
+## Phase 7 browser comparison
+
+On 2026-12-26, headless Chromium 159.0.8154.6 in Linux ran the production preview with disposable profiles and intercepted API responses. The comparison used the same measurement hooks on `8a0e7911` and the Phase 7 build. The first five measurements are medians from three fresh contexts per build. The browser used the same one-Article fixture and two queued assignments. Recovery includes validation, replay, count reconciliation and snapshot replacement.
+
+| Measurement | Phase 6 | Phase 7 |
+| --- | ---: | ---: |
+| Navigation to readable Article body | 283 ms | 334 ms |
+| Offline reload to readable body | 138 ms | 148 ms |
+| Reconnect to refreshed snapshot | 160 ms | 182 ms |
+| Snapshot response, uncompressed JSON | 501 B | 501 B |
+| Browser origin storage estimate | 2,687,807 B | 2,689,391 B |
+| Expanded scroll frame p95 | 16.8 ms | 16.7 ms |
+| Reader click to selected frame p95 | 34.3 ms | 22.5 ms |
+| Workbox precache, 33 entries | 1,315.05 KiB | 1,315.77 KiB |
+
+Run `OFFLINE_BENCHMARK=1 npm run test:article-browser` for the 247-Article scroll and navigation run, `npm run test:article-browser -- --mobile-refresh` for mobile refresh and `npm run test:reading-browser` for Reader visibility. Use the same browser prerequisites as the offline test. Both builds reported 247 selected frames. The database benchmark checks that writes stay bounded at 1,000 and 5,000 Articles. The production bundle and precache checks passed.
+
+Startup and recovery medians increased in this sample. Online startup ranged from 264–347 ms before and 275–368 ms after. Server tests shared the host in this first run.
+
+After both suites finished, a second run alternated the preview builds in five pairs of fresh browser contexts using the same offline fixture through recovery. Median online startup went from 237 to 270 ms, offline startup from 137 to 151 ms and recovery from 141 to 154 ms. All three ranges overlapped. Recheck these increases on representative devices before release.
+
+The offline fixture exercises 1100×800 desktop, 820×1024 tablet and 390×844 mobile viewports, keyboard dismissal, touch input and light and dark settings. It checks expiry, a replacement account with reused IDs, the old tab clearing its content, and resumption by the original account only. The update fixture serves two revisions of the built worker with a test-only message responder. It checks waiting and subsequent activation, without changing assets on disk.
+
+Still open for candidate review are real installed windows, physical Android Chrome and iOS/iPadOS Safari, storage pressure on devices, actual notification delivery and clicks after logout, and a deployment with changed asset hashes. Browser emulation and unit tests cannot establish those results.
+
+## Historical pre-3.0 browser record
 
 Validated on 2026-07-30 with installed Chrome in clean persistent and isolated
 browser contexts. The real production preview assets and service worker were

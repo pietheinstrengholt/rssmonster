@@ -1,3 +1,4 @@
+import { bindPushAccount, waitForPushAccount } from '../src/services/pushAccount.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const apiMocks = vi.hoisted(() => ({
@@ -92,11 +93,34 @@ describe('push notification subscription lifecycle', () => {
     expect(apiMocks.saveSubscription).not.toHaveBeenCalled();
   });
 
+  it('retires unowned subscriptions on replacement and logout but keeps the same account', async () => {
+    const subscription = { unsubscribe: vi.fn().mockResolvedValue(true) };
+    const pushManager = installPushBrowser({ permission: 'granted', subscription });
+    const close = vi.fn();
+    navigator.serviceWorker.getRegistration = async () => ({ pushManager, getNotifications: async () => [{ close }] });
+    for (const accountKey of ['first', 'first', 'replacement', null]) {
+      bindPushAccount(accountKey);
+      await waitForPushAccount();
+    }
+    expect(subscription.unsubscribe).toHaveBeenCalledTimes(3);
+    expect(close).toHaveBeenCalledTimes(3);
+    expect(apiMocks.saveSubscription).not.toHaveBeenCalled();
+  });
+
+  it('does not re-register a revoked subscription', async () => {
+    installPushBrowser({ permission: 'denied', subscription: { endpoint: 'expired' } });
+    apiMocks.configuration.mockResolvedValue({ data: { enabled: true, publicKey: 'public-key' } });
+    await expect(getPushNotificationState()).resolves.toMatchObject({ subscribed: false, permission: 'denied' });
+    expect(apiMocks.status).not.toHaveBeenCalled();
+  });
+
   it('creates and persists a new PushManager subscription', async () => {
     const created = {
       toJSON: () => ({ endpoint: 'https://push.example/new', keys: {} })
     };
     const pushManager = installPushBrowser();
+    navigator.serviceWorker.getRegistration = async () => ({ pushManager });
+    bindPushAccount('current');
     pushManager.subscribe.mockResolvedValue(created);
 
     await expect(subscribeToPushNotifications('AQID')).resolves.toBe(created);
@@ -104,7 +128,7 @@ describe('push notification subscription lifecycle', () => {
       userVisibleOnly: true,
       applicationServerKey: new Uint8Array([1, 2, 3])
     });
-    expect(apiMocks.saveSubscription).toHaveBeenCalledWith(created.toJSON());
+    expect(apiMocks.saveSubscription).toHaveBeenCalledWith({ ...created.toJSON(), accountKey: 'current' });
   });
 
   it('removes the server record before unsubscribing the browser endpoint', async () => {

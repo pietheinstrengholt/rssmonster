@@ -44,6 +44,7 @@ describe('user authentication middleware', () => {
     mocked.verify.mockReset();
     mocked.userFindByPk.mockReset().mockResolvedValue({
       id: 42,
+      accountKey: 'fixture',
       passwordChangedAt: null
     });
   });
@@ -149,7 +150,7 @@ describe('user authentication middleware', () => {
   });
 
   it('decodes valid bearer sessions and attaches their user data', async () => {
-    const decoded = { userId: 42, username: 'reader' };
+    const decoded = { userId: 42, accountKey: 'fixture', username: 'reader' };
     mocked.verify.mockReturnValue(decoded);
     const req = {
       headers: {
@@ -167,7 +168,7 @@ describe('user authentication middleware', () => {
     expect(req.userData).toBe(decoded);
     expect(next).toHaveBeenCalledOnce();
     expect(mocked.userFindByPk).toHaveBeenCalledWith(42, {
-      attributes: ['id', 'passwordChangedAt']
+      attributes: ['id', 'accountKey', 'passwordChangedAt']
     });
   });
 
@@ -196,11 +197,13 @@ describe('user authentication middleware', () => {
   it('rejects a session issued before the current password version', async () => {
     mocked.verify.mockReturnValue({
       userId: 42,
+      accountKey: 'fixture',
       username: 'reader',
       passwordChangedAt: null
     });
     mocked.userFindByPk.mockResolvedValue({
       id: 42,
+      accountKey: 'fixture',
       passwordChangedAt: new Date('2026-09-02T12:00:00Z')
     });
     const res = createResponse();

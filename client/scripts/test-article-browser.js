@@ -42,7 +42,7 @@ async function respond(route) {
   const counts = { unreadCount, hotCount: available ? hot.length : 0, readCount: available ? total - unreadCount : 0 };
   let json = {};
   if (path === 'auth/configuration') json = { localAuthEnabled: true };
-  if (path === 'auth/validate') json = { user: { id: 1, role: 'user' } };
+  if (path === 'auth/validate') json = { user: { id: 1, accountKey: 'first', role: 'user' } };
   if (path === 'setting/capabilities') json = { AIEnabled: true, AssistantEnabled: false };
   if (path === 'setting') json = { userId: 1, capabilitiesPending: true, onboardingCompleted: true, status: 'unread', viewMode,
     sort: 'desc', grouping: 'none', markAsReadOnScroll: scale < 0 };
@@ -108,7 +108,7 @@ async function respond(route) {
 async function testMobileRefresh() {
   available = true;
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, serviceWorkers: 'block' });
-  await context.addCookies([{ name: 'token', value: 'test', url }]);
+  await context.addCookies([{ name: 'rssmonster-v3-token', value: 'test', url }]);
   await context.route('**/api/**', respond);
   const page = await context.newPage();
   const errors = [];
@@ -141,7 +141,7 @@ async function testMobileRefresh() {
 
 async function testReading() {
   const context = await browser.newContext({ viewport: { width: 1366, height: 850 }, serviceWorkers: 'block' });
-  await context.addCookies([{ name: 'token', value: 'test', url }]);
+  await context.addCookies([{ name: 'rssmonster-v3-token', value: 'test', url }]);
   await context.route('**/api/**', respond);
   const page = await context.newPage();
   const errors = [];
@@ -296,15 +296,24 @@ async function testReading() {
   await list.evaluate(element => { element.scrollTop = 0; });
   assert.equal(await row(0).getAttribute('aria-current'), 'true');
   const settled = page.waitForResponse(response => response.url().endsWith('/articles/1/recommendations'), { timeout: 60000 });
-  await list.evaluate(async (element, count) => {
+  const selectionTimes = await list.evaluate(async (element, count) => {
+    const timings = [];
     for (let index = 0; index < count; index++) {
       const button = element.querySelector('[data-index="' + index + '"] .article-reader__selection');
       button.scrollIntoView({ block: 'start', behavior: 'instant' });
+      const started = performance.now();
       button.click();
+      requestAnimationFrame(() => {
+        if (button.getAttribute('aria-current') === 'true') timings.push(performance.now() - started);
+      });
       await new Promise(resolve => setTimeout(resolve, 65));
       if (button.getAttribute('aria-current') !== 'true') throw new Error('Reader selection did not follow navigation');
     }
+    return timings.sort((a, b) => a - b);
   }, total);
+  if (process.env.OFFLINE_BENCHMARK) {
+    console.log({ selectedFrames: selectionTimes.length, selectionP95Ms: selectionTimes[Math.ceil(selectionTimes.length * 0.95) - 1] });
+  }
   await settled;
   assert.equal(recommended.at(-1), 1);
   assert.ok(recommended.length < total / 2);

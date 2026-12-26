@@ -9,7 +9,7 @@ const createUser = () => db.User.create({
   username: `sidebar-${Date.now()}-${Math.random().toString(36).slice(2)}`,
   password: 'test-password'
 });
-const authorization = user => `Bearer ${jwt.sign({ userId: user.id, username: user.username }, getJwtSecret())}`;
+const authorization = user => `Bearer ${jwt.sign({ userId: user.id, accountKey: user.accountKey, username: user.username }, getJwtSecret())}`;
 const sectionOrder = ['pinned', 'smart-folders', 'all-feeds', 'top-tags', 'categories'];
 const defaults = { sectionOrder, markReadVisibleOnly: false, showTotalCount: true, declutterCounts: true, hideZeroCountItems: false, automaticallyHideInactiveFeeds: false, inactiveFeedDays: 30, sortOrder: 'manual', showFeedFavicons: true, sortByCurrentSelection: false };
 

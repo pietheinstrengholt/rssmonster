@@ -12,6 +12,12 @@ export default (sequelize) => {
         allowNull: false,
         primaryKey: true
       },
+      // Persist through sign-ins and backups, independently of the numeric ID.
+      accountKey: {
+        type: DataTypes.UUID,
+        allowNull: false,
+        defaultValue: DataTypes.UUIDV4
+      },
       // Stores the unique account name used to sign in.
       username: {
         type: DataTypes.STRING,

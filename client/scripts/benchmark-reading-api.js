@@ -114,7 +114,7 @@ async function run(browser, url) {
   const target = initial.filter((row, i) => category ? i % 2 === 0 : row.status === (readOnly ? 'read' : 'unread'));
   assert.equal(target.length, size);
   const context = await browser.newContext({ serviceWorkers: 'block' });
-  await context.addCookies([{ name: 'token', value: token, url }]);
+  await context.addCookies([{ name: 'rssmonster-v3-token', value: token, url }]);
   const start = Date.now();
   const page = await open(context, url, mobile ? { width: 390, height: 844 } : desktop);
   const firstMs = Date.now() - start;

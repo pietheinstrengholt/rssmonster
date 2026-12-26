@@ -12,7 +12,7 @@ records the final browser, API and crawl measurements for the PostgreSQL transit
 ## Session and collection recovery
 
 The API client checks the authentication generation before reporting a global
-network failure. Recent searches use the API origin and user ID. On logout,
+network failure. Recent searches use the API origin, user ID and account UUID. On logout,
 IndexedDB advances the account epoch once. Peers receiving a newer epoch clear
 local state without rebroadcasting or removing a replacement cookie.
 
@@ -86,7 +86,7 @@ before changing response assumptions.
 
 - **Session.** The root accepts login, restored identity or offline startup
   through `activateSession`. Auth owns the token and authentication generation.
-  Reading initialization binds the API origin and user ID to the offline store
+  Reading initialization binds the API origin, user ID and account UUID to the offline store
   and action queue. Clearing or replacing a session stops work and resets each
   store. The API client ignores stale 401s even if the same token returns.
   A durable account epoch protects replay across tabs.

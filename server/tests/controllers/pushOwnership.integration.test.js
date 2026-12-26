@@ -11,18 +11,20 @@ it('checks this browser for the signed-in user without transferring its subscrip
   const users = [];
   const endpoint = 'https://push.example/device';
   const post = (user, path, body) => request(app).post('/api/push/subscription' + path)
-    .set('Authorization', 'Bearer ' + jwt.sign({ userId: user.id }, getJwtSecret())).send(body);
+    .set('Authorization', 'Bearer ' + jwt.sign({ userId: user.id, accountKey: user.accountKey }, getJwtSecret())).send(body);
   const check = (user, url = endpoint) => post(user, '/status', { endpoint: url });
   try {
     for (const username of ['push-owner', 'push-peer']) users.push(await db.User.create({ username }));
     const [owner, peer] = users;
     const subscription = { endpoint, keys: { p256dh: 'public', auth: 'test' } };
-    await post(owner, '', subscription).expect(201);
+    const rejected = await post(owner, '', subscription).expect(401);
+    expect(rejected.body.message).toBe('Your session is not valid!');
+    await post(owner, '', { ...subscription, accountKey: owner.accountKey }).expect(201);
     await check(peer).expect(200, { subscribed: false });
     await check(owner, endpoint + '-other').expect(200, { subscribed: false });
     await check(owner).expect(200, { subscribed: true });
     await check(owner, '').expect(400);
-    await post(peer, '', subscription).expect(201);
+    await post(peer, '', { ...subscription, accountKey: peer.accountKey }).expect(201);
     await check(owner).expect(200, { subscribed: false });
     await check(peer).expect(200, { subscribed: true });
   } finally {

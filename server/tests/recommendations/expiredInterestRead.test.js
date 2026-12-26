@@ -107,7 +107,7 @@ describe('expired cached interest at read time', () => {
 
   it('serializes current interest in detail APIs while keeping stored diagnostics identifiable', async () => {
     const { user, candidate } = await fixture();
-    const authorization = `Bearer ${jwt.sign({ userId: user.id, username: user.username }, getJwtSecret())}`;
+    const authorization = `Bearer ${jwt.sign({ userId: user.id, accountKey: user.accountKey, username: user.username }, getJwtSecret())}`;
     const single = await request(app).get(`/api/articles/${candidate.id}?diagnostics=true`).set('Authorization', authorization);
     expect(single.status).toBe(200);
     expect(single.body.article.interestScore).toBe(0);
@@ -267,7 +267,7 @@ describe('expired cached interest at read time', () => {
     const { user, candidate } = await fixture();
     await db.Island.create({ userId: user.id, label: 'Current preference', islandVector: [1, 0],
       embedding_model: 'test-model', weight: 1, lastBehaviorAt: ago(1) });
-    const authorization = `Bearer ${jwt.sign({ userId: user.id, username: user.username }, getJwtSecret())}`;
+    const authorization = `Bearer ${jwt.sign({ userId: user.id, accountKey: user.accountKey, username: user.username }, getJwtSecret())}`;
     const collection = await request(app).get('/api/articles').set('Authorization', authorization)
       .query({ sort, status: 'unread', persistSettings: false, includeFirstPage: true,
         ...(sort === 'desc' ? { pagination: 'cursor', pageSize: 20 } : {}) });

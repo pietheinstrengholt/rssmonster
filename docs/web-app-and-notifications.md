@@ -69,8 +69,9 @@ installing it does not run a separate crawler on your phone or computer.
 
 The app checks for updated application assets through its service worker, the
 browser's background component for caching and Push. After the operator updates
-RSSMonster, reopening or reloading the app lets it pick up the update. You do
-not need to reinstall the app for ordinary server updates.
+RSSMonster, the new worker waits until you close all RSSMonster tabs and
+installed windows. Reopen the app to use the update. Reading and pending
+changes can continue in the open tabs.
 
 ## Offline support
 
@@ -82,6 +83,10 @@ offline reading and choose **Articles to keep offline**: 100, 250, 1,000,
 or change the limit; **Update offline downloads** downloads the latest stored articles while connected;
 it does not fetch publisher feeds.
 Downloads are stored on this device for this account and server.
+Before replacing a server, synchronize changes with the original installation.
+Version 3.0 uses separate browser storage and cannot import 2.x downloads or
+pending changes. Sign in again, prepare downloads and re-enable notifications
+on the new installation. A reused URL and username do not transfer these settings.
 
 When the server cannot be reached, a previously validated session with a prepared
 offline library can open downloaded text, metadata and tags. Read/unread and
@@ -228,6 +233,6 @@ missing subscription; denied permission must be changed in browser or OS setting
 
 `GET /api/push/configuration` reports availability and the public key.
 `GET`, `POST`, and `DELETE /api/push/subscription` inspect or manage a subscription
-with JWT authentication. Failed deliveries with expired/not-found endpoints
+with JWT authentication. Registration also requires the account UUID. On logout or account replacement the app retires the previous browser subscription. Failed deliveries with expired/not-found endpoints
 remove the stale subscription; other failures are logged. Zero new articles do
 not trigger a notification.

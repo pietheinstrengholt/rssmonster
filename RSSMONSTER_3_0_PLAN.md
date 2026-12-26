@@ -135,11 +135,15 @@ Build on [offline reading](client/src/services/offlineReading.js), offlineDataba
 | Service worker update during reading or synchronization | Avoid mixed assets and forced reload loops. Preserve position and pending changes. Verify old tabs, offline restart and subsequent online update. |
 | Push denied, revoked or clicked after logout | Reading remains available. Verify notification destinations, subscription ownership and account changes. |
 
-- [ ] Resolve the same-origin risk before the first candidate. The current offline account key uses API origin and user ID. Design a separate 3.0 storage namespace and a server-validated installation identity or equivalent isolation. Ensure old clients cannot replay stale assignments. If server persistence is required, use a forward migration.
-- [ ] Measure startup to first readable Article, large-list scrolling, navigation, synchronization duration, downloaded bytes and storage use before and after changes. Check bounded downloads, cache invalidation and bundle/precache budgets.
+- [x] Isolate 3.0 browser state and reject stale assignments. [Migration 0004](server/migrations/0004-account-identity.mjs) adds a persistent account UUID after the frozen baseline. The server verifies the signed UUID for each account and requires a matching key on replay and push registration. Browser storage and the session cookie use separate 3.0 names.
+- [x] Measure startup to first readable Article, large-list scrolling, navigation, synchronization duration, downloaded bytes and storage use before and after changes. Check bounded downloads, cache invalidation and bundle/precache budgets.
 - [ ] Test Reader and Expanded views, keyboard and touch, mobile, tablet and desktop, light and dark themes. Exercise installed and browser modes on desktop Chromium, Android Chrome and iOS/iPadOS Safari where available. Record device and browser versions and untested cases. Verify foreground recovery without background sync.
 
 **Exit** — reproducible browser tests cover offline startup, account isolation, durable intent, reconnect and updates. Manual device results and performance comparisons are attached to the candidate review.
+
+### Phase 7 browser evidence
+
+The [Chromium checks](client/PWA_TESTING.md#phase-7-browser-comparison) exercise an isolated browser profile, same-origin replacement, offline reload, partial acknowledgement, recovery and a waiting service worker. PostgreSQL tests separately cover signed account identity, legacy replay rejection and receipt handling. The candidate script verified distinct UUIDs for existing users on upgrade and stable UUIDs on restart. The browser API is intercepted. Real-device installation, OS notification delivery and the effect of slower startup samples still need review before release.
 
 ## 8. Review, test and clean up
 

@@ -6,7 +6,7 @@ import { randomUUID } from '../utils/uuid.js';
 
 export const OFFLINE_ARTICLE_LIMITS = Object.freeze([100, 250, 1000, 2500, 5000]);
 export const offlineApiOrigin = () => new URL(API_BASE_URL, window.location.origin).origin;
-export const offlineAccount = userId => ({ apiOrigin: offlineApiOrigin(), userId });
+export const offlineAccount = (userId, accountKey) => ({ apiOrigin: offlineApiOrigin(), userId, accountKey });
 export const latestOfflineSelection = Object.freeze({
   status: '%', categoryId: '%', feedId: '%', search: '', tag: null,
   sort: 'desc', grouping: 'none', includeDevelopingEvents: false, persistSettings: false,
@@ -15,7 +15,7 @@ export const latestOfflineSelection = Object.freeze({
 
 export const createOfflineReadingService = (database = offlineDatabase, fetchPage = (params, pagination) => fetchArticlePage(params, pagination), coordinate = (_account, work) => work(null)) => {
   const jobs = new Map();
-  const key = account => JSON.stringify([account.apiOrigin, account.userId]);
+  const key = account => JSON.stringify([account.apiOrigin, account.userId, account.accountKey]);
   const getProfile = account => database.getProfile(account);
   const refreshSnapshot = (account, progress = () => {}) => {
     const accountKey = key(account);

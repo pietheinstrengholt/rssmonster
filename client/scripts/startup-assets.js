@@ -23,7 +23,7 @@ export function shellHints(files, base) {
   const desktop = urls(/^assets\/DesktopToolbar-/);
   // A cookie is only a loading hint. Do not fetch account data or execute the shell here.
   return `try {
-    if (/(?:^|; *)token=[^;]/.test(document.cookie)) {
+    if (/(?:^|; *)rssmonster-v3-token=[^;]/.test(document.cookie)) {
       for (const url of ${shared}.concat(matchMedia('${SHELL_MEDIA_QUERY.DESKTOP}').matches ? ${desktop} : ${mobile})) {
         const link = document.createElement('link');
         const style = url.endsWith('.css');

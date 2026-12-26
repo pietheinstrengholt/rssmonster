@@ -3,7 +3,7 @@ import { randomUUID } from '../utils/uuid.js';
 
 export const OFFLINE_STATE_EVENT = 'offline:state-changed';
 export const OFFLINE_SESSION_EVENT = 'offline:session-ended';
-const channel = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('rssmonster-offline') : null;
+const channel = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('rssmonster-v3-offline') : null;
 const dispatch = message => window.dispatchEvent(new CustomEvent(message.type, { detail: message }));
 if (channel) channel.onmessage = event => dispatch({ ...event.data, remote: true });
 export const publishOfflineChange = (account, type = OFFLINE_STATE_EVENT, details = {}) => {
@@ -12,7 +12,7 @@ export const publishOfflineChange = (account, type = OFFLINE_STATE_EVENT, detail
   dispatch(message);
   channel?.postMessage(message);
 };
-export const sameOfflineAccount = (left, right) => Boolean(left && right && left.apiOrigin === right.apiOrigin && left.userId === right.userId);
+export const sameOfflineAccount = (left, right) => Boolean(left && right && left.apiOrigin === right.apiOrigin && left.userId === right.userId && left.accountKey === right.accountKey);
 
 // Both snapshot downloads and replay use the same renewable, fenced account lease.
 export const withOfflineAccountLease = async (account, work, database = offlineDatabase, waitMilliseconds = 0) => {
@@ -35,7 +35,7 @@ export const withOfflineAccountLease = async (account, work, database = offlineD
     }
   };
   // Web Locks disappear when a tab closes, even if its IndexedDB cleanup never ran.
-  const name = JSON.stringify(['rssmonster', account.apiOrigin, account.userId]);
+  const name = JSON.stringify(['rssmonster', account.apiOrigin, account.userId, account.accountKey]);
   for (;;) {
     const result = navigator.locks
       ? await navigator.locks.request(name, { ifAvailable: true }, attempt)

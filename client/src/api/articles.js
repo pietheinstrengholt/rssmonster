@@ -23,7 +23,7 @@ const overlayResponse = async response => {
   return response;
 };
 
-export const syncArticleActions = (actions, token) => api.post('/articles/sync-actions', { actions }, {
+export const syncArticleActions = (actions, token, accountKey) => api.post('/articles/sync-actions', { actions, accountKey }, {
   headers: { Authorization: `Bearer ${token}` }, allowOfflineSync: true, suppressGlobalError: true
 });
 

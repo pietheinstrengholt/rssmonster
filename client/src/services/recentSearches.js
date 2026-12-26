@@ -1,6 +1,6 @@
 const STORAGE_KEY = 'rssmonster.recentSearches';
 const storageKey = account => account?.apiOrigin && account.userId != null
-  ? JSON.stringify([STORAGE_KEY, account.apiOrigin, account.userId]) : null;
+  ? JSON.stringify([STORAGE_KEY, account.apiOrigin, account.userId, account.accountKey]) : null;
 const MAX_SEARCHES = 10;
 
 function normalizeSearches(queries) {

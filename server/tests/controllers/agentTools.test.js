@@ -49,7 +49,7 @@ describe('authenticated agent tool callbacks', () => {
   });
 
   it('rejects normal login tokens and prevents callback tokens from becoming login tokens', async () => {
-    const normal = jwt.sign({ userId: owner.id }, getJwtSecret());
+    const normal = jwt.sign({ userId: owner.id, accountKey: owner.accountKey }, getJwtSecret());
     expect((await call(normal, 'current_time')).status).toBe(401);
     expect(() => jwt.verify(tokenFor(owner), getJwtSecret())).toThrow();
     expect((await request(app).post('/tools').send({ name: 'current_time' })).status).toBe(401);

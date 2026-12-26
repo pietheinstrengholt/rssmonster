@@ -10,7 +10,7 @@ let app;
 beforeAll(async () => { app = (await import('../../app.js')).default; });
 async function fixture() {
   const user = await db.User.create({ username: `interests-${randomUUID()}` });
-  const authorization = `Bearer ${jwt.sign({ userId: user.id, username: user.username }, getJwtSecret())}`;
+  const authorization = `Bearer ${jwt.sign({ userId: user.id, accountKey: user.accountKey, username: user.username }, getJwtSecret())}`;
   const get = path => request(app).get(`/api/interests${path}`).set('Authorization', authorization);
   const patch = (path, muted) => request(app).patch(`/api/interests${path}`).set('Authorization', authorization).send({ muted });
   const island = values => db.Island.create({ userId: user.id, label: 'Interest', weight: 0.5, lastBehaviorAt: new Date(), ...values });

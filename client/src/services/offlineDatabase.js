@@ -1,49 +1,31 @@
-import { canonicalArticleState, canonicalArticleActionKind } from './migrations/articleStateMigration.js';
 import { diagnosticError, recordOfflineDiagnostic, rememberStorageFailure } from './actionErrorDiagnostics.js';
 
-export const OFFLINE_DATABASE_NAME = 'rssmonster-offline';
-export const OFFLINE_DATABASE_VERSION = 4;
+export const OFFLINE_DATABASE_NAME = 'rssmonster-v3-offline';
+export const OFFLINE_DATABASE_VERSION = 1;
 export const ACTION_BATCH_LIMIT = 50;
 
 // Version 1 keeps identity, configuration and generations separate from credentials.
-export const upgradeOfflineDatabase = (database, oldVersion, upgradeTransaction) => {
+export const upgradeOfflineDatabase = (database, oldVersion) => {
   if (oldVersion < 1) {
-    database.createObjectStore('profiles', { keyPath: ['apiOrigin', 'userId'] });
+    database.createObjectStore('profiles', { keyPath: ['apiOrigin', 'userId', 'accountKey'] });
     const articles = database.createObjectStore('articles', {
-      keyPath: ['apiOrigin', 'userId', 'generation', 'articleId']
+      keyPath: ['apiOrigin', 'userId', 'accountKey', 'generation', 'articleId']
     });
-    articles.createIndex('account', ['apiOrigin', 'userId']);
-    articles.createIndex('publication', ['apiOrigin', 'userId', 'generation', 'publicationDate', 'articleId']);
-  }
-  if (oldVersion < 2) {
+    articles.createIndex('account', ['apiOrigin', 'userId', 'accountKey']);
+    articles.createIndex('publication', ['apiOrigin', 'userId', 'accountKey', 'generation', 'publicationDate', 'articleId']);
     const actions = database.createObjectStore('pendingActions', { keyPath: 'localSequence', autoIncrement: true });
-    actions.createIndex('account', ['apiOrigin', 'userId']);
-    actions.createIndex('accountOrder', ['apiOrigin', 'userId', 'localSequence']);
-    actions.createIndex('accountAction', ['apiOrigin', 'userId', 'actionId'], { unique: true });
-    actions.createIndex('accountField', ['apiOrigin', 'userId', 'articleId', 'kind']);
-    database.createObjectStore('syncAccounts', { keyPath: ['apiOrigin', 'userId'] });
-  }
-  if (oldVersion > 0 && oldVersion < 4) {
-    // Preserve generations, action IDs, receipt identity, retries and account ownership.
-    for (const store of ['articles', ...(oldVersion >= 2 && oldVersion < 3 ? ['pendingActions'] : [])]) {
-      const request = upgradeTransaction.objectStore(store).openCursor();
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) return;
-        const value = cursor.value;
-        cursor.update(store === 'articles'
-          ? { ...value, article: canonicalArticleState(value.article) }
-          : { ...value, kind: canonicalArticleActionKind(value.kind) });
-        cursor.continue();
-      };
-    }
+    actions.createIndex('account', ['apiOrigin', 'userId', 'accountKey']);
+    actions.createIndex('accountOrder', ['apiOrigin', 'userId', 'accountKey', 'localSequence']);
+    actions.createIndex('accountAction', ['apiOrigin', 'userId', 'accountKey', 'actionId'], { unique: true });
+    actions.createIndex('accountField', ['apiOrigin', 'userId', 'accountKey', 'articleId', 'kind']);
+    database.createObjectStore('syncAccounts', { keyPath: ['apiOrigin', 'userId', 'accountKey'] });
   }
 };
 
 export const openOfflineDatabase = () => new Promise((resolve, reject) => {
   let blocked = false;
   const request = indexedDB.open(OFFLINE_DATABASE_NAME, OFFLINE_DATABASE_VERSION);
-  request.onupgradeneeded = event => upgradeOfflineDatabase(request.result, event.oldVersion, request.transaction);
+  request.onupgradeneeded = event => upgradeOfflineDatabase(request.result, event.oldVersion);
   request.onerror = () => reject(request.error);
   request.onblocked = () => { blocked = true; reject(new Error('Offline storage is open in another tab. Close it and retry.')); };
   request.onsuccess = () => {
@@ -53,7 +35,7 @@ export const openOfflineDatabase = () => new Promise((resolve, reject) => {
   };
 });
 
-const accountKey = account => [account.apiOrigin, account.userId];
+const accountKey = account => [account.apiOrigin, account.userId, account.accountKey];
 
 // Queue requests inside the transaction; resolve only once persistence has completed.
 const runTransaction = async (mode, queue, diagnostic) => {

@@ -49,7 +49,7 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
         captured.onStatus('synchronizing');
         const identity = await validate(captured.token);
         if (!current(captured)) return false;
-        if (identity.user.id !== captured.account.userId) {
+        if (!captured.account.accountKey || identity.user.id !== captured.account.userId || identity.user.accountKey !== captured.account.accountKey) {
           captured.onStatus('paused', 'Sign in to the account that owns these changes.');
           window.dispatchEvent(new Event('auth:expired'));
           return false;
@@ -64,7 +64,7 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
             if (!actions.length) break;
             if (!current(captured)) return false;
             try {
-              const response = await send(actions.map(({ actionId, articleId, kind, value }) => ({ actionId, articleId, kind, value })), captured.token);
+              const response = await send(actions.map(({ actionId, articleId, kind, value }) => ({ actionId, articleId, kind, value })), captured.token, captured.account.accountKey);
               if (!current(captured)) return false;
               const data = response.data;
               if (!Array.isArray(data?.results) || !Array.isArray(data.articles)) throw new Error('Invalid synchronization acknowledgement.');

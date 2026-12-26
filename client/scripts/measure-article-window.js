@@ -5,7 +5,7 @@ export async function measureArticleWindow({ browser, url, respond, total, viewM
   const context = await browser.newContext({
     viewport: { width, height: width < 768 ? 844 : 850 }, hasTouch: width < 1024, serviceWorkers: 'block'
   });
-  await context.addCookies([{ name: 'token', value: 'test', url }]);
+  await context.addCookies([{ name: 'rssmonster-v3-token', value: 'test', url }]);
   await context.route('**/api/**', respond);
   const page = await context.newPage();
   const errors = [];

@@ -520,7 +520,7 @@ Evidence: [Actions](client/src/components/settings/SettingsActions.vue),
 ### Offline profile, downloaded snapshot, and synchronization
 
 An **offline profile** belongs to this device/browser and account, scoped by API
-origin and user ID. Its **downloaded snapshot** contains a bounded recent Article
+origin, user ID and **account UUID**. PostgreSQL stores this UUID with the account. It survives sign-in and backup restoration, while a newly created account gets its own UUID even if the numeric ID repeats. Its **downloaded snapshot** contains a bounded recent Article
 collection prepared while connected; replacing it activates a complete new
 generation. **Update offline downloads** replaces this stored-article snapshot
 without crawling publisher feeds. Disabling future updates retains existing

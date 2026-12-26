@@ -15,7 +15,7 @@ router.get('/:articleId', userMiddleware.isLoggedIn, articleController.getArticl
 router.post('/:articleId/tags', userMiddleware.isLoggedIn, articleController.articleAddTags);
 router.delete('/:articleId/tags/:tagId', userMiddleware.isLoggedIn, articleController.articleRemoveTag);
 router.post('/markasread', userMiddleware.isLoggedIn, articleController.markAsRead);
-router.post('/sync-actions', userMiddleware.isLoggedIn, articleController.syncActions);
+router.post('/sync-actions', userMiddleware.isLoggedIn, userMiddleware.requireAccountKey, articleController.syncActions);
 router.post('/mark-opened-original', userMiddleware.isLoggedIn, articleController.markOpenedOriginal);
 router.post('/mark-opened-original/:articleId', userMiddleware.isLoggedIn, articleController.markOpenedOriginal);
 router.post('/marknotinterested/:articleId', userMiddleware.isLoggedIn, articleController.markNotInterested);

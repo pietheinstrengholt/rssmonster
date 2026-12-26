@@ -33,7 +33,7 @@ const createUser = username => User.create({
 // This function creates the bearer token expected by authenticated routes.
 const authHeaderFor = user => `Bearer ${jwt.sign({
   username: user.username,
-  userId: user.id
+  userId: user.id, accountKey: user.accountKey
 }, getJwtSecret())}`;
 
 // This function creates a canonical article suitable for briefing fixtures.

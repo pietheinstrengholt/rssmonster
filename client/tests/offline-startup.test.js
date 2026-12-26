@@ -23,7 +23,7 @@ beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
   Object.defineProperty(navigator, 'onLine', { value: true, configurable: true });
   localStorage.clear();
-  Cookies.set('token', 'validated-token');
+  Cookies.set('rssmonster-v3-token', 'validated-token');
   vi.spyOn(offlineReading, 'getProfile').mockResolvedValue(profile);
   vi.spyOn(offlineReading, 'clearSnapshot').mockResolvedValue();
   vi.spyOn(offlineReading, 'refreshSnapshot').mockResolvedValue(profile);
@@ -32,11 +32,11 @@ beforeEach(() => {
 });
 afterEach(() => {
   setOfflineReadOnly(false);
-  Cookies.remove('token');
+  Cookies.remove('rssmonster-v3-token');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-const remember = () => rememberOfflineIdentity({ token: 'validated-token', userId: 1, role: 'user' });
+const remember = () => rememberOfflineIdentity({ token: 'validated-token', userId: 1, accountKey: 'first', role: 'user' });
 
 describe('offline authentication', () => {
   it.each([new Error('Network unavailable'), { response: { status: 503 } }, { response: { status: 429 } }, { response: { status: 200 }, code: 'ERR_BAD_RESPONSE' }])('preserves a validated identity and ready snapshot when validation is unreachable', async error => {
@@ -47,9 +47,9 @@ describe('offline authentication', () => {
     expect(ctx.logout).not.toHaveBeenCalled();
     expect(ctx.isAuthenticated).toBe(true);
     expect(ctx.authStore.userId).toBe(1);
-    expect(Cookies.get('token')).toBe('validated-token');
+    expect(Cookies.get('rssmonster-v3-token')).toBe('validated-token');
     expect(useOfflineReadingStore().readOnly).toBe(true);
-    expect(useOfflineReadingStore().account).toEqual(offlineAccount(1));
+    expect(useOfflineReadingStore().account).toEqual(offlineAccount(1, 'first'));
   });
   it.each([401, 403])('logs out on explicit invalid authentication (%s)', async status => {
     await remember();
@@ -57,13 +57,13 @@ describe('offline authentication', () => {
     const ctx = context();
     await App.methods.checkSession.call(ctx);
     expect(ctx.logout).toHaveBeenCalledOnce();
-    expect(Cookies.get('token')).toBeUndefined();
-    await vi.waitFor(() => expect(offlineReading.clearSnapshot).toHaveBeenCalledWith(offlineAccount(1)));
+    expect(Cookies.get('rssmonster-v3-token')).toBeUndefined();
+    await vi.waitFor(() => expect(offlineReading.clearSnapshot).toHaveBeenCalledWith(offlineAccount(1, 'first')));
     expect(await loadOfflineIdentity('validated-token')).toBeNull();
   });
   it('rejects a saved identity when the cookie belongs to a different session', async () => {
     await remember();
-    Cookies.set('token', 'other-account-token');
+    Cookies.set('rssmonster-v3-token', 'other-account-token');
     vi.spyOn(authApi, 'validateSession').mockRejectedValue(new Error('Network unavailable'));
     const ctx = context();
     await App.methods.checkSession.call(ctx);
@@ -78,18 +78,37 @@ describe('offline authentication', () => {
     const ctx = context();
     await App.methods.checkSession.call(ctx);
     expect(ctx.isAuthenticated).toBe(false);
-    expect(Cookies.get('token')).toBe('validated-token');
+    expect(Cookies.get('rssmonster-v3-token')).toBe('validated-token');
     expect(ctx.logout).not.toHaveBeenCalled();
+    expect(ctx.message).toContain('No offline articles');
+  });
+  it('reports an unreadable snapshot separately from missing downloads', async () => {
+    await remember();
+    vi.spyOn(authApi, 'validateSession').mockRejectedValue(new Error('Network unavailable'));
+    offlineReading.getProfile.mockRejectedValue(new Error('Storage disabled'));
+    const ctx = context();
+    await App.methods.checkSession.call(ctx);
+    expect(ctx.message).toContain('offline storage could not be opened');
+    expect(ctx.logout).not.toHaveBeenCalled();
+  });
+  it('clears a resumed tab without removing a replacement cookie or its downloads', async () => {
+    const ctx = context();
+    ctx.authStore.setSession({ token: 'validated-token', userId: 1, accountKey: 'first', role: 'user', offline: true });
+    Cookies.set('rssmonster-v3-token', 'replacement');
+    App.methods.handleIdentityChange.call(ctx, new Event('pageshow'));
+    expect(ctx.authStore.token).toBeNull();
+    expect(Cookies.get('rssmonster-v3-token')).toBe('replacement');
+    expect(offlineReading.clearSnapshot).not.toHaveBeenCalled();
   });
   it('logout clears the active account without clearing an older identity marker account', async () => {
     await remember();
-    Cookies.set('token', 'other-account-token');
+    Cookies.set('rssmonster-v3-token', 'other-account-token');
     const ctx = context();
     ctx.authStore.setSession({ token: 'other-account-token', userId: 2, role: 'user', offline: true });
     await initializeReading(ctx.authStore, true);
     App.methods.logout.call(ctx);
     expect(offlineReading.clearSnapshot).toHaveBeenCalledWith(offlineAccount(2));
-    expect(offlineReading.clearSnapshot).not.toHaveBeenCalledWith(offlineAccount(1));
+    expect(offlineReading.clearSnapshot).not.toHaveBeenCalledWith(offlineAccount(1, 'first'));
   });
   it('blocks offline mutations before they reach the network', async () => {
     const adapter = vi.fn();
@@ -102,10 +121,10 @@ describe('offline authentication', () => {
 describe('offline lifecycle', () => {
   it('validates recovery and coalesces it into one refresh', async () => {
     const authStore = useAuthStore();
-    authStore.setSession({ token: 'validated-token', userId: 1, role: 'user', offline: true });
+    authStore.setSession({ token: 'validated-token', userId: 1, accountKey: 'first', role: 'user', offline: true });
     const offlineReadingStore = useOfflineReadingStore();
     await initializeReading(authStore, true);
-    const validate = vi.spyOn(authApi, 'validateSession').mockResolvedValue({ user: { id: 1, role: 'user' } });
+    const validate = vi.spyOn(authApi, 'validateSession').mockResolvedValue({ user: { id: 1, accountKey: 'first', role: 'user' } });
     const refreshArticles = vi.fn().mockResolvedValue(true);
     const ctx = {
       selectionStore: { currentSelection: { status: 'unread' } },
@@ -127,7 +146,7 @@ describe('offline lifecycle', () => {
   });
   it('keeps downloaded articles accessible when recovery still cannot reach the backend', async () => {
     const authStore = useAuthStore();
-    authStore.setSession({ token: 'validated-token', userId: 1, role: 'user', offline: true });
+    authStore.setSession({ token: 'validated-token', userId: 1, accountKey: 'first', role: 'user', offline: true });
     const offlineReadingStore = useOfflineReadingStore();
     await initializeReading(authStore, true);
     vi.spyOn(authApi, 'validateSession').mockRejectedValue({ response: { status: 503 } });
@@ -141,7 +160,7 @@ describe('offline lifecycle', () => {
   });
   it('invalid recovery expires the session without refreshing', async () => {
     const authStore = useAuthStore();
-    authStore.setSession({ token: 'validated-token', userId: 1, role: 'user', offline: true });
+    authStore.setSession({ token: 'validated-token', userId: 1, accountKey: 'first', role: 'user', offline: true });
     const offlineReadingStore = useOfflineReadingStore();
     await initializeReading(authStore, true);
     vi.spyOn(authApi, 'validateSession').mockRejectedValue({ response: { status: 401 } });
@@ -185,7 +204,7 @@ it('activates a validated replacement after clearing the previous account', asyn
 
 it('ignores a delayed invalid recovery after another account signs in', async () => {
   const authStore = useAuthStore();
-  authStore.setSession({ token: 'validated-token', userId: 1, role: 'user', offline: true });
+  authStore.setSession({ token: 'validated-token', userId: 1, accountKey: 'first', role: 'user', offline: true });
   const pending = Promise.withResolvers();
   vi.spyOn(authApi, 'validateSession').mockReturnValueOnce(pending.promise);
   const expired = vi.fn();

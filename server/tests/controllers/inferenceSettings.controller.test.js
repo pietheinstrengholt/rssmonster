@@ -9,7 +9,7 @@ vi.mock('../../services/inference/status.js', () => ({ clearInferenceStatus: vi.
 let app;
 let admin;
 let user;
-const authorization = person => `Bearer ${jwt.sign({ userId: person.id }, getJwtSecret())}`;
+const authorization = person => `Bearer ${jwt.sign({ userId: person.id, accountKey: person.accountKey }, getJwtSecret())}`;
 beforeAll(async () => {
   process.env.DISABLE_LISTENER = 'true'; app = (await import('../../app.js')).default;
   const create = role => db.User.create({ username: `inference-${role}-${Date.now()}`, password: 'test-hash', feverCredentialHash: `hash-${role}-${Date.now()}`, role });

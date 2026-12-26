@@ -18,7 +18,7 @@ async function fixture() {
   const category = await db.Category.create({ userId: user.id, name: 'Time' });
   const feed = await db.Feed.create({ userId: user.id, categoryId: category.id, feedName: 'Time', url: `https://${username}.example/feed` });
   const article = await db.Article.create({ userId: user.id, feedId: feed.id, title: 'Old article', publishedAt: old, contentHtml: 'Short article body' });
-  const authorization = `Bearer ${jwt.sign({ userId: user.id, username }, getJwtSecret())}`;
+  const authorization = `Bearer ${jwt.sign({ userId: user.id, accountKey: user.accountKey, username }, getJwtSecret())}`;
   const post = (action, body = {}, id = article.id) => request(app).post(`/api/articles/${action}${id ? `/${id}` : ''}`).set('Authorization', authorization).send(body);
   return { user, article, key, post };
 }

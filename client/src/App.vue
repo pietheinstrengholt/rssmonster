@@ -168,7 +168,7 @@
 <script>
 import { activateSession } from './store/readingSession.js';
 import { offlineReading, offlineAccount } from './services/offlineReading.js';
-import { loadOfflineIdentity } from './services/offlineIdentity.js';
+import { SESSION_COOKIE, identityKey, loadOfflineIdentity } from './services/offlineIdentity.js';
 import Cookies from 'js-cookie';
 import { mapStores } from 'pinia';
 import { defineAsyncComponent } from 'vue';
@@ -240,18 +240,24 @@ export default {
   async created() {
     window.removeEventListener('auth:expired', this.handleAuthExpired);
     window.addEventListener('auth:expired', this.handleAuthExpired);
+    window.addEventListener('storage', this.handleIdentityChange);
+    window.addEventListener('pageshow', this.handleIdentityChange);
+    document.addEventListener('visibilitychange', this.handleIdentityChange);
 
     await this.confirmEmailFromLocation?.();
     this.loadPasswordResetFromLocation?.();
     const configuration = this.loadAuthConfiguration?.();
     // Saved sessions need no login options. Preserve configuration ordering for provider callbacks.
     const hash = new URLSearchParams(window.location.hash.slice(1));
-    if (!Cookies.get('token') || hash.has('oidc-code') || hash.has('oidc-error')) await configuration;
+    if (!Cookies.get(SESSION_COOKIE) || hash.has('oidc-code') || hash.has('oidc-error')) await configuration;
     if (!await this.completeOidcFromLocation?.()) await this.checkSession();
     if (!this.isAuthenticated) await configuration;
     this.isLoading = false;
   },
   beforeUnmount() {
+    window.removeEventListener('storage', this.handleIdentityChange);
+    window.removeEventListener('pageshow', this.handleIdentityChange);
+    document.removeEventListener('visibilitychange', this.handleIdentityChange);
     window.removeEventListener('auth:expired', this.handleAuthExpired);
     this.stopEmailEnrollmentPolling?.();
   },
@@ -341,6 +347,11 @@ export default {
         this.showSignup = false;
       }
     },
+    handleIdentityChange(event) {
+      // A suspended tab may miss the storage event while another account signs in.
+      if (!this.authStore.token || (event.type === 'storage' && event.key !== identityKey())) return;
+      if (Cookies.get(SESSION_COOKIE) !== this.authStore.token) this.logout({ remote: true });
+    },
     // This function routes session expiry through the root session cleanup flow.
     handleAuthExpired(event) {
       console.warn('Session expired — authentication required');
@@ -375,7 +386,7 @@ export default {
     },
     // This function validates a saved token only while its session generation remains current.
     async checkSession() {
-      const token = Cookies.get('token');
+      const token = Cookies.get(SESSION_COOKIE);
 
       if (!token) {
         await this.tryDevelopmentLogin();
@@ -391,9 +402,9 @@ export default {
       const settings = preloadSettings(token);
       try {
         const data = await authApi.validateSession(token, { identityOnly: true });
-        if (!this.authStore.isSessionRequestCurrent(requestId)) return;
+        if (!this.authStore.isSessionRequestCurrent(requestId) || Cookies.get(SESSION_COOKIE) !== token) return;
 
-        const ready = await activateSession(this.authStore, { token, role: data.user.role, userId: data.user.id });
+        const ready = await activateSession(this.authStore, { token, role: data.user.role, userId: data.user.id, accountKey: data.user.accountKey });
         if (ready) {
           useSelectionStore().provideStartupSettings(settings, data.user.id);
           this.isAuthenticated = true;
@@ -404,15 +415,24 @@ export default {
         if (![401, 403].includes(error.response?.status)) {
           try {
             const identity = await loadOfflineIdentity(token);
-            const profile = identity && await offlineReading.getProfile(offlineAccount(identity.userId));
+            const profile = identity && await offlineReading.getProfile(offlineAccount(identity.userId, identity.accountKey));
             if (!this.authStore.isSessionRequestCurrent(requestId)) return;
-            if (profile?.enabled && profile.activeGeneration) {
+            if (Cookies.get(SESSION_COOKIE) !== token) return;
+            if (profile?.enabled && profile.activeGeneration && profile.preparedArticleCount > 0) {
               const ready = await activateSession(this.authStore, { token, ...identity, offline: true });
               if (ready) this.isAuthenticated = true;
               return;
             }
+            if (identity) {
+              this.message = 'RSSMonster is unreachable. No offline articles are available for this account. Reconnect and reload.';
+              return;
+            }
           } catch (storageError) {
             console.warn('Offline startup unavailable:', storageError);
+            if (this.authStore.isSessionRequestCurrent(requestId)) {
+              this.message = 'RSSMonster is unreachable and offline storage could not be opened. Check browser storage and reload.';
+            }
+            return;
           }
           if (!this.authStore.isSessionRequestCurrent(requestId)) return;
           // An unreachable validation endpoint does not revoke the saved identity.
@@ -650,7 +670,7 @@ export default {
     async establishSession(response) {
       const expiresInDays = (response.expiresInSeconds || 86400) / 86400;
 
-      Cookies.set('token', response.token, {
+      Cookies.set(SESSION_COOKIE, response.token, {
         expires: expiresInDays,
         sameSite: 'strict',
         secure: window.location.protocol === 'https:'
@@ -658,7 +678,8 @@ export default {
       const ready = await activateSession(this.authStore, {
         token: response.token,
         role: response.user.role,
-        userId: response.user.id
+        userId: response.user.id,
+        accountKey: response.user.accountKey
       });
       if (ready) this.isAuthenticated = true;
       return ready;
@@ -716,10 +737,10 @@ export default {
     // This function clears Axios, Pinia, and cookie authentication state together.
     logout({ preservePasswordReset = false, expired = false, remote = false, token = this.authStore.token } = {}) {
       // A peer may already have signed in again while this tab was suspended.
-      const cookie = Cookies.get('token');
+      const cookie = Cookies.get(SESSION_COOKIE);
       const replaced = Boolean(cookie && token && cookie !== token);
       this.authStore.clearSession({ localOnly: remote || replaced });
-      if (!remote && !replaced) Cookies.remove('token');
+      if (!remote && !replaced) Cookies.remove(SESSION_COOKIE);
 
       this.isAuthenticated = false;
       this.username = '';

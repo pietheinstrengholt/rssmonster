@@ -17,7 +17,7 @@ const environment = {
   OIDC_CLIENT_SECRET: 'environment-test-secret', OIDC_REDIRECT_URI: 'https://reader.example.com/api/auth/oidc/callback',
   OIDC_FRONTEND_URL: 'https://reader.example.com', OIDC_SCOPES: 'openid profile email', EMAIL_ENABLED: 'false'
 };
-const authorization = person => `Bearer ${jwt.sign({ userId: person.id }, getJwtSecret())}`;
+const authorization = person => `Bearer ${jwt.sign({ userId: person.id, accountKey: person.accountKey }, getJwtSecret())}`;
 const endpoint = (method, person = admin) => request(app)[method]('/api/setting/server/oidc').set('Authorization', authorization(person));
 const input = () => ({
   overrides: { OIDC_ENABLED: true, LOCAL_AUTH_ENABLED: false, OIDC_AUTO_PROVISION: true,

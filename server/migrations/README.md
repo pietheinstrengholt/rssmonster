@@ -6,8 +6,8 @@ Use a **new, dedicated PostgreSQL 18 database** with an empty public schema. No 
 
 From server, set DB_DIALECT=postgres, DB_HOSTNAME, DB_DATABASE, DB_USERNAME and DB_PASSWORD privately. DB_PORT defaults to 5432. The migration role needs to connect, use and create objects in public and own the application objects it changes. The PostgreSQL installation must provide `pg_trgm`. The database owner can enable it on the pinned image without cluster administrator rights. On managed databases, allow the extension or have the administrator enable it in `public` first.
 
-- `npm run db:status -- --json` takes the same lock as startup and uses a read-only transaction. An empty database reports zero applied and three pending. An incompatible target exits with status 1.
-- `npm run db` applies pending SQL and its ledger entries in one transaction. The first install creates three entries. A second run validates the catalog and leaves rows and timestamps unchanged.
+- `npm run db:status -- --json` takes the same lock as startup and uses a read-only transaction. An empty database reports zero applied and four pending. An incompatible target exits with status 1.
+- `npm run db` applies pending SQL and its ledger entries in one transaction. The first install creates four entries including the forward migration `0004-account-identity.mjs`. Each account gets a persistent UUID binding browser sessions and offline data to that account. Existing sessions without this claim must sign in again. A second run validates the catalog and leaves rows and timestamps unchanged.
 - `npm run seed:island-taxonomy` is optional. Bootstrap does not create users, secrets or official sources.
 
 Use the RSSMonster runner exclusively. Sequelize CLI migration commands create their own metadata. Do not initialize a 3.0 installation with model sync.
@@ -54,9 +54,11 @@ From the repository root with server dependencies installed, run `bash scripts/t
 
 For focused tests use a dedicated local PostgreSQL 18 database named `rssmonstertest`. Set the test role, password, loopback host and port explicitly. Ordinary Vitest invocations apply the baseline and truncate all application tables together with `RESTART IDENTITY`, keeping the ledger intact. Let the database assign fixture IDs and map external IDs to the returned values. Explicit identity inserts do not advance PostgreSQL sequences. Run test commands sequentially.
 
-The integration suite pins the three SQL checksums. The candidate script tests
+[0004](0004-account-identity.mjs) adds `users.accountKey` after the frozen baseline (523 application columns). The upgrade fixture verifies populated users receive different UUIDs that survive startup.
+
+The integration suite pins the three baseline SQL checksums. The candidate script tests
 a future migration in a private copy of the runner after seeding. It checks one
 pending migration, applies it, runs it again and verifies the final status.
 The test-only file never enters the release directory.
 
-For a new forward migration, append the next four-digit numbered .mjs file exporting a constant named sql. The next available number is `0004`. Keep the SQL transactional and independent of runtime models. Do not put transaction commands in migrations. Add fresh-install and upgrade coverage before distribution.
+For a new forward migration, append the next four-digit numbered .mjs file exporting a constant named sql. The next available number is `0005`. Keep the SQL transactional and independent of runtime models. Do not put transaction commands in migrations. Add fresh-install and upgrade coverage before distribution.

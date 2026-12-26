@@ -93,11 +93,11 @@ export default defineConfig(({ mode }) => ({
           devOptions: {
               enabled: false
           },
-          registerType: 'autoUpdate',
+          registerType: 'prompt',
           injectRegister: 'script-defer',
           workbox: {
-            // Deferred registration bypasses vite-plugin-pwa's automatic update defaults.
-            skipWaiting: true,
+            // Claim on first install, but keep the current assets until the last reading tab closes.
+            skipWaiting: false,
             clientsClaim: true,
             sourcemap: false,
             importScripts: ['/push-sw.js'],

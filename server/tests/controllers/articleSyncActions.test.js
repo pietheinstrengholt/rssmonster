@@ -13,13 +13,34 @@ const fixture = async () => {
   const category = await db.Category.create({ userId: user.id, name: 'Sync' });
   const feed = await db.Feed.create({ userId: user.id, categoryId: category.id, feedName: 'Sync', url: `https://${randomUUID()}.example/feed` });
   const article = await db.Article.create({ userId: user.id, feedId: feed.id, title: 'Offline article', publishedAt: new Date() });
-  const token = jwt.sign({ userId: user.id }, getJwtSecret());
-  const post = actions => request(app).post('/api/articles/sync-actions').set('Authorization', `Bearer ${token}`).send({ actions });
+  const token = jwt.sign({ userId: user.id, accountKey: user.accountKey }, getJwtSecret());
+  const post = actions => request(app).post('/api/articles/sync-actions').set('Authorization', `Bearer ${token}`).send({ actions, accountKey: user.accountKey });
   return { user, article, feed, post };
 };
 const action = (article, kind = 'set-status', value = 'read') => ({ actionId: randomUUID(), articleId: article.id, kind, value });
 
 describe('receipt-backed article synchronization', () => {
+  it('rejects legacy and replaced accounts even with the same signed numeric ID', async () => {
+    const { user, article } = await fixture();
+    for (const accountKey of [undefined, randomUUID()]) {
+      const token = jwt.sign({ userId: user.id, accountKey }, getJwtSecret());
+      const response = await request(app).post('/api/articles/sync-actions')
+        .set('Authorization', `Bearer ${token}`).send({ actions: [action(article)] });
+      expect(response.status).toBe(401);
+    }
+    expect((await article.reload()).status).toBe('unread');
+  });
+
+  it('rejects an unscoped or stale queue even after a fresh login', async () => {
+    const { user, article } = await fixture();
+    const token = jwt.sign({ userId: user.id, accountKey: user.accountKey }, getJwtSecret());
+    for (const accountKey of [undefined, randomUUID()]) {
+      await request(app).post('/api/articles/sync-actions').set('Authorization', `Bearer ${token}`)
+        .send({ actions: [action(article)], accountKey }).expect(401);
+    }
+    expect((await article.reload()).status).toBe('unread');
+  });
+
   it('rejects obsolete save kinds and replays canonical assignments without a second effect', async () => {
     const { article, post } = await fixture();
     const assignment = action(article, 'set-favorite', true);
@@ -36,7 +57,7 @@ describe('receipt-backed article synchronization', () => {
     const { article, post } = await fixture();
     await post([action(article, 'set-saved', true)]);
     const user = await db.User.findByPk(article.userId);
-    const token = jwt.sign({ userId: user.id, role: 'user' }, getJwtSecret());
+    const token = jwt.sign({ userId: user.id, accountKey: user.accountKey, role: 'user' }, getJwtSecret());
     const call = path => request(app).post(path).set('Authorization', `Bearer ${token}`);
     expect((await call(`/api/articles/markasfavorite/${article.id}`).send({ update: 'unmark' })).status).toBe(404);
     expect((await call(`/api/articles/mark-saved/${article.id}`).send({ update: 'mark' })).status).toBe(200);

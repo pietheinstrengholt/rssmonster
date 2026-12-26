@@ -14,7 +14,7 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
     if (options.database !== 'rssmonstertest' || options.host !== '127.0.0.1') {
       throw new Error('Use an isolated local rssmonstertest database.');
     }
-    expect(await databaseStatus(options)).toMatchObject({ applied: 0, pending: 3 });
+    expect(await databaseStatus(options)).toMatchObject({ applied: 0, pending: 4 });
   });
 
   it('refuses another application schema without writing metadata', async () => {
@@ -54,7 +54,7 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
         ['0002-indexes-and-references.mjs', '22d7dc8b64967825097a16a5b1d4a858887419d5f8aeab7f670b711f6f2bf3e0'],
         ['0003-taxonomy.mjs', '28071b0ca8950212a04239e70cd996590c03bf09ddb4903ca04e72441059d5eb']
       ]);
-      expect(await databaseStatus(options)).toMatchObject({ applied: 3, pending: 0 });
+      expect(await databaseStatus(options)).toMatchObject({ applied: 4, pending: 0 });
       await migrateDatabase(options);
       expect(await ledger()).toEqual(before);
       expect(await User.count()).toBe(0);

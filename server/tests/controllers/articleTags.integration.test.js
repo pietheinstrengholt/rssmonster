@@ -27,7 +27,7 @@ let existing;
 let auth;
 let foreignAuth;
 
-const authHeader = user => `Bearer ${jwt.sign({ userId: user.id }, getJwtSecret())}`;
+const authHeader = user => `Bearer ${jwt.sign({ userId: user.id, accountKey: user.accountKey }, getJwtSecret())}`;
 const assign = (tags, target = article.id, authorization = auth) => request(app)
   .post(`/api/articles/${target}/tags`).set('Authorization', authorization).send({ tags });
 const remove = (tagId, target = article.id, authorization = auth) => request(app)

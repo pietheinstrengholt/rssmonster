@@ -37,7 +37,7 @@ beforeEach(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   user = await db.User.create({ username: `feed-basic-${randomUUID()}` });
   category = await db.Category.create({ userId: user.id, name: 'Private feeds' });
-  token = `Bearer ${jwt.sign({ userId: user.id, username: user.username }, getJwtSecret())}`;
+  token = `Bearer ${jwt.sign({ userId: user.id, accountKey: user.accountKey, username: user.username }, getJwtSecret())}`;
   http.fetch.mockReset().mockImplementation(async (url, options) => {
     if (new Headers(options.headers).get('authorization') !== authorization) return response(url, 401);
     return response(url, 200, xml, { 'content-type': 'application/rss+xml' });

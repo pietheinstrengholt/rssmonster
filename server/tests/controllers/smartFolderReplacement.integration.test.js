@@ -11,7 +11,7 @@ const app = express();
 app.use(express.json());
 app.use('/api/smartfolders', smartFolderRoutes);
 let owner;
-const authorization = () => `Bearer ${jwt.sign({ userId: owner.id }, getJwtSecret())}`;
+const authorization = () => `Bearer ${jwt.sign({ userId: owner.id, accountKey: owner.accountKey }, getJwtSecret())}`;
 const load = async () => (await request(app).get('/api/smartfolders?withCounts=false')
   .set('Authorization', authorization()).expect(200)).body;
 const replace = async body => {

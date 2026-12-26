@@ -37,7 +37,7 @@ export async function requestCounts(account, scope, request) {
     if (api.defaults.headers.common.Authorization !== token) throw new Error('The article account changed.');
     return request();
   };
-  const key = JSON.stringify(['rssmonster-counts', account.apiOrigin, account.userId, scope]);
+  const key = JSON.stringify(['rssmonster-counts', account.apiOrigin, account.userId, account.accountKey, scope]);
   let dispatched = false;
   try {
     return await navigator.locks.request(key, { ifAvailable: true }, async lock => {

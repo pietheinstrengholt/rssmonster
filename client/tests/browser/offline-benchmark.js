@@ -16,7 +16,7 @@ export async function benchmarkOfflineWrites() {
   };
   try {
     for (const size of [1000, 5000]) {
-      const account = { apiOrigin: 'https://benchmark.example', userId: size };
+      const account = { apiOrigin: 'https://benchmark.example', userId: size, accountKey: 'benchmark' };
       const articles = Array.from({ length: size }, (_, i) => ({
         id: i + 1, title: 'Article ' + i, status: 'unread', savedInd: 0, feed: { id: 1 },
         publishedAt: '2026-01-01T00:00:00Z', contentText: 'An example article. '.repeat(100)

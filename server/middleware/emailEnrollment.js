@@ -18,9 +18,9 @@ const requireEmailEnrollment = async (req, res, next) => {
       return rejectEnrollment(res);
     }
     const user = await User.findByPk(decoded.userId, {
-      attributes: ['id', 'passwordChangedAt']
+      attributes: ['id', 'accountKey', 'passwordChangedAt']
     });
-    if (!user) return rejectEnrollment(res);
+    if (!user || !decoded.accountKey || decoded.accountKey !== user.accountKey) return rejectEnrollment(res);
     const currentPasswordVersion = user.passwordChangedAt?.getTime?.() || null;
     if ((decoded.passwordChangedAt ?? null) !== currentPasswordVersion) {
       return rejectEnrollment(res);

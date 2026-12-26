@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Offline IndexedDB regression</title></head>
 <body><script type="module">
-import { offlineDatabase, openOfflineDatabase, upgradeOfflineDatabase, OFFLINE_DATABASE_NAME } from '/src/services/offlineDatabase.js';
+import { offlineDatabase, openOfflineDatabase, OFFLINE_DATABASE_NAME } from '/src/services/offlineDatabase.js';
 const assert = (condition, message) => { if (!condition) throw new Error(message); };
 const removeDatabase = () => new Promise((resolve, reject) => {
   const request = indexedDB.deleteDatabase(OFFLINE_DATABASE_NAME);
@@ -11,7 +11,7 @@ const removeDatabase = () => new Promise((resolve, reject) => {
 window.testOfflineDatabase = async () => {
   await removeDatabase();
   const database = await new Promise((resolve, reject) => {
-    const request = indexedDB.open(OFFLINE_DATABASE_NAME, 1);
+    const request = indexedDB.open('rssmonster-offline', 1);
     request.onupgradeneeded = () => {
       request.result.createObjectStore('profiles', { keyPath: ['apiOrigin', 'userId'] });
       const articles = request.result.createObjectStore('articles', { keyPath: ['apiOrigin', 'userId', 'generation', 'articleId'] });
@@ -29,22 +29,8 @@ window.testOfflineDatabase = async () => {
     tx.oncomplete = resolve;
   });
   database.close();
-  // Exercise a real versionchange transaction: existing records survive the next upgrade.
-  const account = { apiOrigin: 'https://one.example', userId: 1 };
-  await new Promise((resolve, reject) => {
-    const request = indexedDB.open(OFFLINE_DATABASE_NAME, 2);
-    request.onupgradeneeded = event => upgradeOfflineDatabase(request.result, event.oldVersion, request.transaction);
-    request.onsuccess = () => {
-      const tx = request.result.transaction(['profiles', 'articles']);
-      const profile = tx.objectStore('profiles').get([account.apiOrigin, account.userId]);
-      profile.onsuccess = () => assert(profile.result.enabled, 'upgrade preserves profile');
-      const article = tx.objectStore('articles').get([account.apiOrigin, 1, 'legacy', 9]);
-      article.onsuccess = () => assert(article.result.article.content === 'Version one content', 'upgrade preserves article DTO');
-      tx.oncomplete = () => { request.result.close(); resolve(); };
-    };
-    request.onerror = () => reject(request.error);
-  });
-  await removeDatabase();
+  const account = { apiOrigin: 'https://one.example', userId: 1, accountKey: 'first' };
+  assert(!(await offlineDatabase.getProfile(account)), 'old database is never adopted');
   const otherUser = { ...account, userId: 2 };
   const otherOrigin = { ...account, apiOrigin: 'https://two.example' };
   const accounts = [account, otherUser, otherOrigin];
@@ -56,6 +42,8 @@ window.testOfflineDatabase = async () => {
   };
   const article = (id, publishedAt) => ({ id, publishedAt, status: 'unread', savedInd: 0, content: `<p>Article ${id}</p>` });
   for (const scope of accounts) await install(scope, 'old', [article(1, '2026-09-01')]);
+  const replacement = { ...account, accountKey: 'replacement' };
+  assert(!(await offlineDatabase.getProfile(replacement)), 'reused ID has no snapshot');
   const profile = await offlineDatabase.getProfile(account);
   await offlineDatabase.beginGeneration(account, profile, 'new');
   const articles = [article(2, '2026-10-01'), article(4, '2026-10-01'), article(3, '2026-09-15')];
@@ -99,6 +87,11 @@ window.testOfflineDatabase = async () => {
   const lease = await offlineDatabase.acquireLease(account, 'second');
   assert(lease && !await offlineDatabase.renewLease(account, firstLease), 'expired tab cannot renew or write');
   assert(!await offlineDatabase.acknowledgeActions(account, firstLease, sent, { results: [], articles: [] }), 'stale acknowledgement fenced');
+  assert(await offlineDatabase.acknowledgeActions(account, lease, sent, {
+    results: [{ actionId: sent[0].actionId, outcome: 'duplicate' }], articles: []
+  }), 'partial acknowledgement committed');
+  const partial = await offlineDatabase.getActions(account);
+  assert(partial.length === 2 && partial[0].actionId === sent[1].actionId, 'missing receipt and newer intent survive partial acknowledgement');
   assert(await offlineDatabase.acknowledgeActions(account, lease, sent, { results: sent.map(action => ({ actionId: action.actionId, outcome: 'duplicate' })), articles: [{ id: 2, status: 'unread', savedInd: 1 }] }), 'durable replay acknowledged');
   const status = await offlineDatabase.getSynchronizationStatus(account);
   assert(status.actions.length === 1 && status.actions[0].value === 'read', 'status includes only the newer local action');
@@ -113,6 +106,7 @@ window.testOfflineDatabase = async () => {
   let aborted = false;
   try { await offlineDatabase.enqueueActions(account, [{ ...pending[0], kind: 'set-saved', value: false }], 0); } catch { aborted = true; }
   assert(aborted && (await offlineDatabase.getActions(account)).length === 1, 'unique UUID transaction abort retains queue');
+  assert((await offlineDatabase.getActions(replacement)).length === 0, 'reused IDs cannot access intent');
   assert((await offlineDatabase.getActions(otherUser)).length === 0, 'queue account isolation');
   const previous = await offlineDatabase.invalidateSession(account);
   assert(await offlineDatabase.invalidateSession(account, previous.epoch - 1) === null, 'stale logout is ignored');
@@ -151,73 +145,6 @@ window.testOfflineDatabase = async () => {
   assert((await offlineDatabase.getActions(unavailableAccount))[0].state === 'failed', 'completion retains failed actions for review');
   assert(!(await offlineDatabase.getSyncState(unavailableAccount)).needsReconciliation, 'terminal failure does not repeat reconciliation');
   await removeDatabase();
-  return 'PASS: native IndexedDB creation, upgrade, date/ID ordering, atomic activation, interruption, pruning, account/origin isolation, compaction, restart, immutable dispatch, lease expiry, overlays, abort, logout and explicit discard';
-};
-window.testOfflineContractMigration = async () => {
-  await removeDatabase();
-  const account = { apiOrigin: 'https://migration.example', userId: 83 };
-  const actionId = crypto.randomUUID();
-  const database = await new Promise((resolve, reject) => {
-    const request = indexedDB.open(OFFLINE_DATABASE_NAME, 2);
-    request.onupgradeneeded = () => upgradeOfflineDatabase(request.result, 0, request.transaction);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  await new Promise((resolve, reject) => {
-    const tx = database.transaction(['profiles', 'articles', 'pendingActions'], 'readwrite');
-    tx.objectStore('profiles').put({ ...account, enabled: true, activeGeneration: 'old' });
-    tx.objectStore('articles').put({ ...account, generation: 'old', articleId: 41, publicationDate: 1,
-      article: { id: 41, sentimentScore: 40, favoriteInd: 0, favoritedAt: null, clickedAmount: 3, lastClickedAt: '2026-09-01T12:00:00Z' } });
-    tx.objectStore('pendingActions').put({ ...account, localSequence: 17, actionId, articleId: 41,
-      kind: 'set-favorite', value: true, state: 'pending', attempts: 2, nextAttemptAt: 123, baseValue: 0 });
-    tx.oncomplete = resolve;
-    tx.onabort = () => reject(tx.error);
-  });
-  database.close();
-  const [article] = await offlineDatabase.loadSnapshot(account);
-  assert(article.savedInd === 1 && article.openedOriginalCount === 3, 'old snapshot and queued save migrate together');
-  assert(article.toneScore === 40 && !Object.hasOwn(article, 'sentimentScore'), 'legacy Tone dimension survives upgrade');
-  assert(article.lastOpenedOriginalAt === '2026-09-01T12:00:00Z', 'interaction clock survives upgrade');
-  const [action] = await offlineDatabase.getActions(account);
-  assert(action.kind === 'set-saved' && action.actionId === actionId && action.localSequence === 17, 'receipt identity and order survive upgrade');
-  assert(action.attempts === 2 && action.nextAttemptAt === 123 && action.baseValue === 0, 'retry and reconciliation state survive upgrade');
-  const upgraded = await openOfflineDatabase();
-  assert(upgraded.version === 4, 'canonical browser schema is version 4');
-  upgraded.close();
-  await removeDatabase();
-  return 'PASS: version-2 snapshots and pending saves migrate without losing receipt identity, account, counters, clocks or retries';
-};
-window.testOfflineToneMigration = async () => {
-  await removeDatabase();
-  const account = { apiOrigin: 'https://tone.example', userId: 93 };
-  const action = { ...account, localSequence: 19, actionId: crypto.randomUUID(), articleId: 41,
-    kind: 'set-saved', value: true, state: 'pending', attempts: 3, nextAttemptAt: 456, baseValue: 0 };
-  const profile = { ...account, enabled: true, activeGeneration: 'tone' };
-  const database = await new Promise((resolve, reject) => {
-    const request = indexedDB.open(OFFLINE_DATABASE_NAME, 3);
-    request.onupgradeneeded = () => upgradeOfflineDatabase(request.result, 0, request.transaction);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  await new Promise((resolve, reject) => {
-    const tx = database.transaction(['profiles', 'articles', 'pendingActions'], 'readwrite');
-    tx.objectStore('profiles').put(profile);
-    tx.objectStore('articles').put({ ...account, generation: 'tone', articleId: 41, publicationDate: 1,
-      article: { id: 41, sentimentScore: 40, toneScore: 0, savedInd: 0 } });
-    tx.objectStore('articles').put({ ...account, generation: 'tone', articleId: 42, publicationDate: 2,
-      article: { id: 42, sentimentScore: 80 } });
-    tx.objectStore('pendingActions').put(action);
-    tx.oncomplete = resolve;
-    tx.onabort = () => reject(tx.error);
-  });
-  database.close();
-  const articles = await offlineDatabase.loadSnapshot(account);
-  assert(articles.find(item => item.id === 41).toneScore === 0, 'canonical zero wins over old value');
-  assert(articles.find(item => item.id === 42).toneScore === 80, 'version-3 legacy score survives');
-  assert(articles.every(item => !Object.hasOwn(item, 'sentimentScore')), 'cached DTOs use only canonical scores');
-  assert(JSON.stringify(await offlineDatabase.getActions(account)) === JSON.stringify([action]), 'receipt identity, order and retry state unchanged');
-  assert(JSON.stringify(await offlineDatabase.getProfile(account)) === JSON.stringify(profile), 'profile and generation unchanged');
-  await removeDatabase();
-  return 'PASS: version-3 Tone migration preserves scores, canonical precedence, profiles and pending receipt state';
+  return 'PASS: native IndexedDB creation, legacy isolation, date/ID ordering, atomic activation, interruption, pruning, account/origin isolation, compaction, restart, immutable dispatch, lease expiry, overlays, abort, logout and explicit discard';
 };
 </script></body></html>

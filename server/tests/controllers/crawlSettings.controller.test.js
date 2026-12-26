@@ -14,7 +14,7 @@ import { resolveCrawlRunStaleAfterMs, isStaleCrawlRun } from '../../services/cra
 import { resolveEffectiveCrawlConfiguration } from '../../config/databaseRuntime.js';
 
 let app, admin, user;
-const token = person => `Bearer ${jwt.sign({ userId: person.id }, getJwtSecret())}`;
+const token = person => `Bearer ${jwt.sign({ userId: person.id, accountKey: person.accountKey }, getJwtSecret())}`;
 const endpoint = (method, person = admin) => request(app)[method]('/api/setting/server/crawl').set('Authorization', token(person));
 const values = changes => ({ ...Object.fromEntries(CRAWL_FIELDS.map(field => [field.key, field.suggestedValue ?? field.defaultValue])), ...changes });
 beforeAll(async () => {

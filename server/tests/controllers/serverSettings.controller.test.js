@@ -7,7 +7,7 @@ import { getJwtSecret } from '../../config/auth.js';
 let app;
 let admin;
 let user;
-const authorization = person => `Bearer ${jwt.sign({ userId: person.id }, getJwtSecret())}`;
+const authorization = person => `Bearer ${jwt.sign({ userId: person.id, accountKey: person.accountKey }, getJwtSecret())}`;
 const settings = (method, person = admin) => request(app)[method]('/api/setting/server').set('Authorization', authorization(person));
 beforeAll(async () => {
   process.env.DISABLE_LISTENER = 'true';

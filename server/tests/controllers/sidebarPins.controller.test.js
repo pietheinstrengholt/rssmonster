@@ -11,7 +11,7 @@ const fixture = async () => {
   users.push(user);
   const category = await db.Category.create({ userId: user.id, name: 'Pinned category', categoryOrder: 7 });
   const feed = await db.Feed.create({ userId: user.id, categoryId: category.id, feedName: 'Pinned feed', url: 'https://pins.test/rss' });
-  const authorization = `Bearer ${jwt.sign({ userId: user.id, username: user.username }, getJwtSecret())}`;
+  const authorization = `Bearer ${jwt.sign({ userId: user.id, accountKey: user.accountKey, username: user.username }, getJwtSecret())}`;
   return { user, category, feed, authorization };
 };
 

@@ -53,7 +53,7 @@ async function createArticle(graph, slug, vector, overrides = {}) {
 function authHeaderFor(user) {
   return `Bearer ${jwt.sign({
     username: user.username,
-    userId: user.id
+    userId: user.id, accountKey: user.accountKey
   }, getJwtSecret())}`;
 }
 

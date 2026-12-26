@@ -72,7 +72,7 @@ it.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('keeps subscriptions, r
     { actionId: randomUUID(), articleId: article.id, kind: 'set-status', value: 'read' },
     { actionId: randomUUID(), articleId: article.id, kind: 'set-saved', value: true }
   ];
-  const sync = () => request(app).post('/api/articles/sync-actions').set('Authorization', auth).send({ actions }).expect(200);
+  const sync = () => request(app).post('/api/articles/sync-actions').set('Authorization', auth).send({ actions, accountKey: user.accountKey }).expect(200);
   expect((await sync()).body.results.map(row => row.outcome)).toEqual(['applied', 'applied']);
   await db.sequelize.close();
   vi.resetModules();

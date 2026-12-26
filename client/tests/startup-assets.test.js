@@ -32,7 +32,7 @@ describe('production startup assets', () => {
   });
 
   it.each([true, false])('hints only the saved-session shell for the current layout (desktop %s)', async desktop => {
-    const links = await linksFor('theme=dark; token=test', desktop);
+    const links = await linksFor('theme=dark; rssmonster-v3-token=test', desktop);
     const names = ['AppShell-a.js', 'AppShell-b.css', 'authenticatedShell-c.js', 'shell-shared-d.js',
       ...(desktop ? ['DesktopToolbar-g.js'] : ['mobileShell-e.js', 'mobileShell-f.css'])];
     expect(links.map(link => link.getAttribute('href'))).toEqual(names.map(name => '/reader/assets/' + name));

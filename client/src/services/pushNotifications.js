@@ -4,6 +4,7 @@ import {
   fetchPushConfiguration,
   savePushSubscription
 } from '../api/push.js';
+import { waitForPushAccount } from './pushAccount.js';
 import api from '../api/client.js';
 import { isIOSDevice, isStandaloneWebApp } from './appInstallation.js';
 
@@ -20,6 +21,7 @@ export const supportsPushNotifications = () =>
 
 export const getBrowserPushSubscription = async () => {
   if (!supportsPushNotifications()) return null;
+  await waitForPushAccount();
   const registration = await navigator.serviceWorker.ready;
   return registration.pushManager.getSubscription();
 };
@@ -57,7 +59,7 @@ export const getPushNotificationState = async () => {
     };
   }
 
-  const subscribed = subscription && (await checkPushSubscription(subscription.endpoint)).data.subscribed;
+  const subscribed = Notification.permission === 'granted' && subscription && (await checkPushSubscription(subscription.endpoint)).data.subscribed;
   return {
     available: true,
     reason: null,
@@ -72,14 +74,16 @@ export const subscribeToPushNotifications = async publicKey => {
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') return null;
 
+  const accountKey = await waitForPushAccount();
   const registration = await navigator.serviceWorker.ready;
+  if (generation !== api.defaults.authGeneration) return null;
   const existing = await registration.pushManager.getSubscription();
   const subscription = existing || await registration.pushManager.subscribe({
     userVisibleOnly: true,
     applicationServerKey: decodeVapidPublicKey(publicKey)
   });
   if (generation !== api.defaults.authGeneration) return null;
-  await savePushSubscription(subscription.toJSON());
+  await savePushSubscription({ ...subscription.toJSON(), accountKey });
   return subscription;
 };
 

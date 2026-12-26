@@ -15,6 +15,7 @@ export const createAuthenticatedSession = async (user, { rememberMe = false } = 
     {
       username: user.username,
       userId: user.id,
+      accountKey: user.accountKey,
       passwordChangedAt: user.passwordChangedAt?.getTime?.() || null,
       purpose: 'session'
     },
@@ -43,6 +44,7 @@ export const createEmailEnrollmentResponse = user => ({
   email: user.email,
   emailEnrollmentToken: jwt.sign({
     userId: user.id,
+    accountKey: user.accountKey,
     passwordChangedAt: user.passwordChangedAt?.getTime?.() || null,
     purpose: 'email-enrollment'
   }, getJwtSecret(), { expiresIn: EMAIL_ENROLLMENT_EXPIRES_IN_SECONDS }),

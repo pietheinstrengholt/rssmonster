@@ -19,7 +19,7 @@ async function fixture() {
   const values = { userId: user.id, feedId: feed.id, title: 'PostgreSQL technical deployment guide', publishedAt: new Date(), embedding_model: 'test-model', articleVector: [1, 0] };
   const source = await db.Article.create({ ...values, status: 'read' });
   const candidate = await db.Article.create({ ...values, status: 'unread' });
-  const authorization = `Bearer ${jwt.sign({ userId: user.id, username: user.username }, getJwtSecret())}`;
+  const authorization = `Bearer ${jwt.sign({ userId: user.id, accountKey: user.accountKey, username: user.username }, getJwtSecret())}`;
   return { user, source, candidate, values, post: action => request(app).post(`/api/articles/${action}/${source.id}`).set('Authorization', authorization).send({}) };
 }
 const claimFast = async userId => {

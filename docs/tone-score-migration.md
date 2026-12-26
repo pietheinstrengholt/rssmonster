@@ -1,5 +1,9 @@
 # Tone score contract migration
 
+> Historical 2.x procedure. RSSMonster 3.0 starts with canonical scores and a
+> [separate browser database](../client/src/store/README.md#offline-reading-and-synchronization).
+> It does not import these downloads or run this upgrade.
+
 Tone measures emotional neutrality and balance. A higher score indicates calmer,
 more factual language; it does not mean more positive news. The scoring behavior,
 component weights, bucket values, defaults, analysis status exemptions and

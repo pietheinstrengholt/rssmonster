@@ -125,7 +125,7 @@ describe('authentication lifecycle', () => {
     expect(context.authStore.userId).toBe(9);
     expect(context.isAuthenticated).toBe(true);
     expect(Cookies.set).toHaveBeenCalledWith(
-      'token',
+      'rssmonster-v3-token',
       'development-token',
       {
         expires: 1,
@@ -322,7 +322,7 @@ describe('authentication lifecycle', () => {
     expect(axios.defaults.headers.common.Authorization).toBeUndefined();
     expect(context.authStore.token).toBeNull();
     expect(context.authStore.role).toBeNull();
-    expect(removeCookie).toHaveBeenCalledWith('token');
+    expect(removeCookie).toHaveBeenCalledWith('rssmonster-v3-token');
     expect(context.isAuthenticated).toBe(false);
     expect(context.username).toBe('');
     expect(context.password).toBe('');

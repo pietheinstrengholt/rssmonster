@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createArticleSynchronization } from '../src/services/articleSynchronization.js';
-const account = { apiOrigin: 'https://reader.example', userId: 1 };
+const account = { apiOrigin: 'https://reader.example', userId: 1, accountKey: 'first' };
 const action = { actionId: 'stable', articleId: 42, kind: 'set-status', value: 'read', attempts: 1 };
 const fixture = (options = {}) => {
   let actions = [action];
@@ -10,7 +10,7 @@ const fixture = (options = {}) => {
   const send = vi.fn(async () => ({ data: { results: [{ actionId: action.actionId, outcome: 'duplicate' }], articles: [{ id: 42, status: 'read' }] } }));
   const reconcile = vi.fn();
   const onStatus = vi.fn();
-  const service = createArticleSynchronization({ database, send, validate: vi.fn(async () => ({ user: { id: 1 } })),
+  const service = createArticleSynchronization({ database, send, validate: vi.fn(async () => ({ user: { id: 1, accountKey: 'first' } })),
     coordinate: async (_account, work) => work({ owner: 'tab', epoch: 0 }), publish: vi.fn(), ...options });
   service.start({ account, token: 'captured-token', isCurrent: () => true, reconcile, onStatus });
   return { service, database, send, reconcile, onStatus };
@@ -180,7 +180,7 @@ describe('article synchronization coordinator', () => {
     const first = service.request();
     expect(service.request()).toBe(first);
     expect(await first).toBe(true);
-    expect(send).toHaveBeenCalledExactlyOnceWith([{ actionId: 'stable', articleId: 42, kind: 'set-status', value: 'read' }], 'captured-token');
+    expect(send).toHaveBeenCalledExactlyOnceWith([{ actionId: 'stable', articleId: 42, kind: 'set-status', value: 'read' }], 'captured-token', 'first');
     expect(database.acknowledgeActions.mock.invocationCallOrder[0]).toBeLessThan(reconcile.mock.invocationCallOrder[0]);
     expect(reconcile.mock.invocationCallOrder[0]).toBeLessThan(database.completeSynchronization.mock.invocationCallOrder[0]);
     service.stop();
@@ -223,6 +223,15 @@ describe('article synchronization coordinator', () => {
     expect(send.mock.calls[0][0]).toEqual(send.mock.calls[1][0]);
     service.stop();
   });
+  it.each([undefined, 'replacement'])('pauses before dispatch for a reused ID with key %s', async accountKey => {
+    const { service, database, send, onStatus } = fixture({ validate: async () => ({ user: { id: 1, accountKey } }) });
+    await service.request();
+    expect(database.dispatchActions).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(onStatus).toHaveBeenCalledWith('paused', expect.any(String));
+    service.stop();
+  });
+
   it('fences an old response after account switching', async () => {
     let resolve;
     const { service, database, send } = fixture();

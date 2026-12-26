@@ -398,7 +398,11 @@ using cursor pagination. Activation and generation pruning commit together; fail
 refreshes retain the previous active generation. Limits are 100, 250, 1,000, 2,500
 and 5,000. No credentials are stored in IndexedDB.
 
-`rssmonster-offline` version 2 preserves v1 `profiles` and `articles`. New stores:
+`rssmonster-v3-offline` starts at version 1. It never adopts a 2.x database.
+Profiles, Article snapshots, leases, pending changes and cross-tab messages use
+the API origin, numeric user ID and server-issued account UUID together. A fresh
+database at the same URL gets different UUIDs. The `rssmonster-v3-token` cookie
+and identity marker are separate from 2.x. The two synchronization stores are
 
 - `pendingActions`: auto-increment `localSequence`; account, account/order,
   unique account/UUID and account/article/field indexes. Records hold explicit
@@ -457,7 +461,7 @@ block partial refreshes. Progress snapshots never complete synchronization.
 Session changes cancel the timer and invalidate outstanding responses.
 
 Background count requests use Web Locks and BroadcastChannel when available.
-The key includes the API origin, user ID and either Smart Folders or the exact
+The key includes the API origin, user ID, account UUID and either Smart Folders or the exact
 overview grouping and developing Event filters. The lock holder collects
 participants for 45 ms before sending. Only those participants can accept its
 response. A tab that misses dispatch, sees a failed request or waits 400 ms
@@ -520,6 +524,10 @@ port 8080 (override `READING_TEST_BASE_URL`), with an existing Playwright module
 (`PLAYWRIGHT_MODULE`) and Chromium (`READING_BROWSER_EXECUTABLE`). Nothing is downloaded.
 Set `OFFLINE_PWA_BASE_URL` to a production preview to exercise service-worker-controlled
 cold startup, durable controls across offline reload, replay and expired-session logout.
+Set `OFFLINE_WORKER_UPDATE=1` to serve the built app on a disposable preview
+port instead and test the worker lifecycle across two revisions. The Vite
+development server is still needed for the native IndexedDB fixture.
+`OFFLINE_BENCHMARK=1` adds timing, storage and fixture download measurements.
 
 Offline implementation files:
 

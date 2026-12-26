@@ -13,7 +13,7 @@ const uniqueName = prefix => `${prefix}-${Date.now()}-${Math.random().toString(3
 
 const authHeaderFor = user => `Bearer ${jwt.sign({
   username: user.username,
-  userId: user.id
+  userId: user.id, accountKey: user.accountKey
 }, getJwtSecret())}`;
 
 const createUserFeed = async prefix => {

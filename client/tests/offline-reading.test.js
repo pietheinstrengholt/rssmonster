@@ -27,22 +27,22 @@ const createDatabase = () => {
 const page = (ids, cursor = null) => ({ data: { page: { itemIds: ids, articles: ids.map(article), hasMore: Boolean(cursor), nextCursor: cursor } } });
 
 describe('offline schema upgrades', () => {
-  it('creates account snapshots and an independent action queue at version 4', () => {
+  it('creates account snapshots and an independent action queue at version 1', () => {
     const index = vi.fn();
     const createObjectStore = vi.fn(() => ({ createIndex: index }));
     upgradeOfflineDatabase({ createObjectStore }, 0);
     expect(createObjectStore.mock.calls).toEqual([
-      ['profiles', { keyPath: ['apiOrigin', 'userId'] }],
-      ['articles', { keyPath: ['apiOrigin', 'userId', 'generation', 'articleId'] }],
+      ['profiles', { keyPath: ['apiOrigin', 'userId', 'accountKey'] }],
+      ['articles', { keyPath: ['apiOrigin', 'userId', 'accountKey', 'generation', 'articleId'] }],
       ['pendingActions', { keyPath: 'localSequence', autoIncrement: true }],
-      ['syncAccounts', { keyPath: ['apiOrigin', 'userId'] }]
+      ['syncAccounts', { keyPath: ['apiOrigin', 'userId', 'accountKey'] }]
     ]);
-    expect(index).toHaveBeenCalledWith('publication', ['apiOrigin', 'userId', 'generation', 'publicationDate', 'articleId']);
-    expect(index).toHaveBeenCalledWith('accountAction', ['apiOrigin', 'userId', 'actionId'], { unique: true });
+    expect(index).toHaveBeenCalledWith('publication', ['apiOrigin', 'userId', 'accountKey', 'generation', 'publicationDate', 'articleId']);
+    expect(index).toHaveBeenCalledWith('accountAction', ['apiOrigin', 'userId', 'accountKey', 'actionId'], { unique: true });
   });
   it('preserves the current schema during subsequent upgrades', () => {
     const createObjectStore = vi.fn();
-    upgradeOfflineDatabase({ createObjectStore }, 4);
+    upgradeOfflineDatabase({ createObjectStore }, 1);
     expect(createObjectStore).not.toHaveBeenCalled();
   });
 });

@@ -229,11 +229,11 @@ describe('auth controller', () => {
 
   it('returns only authenticated identity for replay and rejects invalid credentials', async () => {
     const user = await User.create({ username: uniqueName('replay'), password: 'unused', role: 'user' });
-    const token = jwt.sign({ userId: user.id }, process.env.JWT_SECRET);
+    const token = jwt.sign({ userId: user.id, accountKey: user.accountKey }, process.env.JWT_SECRET);
     const validate = credential => request(app).post('/api/auth/validate')
       .set('Authorization', 'Bearer ' + credential).send({ identityOnly: true });
 
-    expect((await validate(token)).body).toEqual({ user: { id: user.id, role: user.role } });
+    expect((await validate(token)).body).toEqual({ user: { id: user.id, role: user.role, accountKey: user.accountKey } });
     expect((await validate('invalid')).status).toBe(401);
   });
 
@@ -249,7 +249,7 @@ describe('auth controller', () => {
         expect(response.status).toBe(200);
         expect(response.body.expiresInSeconds).toBe(expectedSeconds);
         const payload = jwt.verify(response.body.token, process.env.JWT_SECRET);
-        expect(payload).toMatchObject({ username, userId: user.id, purpose: 'session' });
+        expect(payload).toMatchObject({ username, userId: user.id, accountKey: user.accountKey, purpose: 'session' });
         expect(payload.exp - payload.iat).toBe(expectedSeconds);
       }
 

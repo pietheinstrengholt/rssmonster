@@ -12,7 +12,7 @@ import { getEmailConfiguration, isEmailEnabled } from '../../services/email/conf
 let app;
 let admin;
 let user;
-const authorization = person => `Bearer ${jwt.sign({ userId: person.id }, getJwtSecret())}`;
+const authorization = person => `Bearer ${jwt.sign({ userId: person.id, accountKey: person.accountKey }, getJwtSecret())}`;
 const endpoint = (method, person = admin) => request(app)[method]('/api/setting/server/smtp').set('Authorization', authorization(person));
 const environment = {
   EMAIL_ENABLED: 'true', PUBLIC_APP_URL: 'https://reader.example.com', SMTP_HOST: 'smtp.example.com',

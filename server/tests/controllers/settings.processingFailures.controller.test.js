@@ -18,7 +18,7 @@ const createUser = () => User.create({
 
 const authHeaderFor = user => `Bearer ${jwt.sign({
   username: user.username,
-  userId: user.id
+  userId: user.id, accountKey: user.accountKey
 }, getJwtSecret())}`;
 
 describe('settings processing failure observability', () => {

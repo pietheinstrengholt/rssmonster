@@ -74,9 +74,9 @@ const isLoggedIn = async (req, res, next) => {
         return;
       }
       const user = await User.findByPk(decoded.userId, {
-        attributes: ['id', 'passwordChangedAt']
+        attributes: ['id', 'accountKey', 'passwordChangedAt']
       });
-      if (!user) return invalidSession(res);
+      if (!user || !decoded.accountKey || decoded.accountKey !== user.accountKey) return invalidSession(res);
       const currentPasswordVersion = user.passwordChangedAt?.getTime?.() || null;
       const sessionPasswordVersion = decoded.passwordChangedAt ?? null;
       if (currentPasswordVersion !== sessionPasswordVersion) return invalidSession(res);
@@ -87,7 +87,14 @@ const isLoggedIn = async (req, res, next) => {
     }
 };
 
+// A legacy tab can sign in again while still holding unscoped offline data.
+const requireAccountKey = (req, res, next) => {
+  if (!req.userData?.accountKey || req.body?.accountKey !== req.userData.accountKey) return invalidSession(res);
+  next();
+};
+
 export default {
+  requireAccountKey,
   requireLocalAuth,
   validateRegister,
   isLoggedIn

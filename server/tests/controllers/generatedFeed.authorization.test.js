@@ -22,7 +22,7 @@ const createUser = prefix => {
 
 const authHeaderFor = user => `Bearer ${jwt.sign({
   username: user.username,
-  userId: user.id
+  userId: user.id, accountKey: user.accountKey
 }, getJwtSecret())}`;
 
 const createGeneratedFeed = (user, overrides = {}) => request(app)

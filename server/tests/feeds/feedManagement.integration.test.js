@@ -52,7 +52,7 @@ const trackUser = user => {
 const regularAuthHeaderFor = user => {
   const token = jwt.sign({
     username: user.username,
-    userId: user.id
+    userId: user.id, accountKey: user.accountKey
   }, getJwtSecret());
 
   return `Bearer ${token}`;

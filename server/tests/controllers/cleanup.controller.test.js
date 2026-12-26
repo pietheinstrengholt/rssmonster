@@ -10,7 +10,7 @@ let app;
 const old = new Date('2010-01-01T12:00:00Z');
 const defaults = { neverDeleteUnread: true, neverDeleteSaved: true, neverDeleteOpenedOriginals: false,
   maximumAgeValue: 7, maximumAgeUnit: 'years', maximumArticlesPerFeed: null, maximumArticlesTotal: null };
-const auth = user => `Bearer ${jwt.sign({ userId: user.id, username: user.username }, getJwtSecret())}`;
+const auth = user => `Bearer ${jwt.sign({ userId: user.id, accountKey: user.accountKey, username: user.username }, getJwtSecret())}`;
 async function graph() {
   const user = await User.create({ username: `archive-${Date.now()}-${Math.random()}`, password: 'test-password' });
   const category = await Category.create({ userId: user.id, name: 'Archive tests' });

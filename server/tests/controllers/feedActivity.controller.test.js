@@ -22,7 +22,7 @@ describe('Overview feed receipt metadata', () => {
       const category = await db.Category.create({ userId: user.id, name: 'Activity' });
       feeds.push(await db.Feed.create({ userId: user.id, categoryId: category.id, feedName: 'Activity feed', url: 'https://activity.test/feed', lastArticleReceivedAt: received }));
     }
-    const token = jwt.sign({ userId: users[0].id, username: users[0].username }, getJwtSecret());
+    const token = jwt.sign({ userId: users[0].id, accountKey: users[0].accountKey, username: users[0].username }, getJwtSecret());
     for (const [method, path] of [['get', '/api/manager/overview-lite'], ['post', '/api/manager/overview']]) {
       const response = await request(app)[method](path).set('Authorization', `Bearer ${token}`).send({});
       expect(response.status).toBe(200);

@@ -23,7 +23,7 @@ export async function initializeReading(auth, readOnly = false) {
   const offline = useOfflineReadingStore();
   const { token, userId } = auth;
   const sessionId = ++offline.sessionId;
-  const account = offlineAccount(userId);
+  const account = offlineAccount(userId, auth.accountKey);
   offline.sessionEpoch = null;
   offline.account = account;
   offline.setReadOnly(readOnly);
@@ -75,11 +75,11 @@ export async function validateRecovery(auth, isCurrent) {
   try {
     const { user } = await validateSession(auth.token, { identityOnly: true });
     if (!isCurrent()) return false;
-    if (user.id !== auth.userId) {
+    if (user.id !== auth.userId || user.accountKey !== auth.accountKey) {
       window.dispatchEvent(new Event('auth:expired'));
       return false;
     }
-    auth.setSession({ token: auth.token, role: user.role, userId: user.id });
+    auth.setSession({ token: auth.token, role: user.role, userId: user.id, accountKey: user.accountKey });
     return true;
   } catch (error) {
     if (!isCurrent()) return false;

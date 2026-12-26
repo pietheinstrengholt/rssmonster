@@ -14,7 +14,7 @@ const createUser = () => User.create({
   feverCredentialHash: `webhook-hash-${Date.now()}-${sequence}`,
   role: 'user'
 });
-const auth = user => `Bearer ${jwt.sign({ username: user.username, userId: user.id }, getJwtSecret())}`;
+const auth = user => `Bearer ${jwt.sign({ username: user.username, userId: user.id, accountKey: user.accountKey }, getJwtSecret())}`;
 const definition = overrides => ({
   name: 'Alerts', endpointUrl: 'https://example.com/hook', enabled: true, matchMode: 'ALL',
   conditions: [{ field: 'title', operator: 'contains', value: 'RSSMonster' }], ...overrides

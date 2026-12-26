@@ -13,7 +13,7 @@ const uniqueName = prefix => `${prefix}-${Date.now()}-${Math.random().toString(3
 // This function creates a signed authorization header for test requests.
 const authHeaderFor = user => {
   const token = jwt.sign(
-    { username: user.username, userId: user.id },
+    { username: user.username, userId: user.id, accountKey: user.accountKey },
     getJwtSecret()
   );
 

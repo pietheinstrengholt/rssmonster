@@ -13,7 +13,7 @@ const fixture = async () => {
   const category = await db.Category.create({ userId: user.id, name: 'Delete' });
   const feed = await db.Feed.create({ userId: user.id, categoryId: category.id, feedName: 'Delete', url: `https://${randomUUID()}.example/feed` });
   const article = await db.Article.create({ userId: user.id, feedId: feed.id, title: 'Deletable article', publishedAt: new Date() });
-  const token = jwt.sign({ userId: user.id }, getJwtSecret());
+  const token = jwt.sign({ userId: user.id, accountKey: user.accountKey }, getJwtSecret());
   const del = articleId => request(app).delete(`/api/articles/${articleId}`).set('Authorization', `Bearer ${token}`);
   return { user, article, feed, del };
 };

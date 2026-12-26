@@ -307,12 +307,12 @@ describe('user controller administration', () => {
   it.each([null, new Date('2026-09-02T12:00:00Z')])(
     'revokes existing sessions after an admin password change from version %s',
     async passwordChangedAt => {
-      const user = createUserRecord({ passwordChangedAt });
+      const user = createUserRecord({ passwordChangedAt, accountKey: 'fixture' });
       user.update.mockImplementation(async values => Object.assign(user, values));
       mocked.userFindOne.mockResolvedValue({ id: 1, role: 'admin' });
       mocked.userFindByPk.mockResolvedValue(user);
       const sessionToken = () => jwt.sign({
-        userId: user.id,
+        userId: user.id, accountKey: user.accountKey,
         purpose: 'session',
         passwordChangedAt: user.passwordChangedAt?.getTime() || null
       }, getJwtSecret(), { expiresIn: 60 });

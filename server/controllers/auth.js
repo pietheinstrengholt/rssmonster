@@ -187,7 +187,7 @@ const validate = async (req, res, _next) => {
     const identityOnly = req.body?.identityOnly === true;
     const user = await User.findOne({
       where: { id: req.userData.userId },
-      attributes: identityOnly ? ['id', 'role'] : {
+      attributes: identityOnly ? ['id', 'role', 'accountKey'] : {
         exclude: ['password', 'feverCredentialHash']
       }
     });
