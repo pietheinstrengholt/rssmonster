@@ -302,7 +302,7 @@ processes can still consume additional CPU. Remote providers are unaffected.
 Local sessions disable the ONNX CPU memory arena so that successive models
 can release temporary buffers instead of each reserving its high-water mark.
 Model weights remain resident. Track available host memory and pressure as
-well as process RSS. Leave at least 20% of host memory available with MySQL,
+well as process RSS. Leave at least 20% of host memory available with PostgreSQL,
 workers and inference running together. Include disposable databases and
 other workloads in the budget. A thread setting is not a memory limit.
 

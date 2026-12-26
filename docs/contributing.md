@@ -21,6 +21,11 @@ installation, environment files, database setup, and local client/server URLs.
 Use a separate development database. Inference is optional for core reader work;
 [Model Usage]({% link model-usage.md %}) explains local and external providers.
 
+The VS Code dev container installs dependencies and starts PostgreSQL 18 with
+a dedicated application role. Run `npm run db --prefix server` in the workspace
+before first startup. The supplied credentials are for isolated local development
+only. A new volume starts empty. Existing 2.x volumes cannot be reused.
+
 Run the client and server with `npm run dev` in separate terminals, from
 `client` and `server` respectively. The client normally uses
 `http://localhost:8080`; the server uses `http://localhost:3000`. If the work needs
@@ -55,25 +60,25 @@ block below starts from the repository root:
 
 ```bash
 cd client
-npm test
+npm run test:coverage
 npm run lint
 npm run build
 ```
 
 ```bash
-cd server
-npm test
-npm run lint
+bash scripts/test-postgres-candidate.sh --ci
+npm run lint --prefix server
+npm run check:vector-artifacts --prefix server
 ```
 
 ```bash
 cd inference
-npm test
+npm run test:coverage
 npm run lint
 ```
 
-Server integration tests need an isolated test database and matching test
-configuration; consult `.github/workflows/ci.yml` for PostgreSQL setup.
+The candidate script requires Docker and creates and removes an isolated
+PostgreSQL 18 instance. Run database-resetting suites sequentially.
 Do not point tests, migrations, seeds, semantic rebuilds, or fixture generators
 at a production database. The [npm command reference]({% link npm-commands.md %})
 describes focused test filters, semantic fixtures, and commands that change data.

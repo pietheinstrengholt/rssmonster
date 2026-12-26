@@ -5,7 +5,7 @@
   "service": "workspace",
   "runServices": [
     "workspace",
-    "mysql"
+    "postgres"
   ],
   "workspaceFolder": "/workspace",
   "shutdownAction": "stopCompose",
@@ -29,10 +29,10 @@
         "sqltools.connections": [
           {
             "name": "RSSMonster development",
-            "driver": "MySQL",
+            "driver": "PostgreSQL",
             "previewLimit": 50,
-            "server": "mysql",
-            "port": 3306,
+            "server": "postgres",
+            "port": 5432,
             "database": "rssmonster",
             "username": "rssmonster",
             "password": "rssmonster"
@@ -43,7 +43,7 @@
         "dbaeumer.vscode-eslint",
         "Vue.volar",
         "mtxr.sqltools",
-        "mtxr.sqltools-driver-mysql"
+        "mtxr.sqltools-driver-pg"
       ]
     }
   },
@@ -51,7 +51,7 @@
     3000,
     3001,
     8080,
-    "mysql:3306"
+    "postgres:5432"
   ],
   "portsAttributes": {
     "3000": {
@@ -64,8 +64,8 @@
       "protocol": "http",
       "onAutoForward": "silent"
     },
-    "3306": {
-      "label": "RSSMonster MySQL",
+    "5432": {
+      "label": "RSSMonster PostgreSQL",
       "onAutoForward": "silent"
     },
     "8080": {

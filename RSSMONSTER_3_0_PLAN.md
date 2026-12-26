@@ -147,8 +147,10 @@ The [Chromium checks](client/PWA_TESTING.md#phase-7-browser-comparison) exercise
 
 ## 8. Review, test and clean up
 
-- [ ] Review the complete diff by domain. Trace ownership through search, semantic candidates, subscriptions and offline replay. Review migration failure handling, secrets, worker recovery, accessibility and performance regressions.
-- [ ] Audit runtime code, dependencies, workflows, scripts, docs, links and examples for stale database or Electron requirements. Include the MySQL-only `.devcontainer` configuration in this audit. Keep deliberate historical references in release notes. Update setup, configuration, backup/restore, PWA troubleshooting and contributor instructions.
+The [Phase 8 release review](RSSMONSTER_3_0_REVIEW.md) records the local results and remaining device and revision checks.
+
+- [x] Review the complete diff by domain. Trace ownership through search, semantic candidates, subscriptions and offline replay. Review migration failure handling, secrets, worker recovery, accessibility and performance regressions.
+- [x] Audit runtime code, dependencies, workflows, scripts, docs, links and examples for stale database or Electron requirements. Include the MySQL-only `.devcontainer` configuration in this audit. Keep deliberate historical references in release notes. Update setup, configuration, backup/restore, PWA troubleshooting and contributor instructions.
 - [ ] Rebuild the candidate from a clean checkout. Repeat the matrix below on the final revision. Resolve failures and rerun affected checks. Record skipped checks as release risks. Verify the generated documentation and run an independent install using only published instructions.
 
 **Exit** — attach revision, CI results, restore evidence, query benchmarks, semantic comparisons, browser matrix and outstanding risks to the release review. Block release on data loss, isolation failures, broken fresh installs or unexplained correctness regressions.

@@ -393,7 +393,7 @@ again. If neither date is usable, the signal contributes zero recency weight and
 cannot create or extend active Island participation. Raw signal weights, explicit fallback windows, intent
 handling are unchanged by timestamp migration. Final Recommended weights are
 configured separately; see [Scoring]({% link scoring.md %}#recommended).
-See [the service contract](../server/services/islands/README.md#interaction-timestamps-and-legacy-behavior).
+See [the service contract](https://github.com/pietheinstrengholt/rssmonster/blob/master/server/services/islands/README.md#interaction-timestamps-and-legacy-behavior).
 
 ### Decay examples and configuration migration
 
@@ -418,7 +418,7 @@ The five settings accept positive finite days, including fractions; invalid or
 missing values use their individual defaults. Restart the server/workers after
 changing environment configuration. `ISLAND_RECENCY_HALF_LIFE_DAYS` and
 `ISLAND_RECENCY_MIN_WEIGHT` are retired and ignored; replace existing overrides
-with the per-signal values in [server/.env.example](../server/.env.example).
+with the per-signal values in [server/.env.example](https://github.com/pietheinstrengholt/rssmonster/blob/master/server/.env.example).
 
 Decay is evaluated during existing Island calibration, followed by unread scoring.
 It is not a new periodic scheduler or a per-request recalculation of persisted
@@ -504,4 +504,4 @@ feedback excludes the Article from this weaker route. Repeated actions do not st
 Current Island support containing multiple explicit sign/intent groups leaves
 bounded explicit Article paths available, preserving contextual likes and dislikes
 alongside the averaged Island. This is a read-time evidence change; durable Island
-formation remains similarity-based. See the [exact bounds and formulas](../server/services/islands/README.md#recent-implicit-evidence).
+formation remains similarity-based. See the [exact bounds and formulas](https://github.com/pietheinstrengholt/rssmonster/blob/master/server/services/islands/README.md#recent-implicit-evidence).

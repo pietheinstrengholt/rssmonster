@@ -50,8 +50,8 @@ cannot be attributed to an individual target by this evaluator.
 
 `Article.interestScoredAt` records successful evaluations including unchanged neutral
 results. A batch metadata update stamps unchanged rows without changing their `updatedAt`;
-skipped/ineligible rows remain untouched. Legacy clocks stay null. Apply migration
-`20260915001000-add-interest-scored-at.mjs` before running the updated application.
+skipped/ineligible rows remain untouched. The [PostgreSQL baseline](../../migrations/README.md)
+includes this nullable clock.
 The clock records evaluation time, not freshness of the underlying Island calibration.
 No behavioral signal uses this timestamp.
 
@@ -178,8 +178,7 @@ The same Article-to-Island comparison computes
 across all eligible positive Islands. Missing positive contributions give zero. This
 uses the strongest contribution, excludes behavioral fallback and does not change signed interest.
 It uses no additional queries, embedding inference or cosine calculations.
-Apply `20261018220000-add-semantic-affinity-score.mjs` before updated workers/server
-processes. The user-owned Article FLOAT is nullable (unevaluated) with evaluated
+The user-owned Article FLOAT is nullable (unevaluated) with evaluated
 zero distinct from null. Normal scoring, expiry refresh and explicit recalculation
 persist both scores with `interestScoredAt`; affinity-only changes are written.
 Duplicate invalidation and semantic resets clear affinity to null. Calibration and
@@ -217,9 +216,6 @@ Each article supports only its nearest active Island at the existing Article
 membership threshold. These IDs are retrieval hints, not permanent assignments,
 and read-time scoring does not modify them. Audit history is never ranking input.
 Reports describe this current support estimate, not historical audit snapshots.
-Apply migration `20260919001000-add-island-support-article-ids.mjs` before deploying
-the updated application. Legacy rows start with null support IDs and continue using
-recent evidence until their next normal calibration; no backfill or rebuild is required.
 
 For independent article count `n`, distinct sources `s`, and interaction days `d`:
 

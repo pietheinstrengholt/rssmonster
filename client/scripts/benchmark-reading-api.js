@@ -17,13 +17,14 @@ const size = 240;
 
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.DISABLE_LISTENER, 'true');
-assert.equal(process.env.DB_DIALECT, 'mysql');
+assert.equal(process.env.DB_DIALECT, 'postgres');
 assert.equal(process.env.DB_HOSTNAME, '127.0.0.1');
 assert.equal(process.env.DB_DATABASE, 'rssmonstertest');
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { default: db } = await import('../../server/models/index.js');
 const { default: app } = await import('../../server/app.js');
 const { createAuthenticatedSession } = await import('../../server/services/auth/session.js');
+assert.equal(db.sequelize.getDialect(), 'postgres');
 assert.equal(db.sequelize.getDatabaseName(), 'rssmonstertest');
 assert.equal(db.sequelize.config.host, '127.0.0.1');
 

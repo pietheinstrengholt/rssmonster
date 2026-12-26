@@ -114,8 +114,8 @@ visible-text hash, language and normalized provider tags), content-text hash, an
 This snapshot and `aiAnalysisCompletedAt` describe the retained analysis, not the revised reading
 copy. They survive publisher revisions and job-history deletion. Null provenance means unknown
 legacy/unavailable analysis input; it must not be inferred from current source content. The field
-is available in article details. Migration `20260917000000-add-article-analysis-provenance.mjs`
-adds the nullable column without backfilling or re-enriching existing articles.
+is available in article details. The nullable column is part of the
+[PostgreSQL baseline](../../../migrations/README.md).
 
 For pending, processing or failed initial analysis, compare input hashes across
 the source and tag update. A changed input can schedule a replacement in the same

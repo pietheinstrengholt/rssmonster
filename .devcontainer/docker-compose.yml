@@ -12,16 +12,16 @@ services:
     init: true
 
     depends_on:
-      mysql:
+      postgres:
         condition: service_healthy
 
     environment:
       NODE_ENV: development
       PORT: 3000
 
-      DB_DIALECT: mysql
-      DB_HOSTNAME: mysql
-      DB_PORT: 3306
+      DB_DIALECT: postgres
+      DB_HOSTNAME: postgres
+      DB_PORT: 5432
       DB_DATABASE: rssmonster
       DB_USERNAME: rssmonster
       DB_PASSWORD: rssmonster
@@ -31,7 +31,7 @@ services:
 
       INFERENCE_BASE_URL: ${INFERENCE_BASE_URL:-${INFERENCE_URL:-http://127.0.0.1:3001}}
       INFERENCE_API_KEY: ${INFERENCE_API_KEY:-}
-      INFERENCE_AI_ENABLED: "true"
+      INFERENCE_AI_ENABLED: "${INFERENCE_AI_ENABLED:-false}"
       INTERNAL_MCP_URL: http://127.0.0.1:3000/mcp
 
       VITE_APP_HOSTNAME: http://localhost:3000
@@ -45,36 +45,38 @@ services:
       - inference-model-cache:/workspace/inference/.cache/models
       - npm-cache:/home/node/.npm
 
-  mysql:
-    image: mysql:8.4
+  postgres:
+    image: postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
     restart: unless-stopped
-
     environment:
-      MYSQL_DATABASE: rssmonster
-      MYSQL_USER: rssmonster
-      MYSQL_PASSWORD: rssmonster
-      MYSQL_ROOT_PASSWORD: rssmonster
-
-    command:
-      - --character-set-server=utf8mb4
-      - --collation-server=utf8mb4_0900_ai_ci
-
+      POSTGRES_PASSWORD: development-only-admin
+      DB_DATABASE: rssmonster
+      DB_USERNAME: rssmonster
+      DB_PASSWORD: rssmonster
     volumes:
-      - mysql-data:/var/lib/mysql
-
+      - postgres-data:/var/lib/postgresql
+    configs:
+      - source: create-database
+        target: /docker-entrypoint-initdb.d/01-create-database.sql
     healthcheck:
-      test:
-        - CMD-SHELL
-        - mysqladmin ping --host=127.0.0.1 --user=root --password="$${MYSQL_ROOT_PASSWORD}" --silent
-      interval: 10s
+      interval: 3s
       timeout: 5s
-      retries: 10
-      start_period: 45s
+      retries: 20
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+
+configs:
+  create-database:
+    content: |
+      \getenv role DB_USERNAME
+      \getenv password DB_PASSWORD
+      \getenv database DB_DATABASE
+      CREATE ROLE :"role" LOGIN PASSWORD :'password';
+      CREATE DATABASE :"database" OWNER :"role";
 
 volumes:
   client-node-modules:
   server-node-modules:
   inference-node-modules:
   inference-model-cache:
-  mysql-data:
+  postgres-data:
   npm-cache:

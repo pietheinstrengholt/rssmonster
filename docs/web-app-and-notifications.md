@@ -129,10 +129,11 @@ The control changes to **Disable notifications** after subscribing. Opening
 RSSMonster or its Options sheet alone does not request permission.
 
 Opening Options checks whether this browser is subscribed for the signed-in
-account. On a shared browser, switching accounts leaves the existing subscription
-with its owner. Select **Restore notifications** to associate the browser with
-the current account when permission is already granted. This replaces the
-previous account's subscription on this browser.
+account. On logout or an account change, the app tries to unsubscribe this
+browser from the previous account's notifications. If permission is already
+granted but this account has no active subscription, select **Restore
+notifications**. If that fails, check site permissions and reconnect to the
+server before trying again.
 
 Notifications report newly arrived articles and can update the unread badge on
 supported platforms. Selecting a notification opens RSSMonster or focuses its

@@ -7,7 +7,9 @@ nav_order: 1
 
 # Backup and Restore
 
-These commands target the frozen 3.0 PostgreSQL baseline. Restore provisional
+These commands target PostgreSQL 18 and the 3.0 baseline including subsequent
+migrations. A restore preserves account identifiers used to match offline
+changes. A new installation with the same usernames has different identifiers. Restore provisional
 3.0 backups only with the matching provisional application revision. Keep a separate backup of
 the root `.env`, any SMTP secrets, proxy configuration and the exact application
 revision. Keep encryption and Fever keys stable. Never publish a database dump

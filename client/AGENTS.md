@@ -99,7 +99,7 @@ RSSMonster should remain clean, calm, professional, reading-focused, and low-noi
 
 ## Theme and colors
 
-Theme is a first-class concern in RSSMonster. All UI changes must consider both light and dark mode. The [style guidance](src/assets/styles/Agents.md) and [styles README](src/assets/styles/README.md) describe theme tokens and variables. Reuse existing semantic tokens before introducing new colors.
+Theme is a first-class concern in RSSMonster. All UI changes must consider both light and dark mode. The [style guidance](src/assets/styles/AGENTS.md) and [styles README](src/assets/styles/README.md) describe theme tokens and variables. Reuse existing semantic tokens before introducing new colors.
 Consider both light and dark mode for themed UI changes.
 Don't use hardcoded colors in components. Reuse existing semantic tokens before introducing new colors.
 Do not duplicate theme values inside components when shared variables already exist.

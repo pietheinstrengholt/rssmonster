@@ -489,8 +489,6 @@ automatic scheduling, including adaptive publisher-activity scheduling or
 manual-only. **Fetch new articles** starts crawling and displays streamed progress.
 **Reload articles** reloads stored Article results and overview counts without
 crawling publishers.
-**Background refresh** is Electron's profile-wide scheduling facility, managed
-through Desktop settings rather than Article preferences.
 
 ### Feed health, refresh history, and Cleanup
 
@@ -511,7 +509,6 @@ Evidence: [Actions](client/src/components/settings/SettingsActions.vue),
 [HTML/XPath extraction](client/src/components/dialogs/feeds/HtmlXpathFeed.vue),
 [OPML import](client/src/mixins/opmlImportFlow.js),
 [Feed configuration](client/src/components/dialogs/feeds/UpdateFeed.vue),
-[Desktop settings](client/src/components/settings/SettingsDesktopBackground.vue),
 [operational sections](client/src/components/settings/README.md),
 [Cleanup](client/src/components/dialogs/Cleanup.vue).
 

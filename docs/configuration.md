@@ -80,6 +80,8 @@ The supplied Compose deployment accepts these root `.env` values:
 Follow the [quick start]({% link getting-started.md %}#quick-start-with-docker)
 to generate separate secrets. Database initialization runs only on an empty
 volume. Changing the environment alone cannot rotate database passwords.
+For local development in the dev container, the workspace connects to
+`postgres:5432`. From the host, use the forwarded port instead.
 
 ### Pinning the Docker image
 
