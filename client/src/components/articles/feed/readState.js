@@ -51,7 +51,7 @@ export const articleFeedReadStateMethods = {
     if (!article || article.status === 'read' || this.pool.has(poolArticleId)
       || this.manualUnreadArticleIds.has(poolArticleId)) return;
 
-    this.addToPool(poolArticleId);
+    this.addToPool(poolArticleId, { readerExit: true });
   },
 
   // Marks the completed snapshot read without advancing an unread-only Smart Folder.

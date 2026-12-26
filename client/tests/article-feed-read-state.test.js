@@ -429,7 +429,7 @@ describe('article feed read-state reconciliation', () => {
     context.markReaderPreviousArticleRead(3);
 
     expect(context.addToPool).toHaveBeenCalledOnce();
-    expect(context.addToPool).toHaveBeenCalledWith(1);
+    expect(context.addToPool).toHaveBeenCalledWith(1, { readerExit: true });
   });
 
   // Verifies seen responses update every returned article and only reconcile requested counts.

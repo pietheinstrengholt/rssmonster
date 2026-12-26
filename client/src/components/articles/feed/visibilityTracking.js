@@ -514,7 +514,7 @@ export const articleFeedVisibilityMethods = {
   },
 
   // Persists a passed article with bounded retries before committing it to the pool.
-  async addToPool(articleId) {
+  async addToPool(articleId, { readerExit = false } = {}) {
     if (this.pool.has(articleId) || this.pendingSeenArticleIds.has(articleId)) return;
 
     // Include any visible interval still open when the Article passes.
@@ -527,7 +527,8 @@ export const articleFeedVisibilityMethods = {
     const hasObservation = this.visibleDuration.has(articleId);
     const ms = this.visibleDuration.get(articleId) || 0;
     const selection = { ...this.selectionStore.currentSelection };
-    const markAsReadOnScroll = this.selectionStore.effectiveMarkAsReadOnScroll === true;
+    // Leaving the selected Reader Article completes it independently of scroll tracking.
+    const markAsReadOnScroll = readerExit || this.selectionStore.effectiveMarkAsReadOnScroll === true;
 
     if (this.seenPersistenceAttempts.get(articleId) >= MAX_SEEN_PERSISTENCE_ATTEMPTS) return;
 
