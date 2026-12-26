@@ -1,5 +1,5 @@
 import { embeddingSimilarity, hasEmbeddingModel } from '../vectors/embeddingModel.js';
-import { Op } from 'sequelize';
+import { Op, literal, where } from 'sequelize';
 import db from '../../models/index.js';
 import { unfilteredCanonicalArticleWhere } from '../duplicates/articleDuplicates.js';
 import { hasUsableVector, parseVector } from '../vectors/index.js';
@@ -50,15 +50,17 @@ async function loadRecommendationSource(userId, articleId) {
 }
 
 // This function builds the user-scoped eligibility predicate for recent candidates.
-function buildCandidateWhere(userId, source) {
+function buildCandidateWhere(userId, source, dimensions) {
   return {
     userId,
     id: { [Op.ne]: source.id },
     ...unfilteredCanonicalArticleWhere(),
     articleVector: { [Op.ne]: null },
-    ...(source.embedding_model
-      ? { embedding_model: source.embedding_model }
-      : {}),
+    embedding_model: source.embedding_model,
+    // A newer embedding of the wrong size must not consume a recent candidate slot.
+    // Guard jsonb_array_length against scalar JSON values (including JSON null).
+    [Op.and]: where(literal(`CASE WHEN jsonb_typeof("articleVector") = 'array'
+      THEN jsonb_array_length("articleVector") END`), dimensions),
     ...(source.eventId == null
       ? {}
       : {
@@ -71,9 +73,9 @@ function buildCandidateWhere(userId, source) {
 }
 
 // This function loads the recent vectorized candidates and response metadata in one query.
-async function loadRecentCandidates(userId, source, maxCandidates) {
+async function loadRecentCandidates(userId, source, dimensions, maxCandidates) {
   return Article.findAll({
-    where: buildCandidateWhere(userId, source),
+    where: buildCandidateWhere(userId, source, dimensions),
     attributes: [
       'id',
       'feedId',
@@ -217,7 +219,7 @@ export async function getArticleRecommendations({
     };
   }
 
-  const candidates = await loadRecentCandidates(userId, source, candidateLimit);
+  const candidates = await loadRecentCandidates(userId, source, sourceVector.length, candidateLimit);
   const scoring = scoreCandidates(sourceVector, candidates, threshold, source.embedding_model);
   const selected = diversifyByEvent(scoring.eligible);
   const articles = selected.map(serializeRecommendation);

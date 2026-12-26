@@ -546,7 +546,7 @@ prevent article or revision persistence.
 | Variable | Default | Description |
 | --- | ---: | --- |
 | `ARTICLE_RECOMMENDATION_MIN_SIMILARITY` | `0.64` | Minimum cosine similarity for recent article recommendations. Valid range is -1 through 1. Higher values return fewer, closer matches. |
-| `ARTICLE_RECOMMENDATION_MAX_CANDIDATES` | `600` | Number of recent vectorized articles considered. Values are capped at 600. Lower values reduce query and scoring work. |
+| `ARTICLE_RECOMMENDATION_MAX_CANDIDATES` | `600` | Number of recent eligible Articles considered for Reader recommendations. PostgreSQL checks the embedding model and vector dimensions before applying the limit of up to 600. Lower values reduce query and scoring work. |
 
 `DUPLICATE_SIMILARITY_THRESHOLD` defaults to `0.99` for the bounded,
 same-model vector candidate check in post-crawl duplicate processing.

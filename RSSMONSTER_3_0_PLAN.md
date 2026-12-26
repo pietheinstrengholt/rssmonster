@@ -92,15 +92,19 @@ See the [PostgreSQL performance report](server/services/articleSearch/postgres-p
 
 ## 5. Evaluate pgvector and improve semantic retrieval
 
-**Proposed decision** — keep inference optional. Test pgvector on the intended PostgreSQL image before making it an installation requirement. Decide extension availability, creation privileges and fallback behavior before freezing the schema.
+**Decision** — keep inference optional and retain exact JavaScript scoring over bounded PostgreSQL reads. The pgvector prototype changed an inclusive threshold decision. No pgvector dependency or projection is required.
 
-- [ ] Inventory Article, Event and Interest Island vector storage, model metadata, dimensions, missing values and update paths. Prevent comparisons across incompatible models or dimensions. Verify behavior on a fresh instance with inference disabled.
-- [ ] Establish an exact reference using existing similarity functions and a fixed eligible corpus. Prototype one bounded retrieval path first. Compare exact PostgreSQL results against the reference before considering approximate indexes. Keep eligibility, user scope and visibility ahead of limiting. Measure selective filters and empty results.
-- [ ] Compare candidate recall, final decisions, p95 latency, memory, index size, ingestion time and rebuild cost. Agree on acceptance criteria from the reference run before tuning. Expand to additional paths only where measurements justify it. If approximate retrieval fails quality checks, retain exact retrieval.
-- [ ] Preserve deterministic duplicate and revision handling. Event occurrence and personal interest remain separate. Keep final Recommended weights unchanged. Every eligible Article must receive a finite score, with neutral interest when unmatched. Do not restrict Recommended to vector hits.
-- [ ] Run the semantic protocol for each behavior change. Add PostgreSQL integration tests for real retrieval queries with small hand-written inputs. Verify the model-backed evaluation actually exercises the changed path or supply a separate local comparison.
+- [x] Inventory Article, Event and Interest Island vector storage, model metadata, dimensions, missing values and update paths. Prevent comparisons across incompatible models or dimensions. Verify behavior on a fresh instance with inference disabled.
+- [x] Establish an exact reference using existing similarity functions and a fixed eligible corpus. Prototype one bounded retrieval path first. Compare exact PostgreSQL results against the reference before considering approximate indexes. Keep eligibility, user scope and visibility ahead of limiting. Measure selective filters and empty results.
+- [x] Compare candidate recall, final decisions, p95 latency, memory, index size, ingestion time and rebuild cost. Agree on acceptance criteria from the reference run before tuning. Expand to additional paths only where measurements justify it. If approximate retrieval fails quality checks, retain exact retrieval.
+- [x] Preserve deterministic duplicate and revision handling. Event occurrence and personal interest remain separate. Keep final Recommended weights unchanged. Every eligible Article must receive a finite score, with neutral interest when unmatched. Do not restrict Recommended to vector hits.
+- [x] Run the semantic protocol for each behavior change. Add PostgreSQL integration tests for real retrieval queries with small hand-written inputs. Verify the model-backed evaluation actually exercises the changed path or supply a separate local comparison.
 
 **Exit** — record the chosen retrieval strategy, extension requirements, quality deltas and costs. Resolve regressions before consolidation. A failed experiment must leave no unused schema or runtime dependency.
+
+### Phase 5 verification
+
+[Reader retrieval evidence](server/services/recommendations/reader-retrieval.md) covers the vector inventory, candidate window correction, model-backed comparison, restore checks and semantic traces. Exact pgvector retrieval on a disposable PostgreSQL 18.6 image recovered all 12,000 candidates and matched all 37 corpus selections. A separate boundary case lost a valid match at 0.64. The agreed criteria require every check to pass. Retain the dimension filter and existing scorer, with no new schema or approximate index.
 
 ## 6. Consolidate again and freeze the 3.0 baseline
 

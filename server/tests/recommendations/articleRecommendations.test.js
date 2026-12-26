@@ -62,6 +62,46 @@ async function linkArticlesToEvent(graph, articles, name) {
 }
 
 describe('getArticleRecommendations', () => {
+  it('compares full precision before rounding displayed similarities', async () => {
+    const graph = await createUserGraph();
+    const source = await createArticle(graph, 'source', [1, 0]);
+    const at = await createArticle(graph, 'at', [0.64, Math.sqrt(1 - 0.64 ** 2)]);
+    const below = await createArticle(graph, 'below', [0.63999999, Math.sqrt(1 - 0.63999999 ** 2)]);
+    const result = await getArticleRecommendations({
+      userId: graph.user.id, articleId: source.id, minSimilarity: 0.64
+    });
+
+    expect(result.articles.map(article => article.id)).toEqual([at.id]);
+    expect(result.diagnostics.topSimilarities).toEqual([
+      { articleId: at.id, similarity: 0.64, accepted: true },
+      { articleId: below.id, similarity: 0.64, accepted: false }
+    ]);
+  });
+
+  it('applies ownership, visibility, Event and vector eligibility before the recent limit', async () => {
+    const graph = await createUserGraph();
+    const source = await createArticle(graph, 'source', [1, 0]);
+    const match = await createArticle(graph, 'eligible', [0.8, 0.6]);
+    const sibling = await createArticle(graph, 'sibling', [1, 0]);
+    await linkArticlesToEvent(graph, [source, sibling], 'Source event');
+    await createArticle(graph, 'duplicate', [1, 0], { duplicateOfArticleId: match.id });
+    await createArticle(graph, 'hidden', [1, 0], { filteredInd: true });
+    await createArticle(graph, 'different-model', [1, 0], { embedding_model: 'other' });
+    await createArticle(graph, 'different-size', [1, 0, 0]);
+    await createArticle(graph, 'wrong-shape', { bad: true });
+    await createArticle(graph, 'unavailable', null);
+    await createArticle(await createUserGraph('other-reader'), 'foreign', [1, 0]);
+
+    const options = { userId: graph.user.id, articleId: source.id, maxCandidates: 1 };
+    const result = await getArticleRecommendations(options);
+    expect(result.articles.map(article => article.id)).toEqual([match.id]);
+    expect(result.diagnostics).toMatchObject({ candidateCount: 1, scoredCandidateCount: 1 });
+    await match.update({ embedding_model: null });
+    expect(await getArticleRecommendations(options)).toMatchObject({
+      articles: [], diagnostics: { candidateCount: 0 }
+    });
+  });
+
   it('ranks recent eligible articles, applies exclusions, diversifies events, and returns at most four', async () => {
     const graph = await createUserGraph();
     const foreignGraph = await createUserGraph('foreign-recommendations');
@@ -126,7 +166,10 @@ describe('getArticleRecommendations', () => {
     expect(resultIds).not.toContain(foreign.id);
     expect(result.articles.every(article => !('articleVector' in article))).toBe(true);
     expect(result.diagnostics).toMatchObject({
-      invalidVectorCount: 2,
+      // The wrong dimension is excluded in PostgreSQL. Only the malformed pair reaches scoring.
+      candidateCount: 7,
+      invalidVectorCount: 1,
+      scoredCandidateCount: 6,
       finalRecommendations: result.articles.map(article => ({
         articleId: article.id,
         similarity: article.recommendationSimilarity

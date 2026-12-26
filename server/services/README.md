@@ -134,6 +134,20 @@ Unknown vectors are not assigned the configured model on reuse. Model changes
 require explicit re-embedding; this check does not rebuild or backfill data.
 
 
+### Reader recommendations
+
+`GET /api/articles/:articleId/recommendations` uses a separate bounded pool.
+The source must belong to the reader and be unfiltered and canonical.
+Given a usable source vector and model, PostgreSQL excludes that Article,
+other owners, hidden rows, duplicates, the source Event, different models
+and non-array or wrong-size embeddings before selecting the newest 600 at
+most. A null Event does not exclude other standalone Articles. Equal dates
+use descending Article ID. The service validates individual components and
+scores with `embeddingSimilarity`, keeps the strongest match per Event
+and returns up to four Articles. An empty list is valid. The internal
+invalid count covers only vectors rejected after the bounded read.
+See [retrieval evaluation](recommendations/reader-retrieval.md).
+
 ### Offline article state receipts
 
 `articles/syncActions.js` processes authenticated explicit state assignments in

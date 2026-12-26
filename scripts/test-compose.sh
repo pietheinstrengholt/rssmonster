@@ -46,13 +46,16 @@ try {
   assert.equal(login.status, 200);
   const job = await db.ProcessingJob.findOne({ where: { dedupeKey: 'restore-check' } });
   assert.equal(job.status, 'pending');
-  const response = await fetch(endpoint + 'articles/' + job.articleId, {
-    headers: { Authorization: 'Bearer ' + (await login.json()).token }
-  });
+  const headers = { Authorization: 'Bearer ' + (await login.json()).token };
+  const articleUrl = endpoint + 'articles/' + job.articleId;
+  const response = await fetch(articleUrl, { headers });
   assert.equal(response.status, 200);
   const { article } = await response.json();
   assert.equal(article.title, 'Stored article');
   assert.equal(article.savedInd, 1);
+  const related = await fetch(articleUrl + '/recommendations', { headers });
+  assert.equal(related.status, 200);
+  assert.deepEqual(await related.json(), { sourceArticleId: job.articleId, articles: [] });
 } finally {
   await db.sequelize.close();
 }
