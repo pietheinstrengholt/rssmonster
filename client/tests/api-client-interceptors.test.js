@@ -278,3 +278,15 @@ it('ignores a delayed 401 after signing back in, even with the same token', asyn
   await expect(api.get('/articles', { adapter: failure })).rejects.toThrow();
   expect(dispatch.mock.calls.map(([event]) => event.type)).toEqual(['auth:expired']);
 });
+
+it('ignores a delayed network failure after a new session starts', async () => {
+  const events = vi.spyOn(window, 'dispatchEvent');
+  setAuthToken('first');
+  const request = api.get('/manager/overview-lite', {
+    adapter: rejectAxiosError({ code: 'ERR_NETWORK', message: 'Network Error' })
+  });
+  setAuthToken(null);
+  setAuthToken('second');
+  await expect(request).rejects.toMatchObject({ code: 'ERR_NETWORK' });
+  expect(events).not.toHaveBeenCalledWith(expect.objectContaining({ type: CONNECTIVITY_ERROR_EVENT }));
+});

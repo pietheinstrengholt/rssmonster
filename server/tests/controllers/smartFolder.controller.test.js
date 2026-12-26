@@ -254,6 +254,7 @@ describe('smartFolder controller', () => {
       }));
       expect(res.json).toHaveBeenCalledWith({
         total: 1,
+        revision: expect.any(String),
         smartFolders: [{ id: 1, ArticleCount: 7 }]
       });
     });
@@ -299,6 +300,7 @@ describe('smartFolder controller', () => {
       expect(res.status).toHaveBeenCalledWith(200);
       expect(res.json).toHaveBeenCalledWith({
         total: 1,
+        revision: expect.any(String),
         smartFolders: [{ id: 1, ArticleCount: null }]
       });
     });

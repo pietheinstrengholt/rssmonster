@@ -5,6 +5,24 @@ during scrolling. Its collection survives that scroll, an account can own
 several successive collections, and an acknowledged write can outlive
 the tab that submitted it.
 
+See the [client audit register](AUDIT.md) for phase ownership, acceptance
+checks and browser verification results.
+
+## Session and collection recovery
+
+The API client checks the authentication generation before reporting a global
+network failure. Recent searches use the API origin and user ID. On logout,
+IndexedDB advances the account epoch once. Peers receiving a newer epoch clear
+local state without rebroadcasting or removing a replacement cookie.
+
+During reconnect, the shell restores overview settings and Smart Folder
+definitions together. It waits for Vue watchers to settle before refreshing
+the selected collection once. Count polling detects remote edits through the
+definition revision, even when the previous list was empty. During rapid
+switches, an old page can temporarily block the new collection. On release,
+pagination retries only for the current collection if its sentinel is still
+visible and armed.
+
 ## Where to make a change
 
 Paths below are relative to [src](src/). The [glossary](../GLOSSARY.md)

@@ -305,6 +305,7 @@ describe('authentication lifecycle', () => {
 
   it('clears store, cookie, and every Authorization default during logout', () => {
     const context = createAuthContext();
+    vi.spyOn(Cookies, 'get').mockReturnValue('active-token');
     const removeCookie = vi.spyOn(Cookies, 'remove').mockImplementation(() => {});
     context.authStore.setSession({
       token: 'active-token',
@@ -326,4 +327,31 @@ describe('authentication lifecycle', () => {
     expect(context.username).toBe('');
     expect(context.password).toBe('');
   });
+});
+
+it('leaves a replacement cookie intact when a stale tab expires', () => {
+  const context = createAuthContext();
+  context.authStore.setSession({ token: 'old', userId: 1 });
+  vi.spyOn(Cookies, 'get').mockReturnValue('replacement');
+  const remove = vi.spyOn(Cookies, 'remove');
+  App.methods.logout.call(context, { expired: true });
+  expect(remove).not.toHaveBeenCalled();
+  expect(context.authStore.token).toBeNull();
+});
+
+it('ignores an earlier logout and does not echo a current peer logout', async () => {
+  const { useOfflineReadingStore } = await import('../src/store/offlineReading.js');
+  const offline = useOfflineReadingStore();
+  const account = { userId: 3, apiOrigin: 'https://reader.example' };
+  offline.$patch({ account, sessionEpoch: 5 });
+  const listener = vi.fn();
+  window.addEventListener('auth:expired', listener);
+  try {
+    for (const epoch of [4, 5]) offline.handleSessionChange({ detail: { account, remote: true, epoch } });
+    expect(listener).not.toHaveBeenCalled();
+    offline.handleSessionChange({ detail: { account, remote: true, epoch: 6 } });
+    expect(listener).toHaveBeenCalledWith(expect.objectContaining({ detail: { remote: true } }));
+  } finally {
+    window.removeEventListener('auth:expired', listener);
+  }
 });

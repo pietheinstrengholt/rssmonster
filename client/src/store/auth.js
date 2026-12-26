@@ -38,14 +38,14 @@ export const useAuthStore = defineStore('auth', {
       if (!offline && userId != null) void rememberOfflineIdentity({ token, role, userId }).catch(() => {});
     },
     // Stop replay for the departing account before clearing identity and resetting each domain.
-    clearSession() {
+    clearSession({ localOnly = false } = {}) {
       this.sessionRequestId++;
       const offlineStore = useOfflineReadingStore();
-      if (this.userId == null && !offlineStore.account) {
+      if (!localOnly && this.userId == null && !offlineStore.account) {
         void clearRememberedOfflineSnapshot(Cookies.get('token')).catch(error => console.warn('Could not clear offline data:', error));
       }
-      offlineStore.resetSession(this.userId == null ? offlineStore.account : offlineAccount(this.userId));
-      forgetOfflineIdentity();
+      offlineStore.resetSession(this.userId == null ? offlineStore.account : offlineAccount(this.userId), localOnly);
+      if (!localOnly) forgetOfflineIdentity();
       setAuthToken(null);
 
       this.token = null;

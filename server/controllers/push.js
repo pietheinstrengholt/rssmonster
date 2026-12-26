@@ -1,6 +1,7 @@
 import db from '../models/index.js';
 import {
   getPushConfiguration,
+  pushEndpointHash,
   removePushSubscription,
   savePushSubscription
 } from '../services/push/pushNotifications.js';
@@ -24,6 +25,16 @@ const getConfiguration = async (_req, res) => {
 
 const getSubscriptionStatus = async (req, res) => {
   const count = await PushSubscription.count({ where: { userId: req.userData.userId } });
+  return res.status(200).json({ subscribed: count > 0 });
+};
+
+// Keep the device endpoint out of URLs and never reveal another account's ownership.
+const checkSubscription = async (req, res) => {
+  const { endpoint } = req.body || {};
+  if (!isNonEmptyString(endpoint, 4096)) return res.status(400).json({ message: 'Invalid push subscription endpoint.' });
+  const count = await PushSubscription.count({
+    where: { userId: req.userData.userId, endpointHash: pushEndpointHash(endpoint) }
+  });
   return res.status(200).json({ subscribed: count > 0 });
 };
 
@@ -59,4 +70,4 @@ const unsubscribe = async (req, res) => {
   return res.status(200).json({ subscribed: false });
 };
 
-export default { getConfiguration, getSubscriptionStatus, subscribe, unsubscribe };
+export default { getConfiguration, getSubscriptionStatus, checkSubscription, subscribe, unsubscribe };

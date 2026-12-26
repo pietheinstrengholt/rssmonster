@@ -507,3 +507,23 @@ it('restores read-only mode if an offline recovery refresh is superseded', async
   expect(context.offlineReadingStore.readOnly).toBe(true);
   expect(context.startOverviewPolling).not.toHaveBeenCalled();
 });
+
+it('restores definitions and settings before the single online Article refresh', async () => {
+  const context = connectRecoveryMethods(createRecoveryContext());
+  const offline = context.offlineReadingStore = {
+    readOnly: true, setReadOnly(value) { this.readOnly = value; }, synchronize: vi.fn(), refreshSnapshot: vi.fn()
+  };
+  context.overviewStore.fetchSmartFolders.mockImplementation(async () => {
+    expect(offline.restoringCollection).toBe(true);
+    return true;
+  });
+  const refreshArticleIds = vi.fn(async () => {
+    expect(offline.restoringCollection).toBe(false);
+    return true;
+  });
+  context.$refs.articleFeed = { refreshArticleIds };
+  expect(await context.recoverConnectivity()).toBe(true);
+  expect(context.overviewStore.fetchSmartFolders).toHaveBeenCalledOnce();
+  expect(context.overviewStore.scheduleSmartFolderCountsRefresh).not.toHaveBeenCalled();
+  expect(refreshArticleIds).toHaveBeenCalledOnce();
+});

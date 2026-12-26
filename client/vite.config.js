@@ -45,10 +45,14 @@ const bootstrapIconsSprite = () => {
           .replace(/<\/svg>\s*$/, '')
           .trim()
 
-        return `<symbol viewBox="${viewBox}" id="${iconName}">${body}</symbol>`
-      }).join('')
+        return [iconName, viewBox, body]
+      })
 
-      return `export default ${JSON.stringify(`<svg xmlns="http://www.w3.org/2000/svg">${symbols}</svg>`)}`
+      // Store the wrapper once in the precache while preserving every icon's viewBox.
+      return `const symbols = ${JSON.stringify(symbols)}
+        export default '<svg xmlns="http://www.w3.org/2000/svg">' +
+          symbols.map(([id, box, body]) => '<symbol viewBox="' + box + '" id="' + id + '">' + body + '</symbol>').join('') +
+          '</svg>'`
     }
   }
 }

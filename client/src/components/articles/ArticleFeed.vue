@@ -284,9 +284,11 @@ export default {
       if (this.offlineReadingStore.readOnly) this.fetchArticleIds(this.selectionStore.currentSelection);
     },
     'offlineReadingStore.readOnly'() {
+      if (this.offlineReadingStore.restoringCollection && !this.offlineReadingStore.readOnly) return;
       this.fetchArticleIds(this.selectionStore.currentSelection);
     },
     articleDateFilterKey() {
+      if (this.offlineReadingStore?.restoringCollection) return;
       if (this.selectionStore.currentSelection.status === 'unread') this.reloadDateFilters();
     },
     'overviewStore.articleAvailabilityRevision'() {
@@ -301,6 +303,7 @@ export default {
       // Reloads articles only when the active collection changes.
       handler() {
         this.showSmartFoldersOverview = false;
+        if (this.offlineReadingStore?.restoringCollection) return;
         this.fetchArticleIds(this.selectionStore.currentSelection);
       },
       immediate: true

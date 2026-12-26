@@ -391,9 +391,10 @@ export const offlineDatabase = {
       }
     };
   }, 'releaseLease'),
-  invalidateSession: account => transaction('readwrite', (tx, done) => {
+  invalidateSession: (account, expectedEpoch) => transaction('readwrite', (tx, done) => {
     const request = accountState(tx, account);
     request.onsuccess = () => {
+      if (expectedEpoch != null && (request.result?.epoch || 0) !== expectedEpoch) { done(null); return; }
       const state = { ...account, ...request.result, epoch: (request.result?.epoch || 0) + 1, leaseOwner: null, leaseUntil: 0 };
       tx.objectStore('syncAccounts').put(state);
       done(state);

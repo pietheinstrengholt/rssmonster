@@ -176,3 +176,21 @@ describe('account settings', () => {
       .toContain('account-settings__message--success');
   });
 });
+
+it('does not expire a replacement login when a password update returns late', async () => {
+  const { setAuthToken } = await import('../src/api/client.js');
+  const listener = vi.fn();
+  window.addEventListener('auth:expired', listener);
+  try {
+    const save = Promise.withResolvers();
+    updateAccountSettings.mockReturnValueOnce(save.promise);
+    const task = SettingsAccount.methods.saveAccount.call({ applySettings: vi.fn() });
+    setAuthToken('replacement');
+    save.resolve({ passwordChanged: true });
+    await task;
+    expect(listener).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener('auth:expired', listener);
+    setAuthToken(null);
+  }
+});

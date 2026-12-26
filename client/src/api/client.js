@@ -87,6 +87,7 @@ const handleApiError = error => {
 
   if (
     !config.suppressGlobalError &&
+    config.authGeneration === api.defaults.authGeneration &&
     error?.code === 'ERR_NETWORK' &&
     !isCanceledRequest(error) &&
     !isTimeoutError(error) &&

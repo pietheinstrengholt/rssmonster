@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const apiMocks = vi.hoisted(() => ({
   configuration: vi.fn(),
+  status: vi.fn(),
   deleteSubscription: vi.fn(),
   saveSubscription: vi.fn()
 }));
 
 vi.mock('../src/api/push.js', () => ({
   fetchPushConfiguration: apiMocks.configuration,
+  checkPushSubscription: apiMocks.status,
   deletePushSubscription: apiMocks.deleteSubscription,
   savePushSubscription: apiMocks.saveSubscription
 }));
@@ -70,9 +72,10 @@ describe('push notification subscription lifecycle', () => {
     });
   });
 
-  it('refreshes an existing browser subscription on the server', async () => {
+  it.each([true, false])('checks existing endpoint ownership without subscribing (%s)', async subscribed => {
+    apiMocks.status.mockResolvedValue({ data: { subscribed } });
     const subscription = {
-      toJSON: () => ({ endpoint: 'https://push.example/existing', keys: {} })
+      endpoint: 'https://push.example/existing'
     };
     installPushBrowser({ permission: 'granted', subscription });
     apiMocks.configuration.mockResolvedValue({
@@ -82,10 +85,11 @@ describe('push notification subscription lifecycle', () => {
     await expect(getPushNotificationState()).resolves.toMatchObject({
       available: true,
       reason: null,
-      subscribed: true,
+      subscribed,
       permission: 'granted'
     });
-    expect(apiMocks.saveSubscription).toHaveBeenCalledWith(subscription.toJSON());
+    expect(apiMocks.status).toHaveBeenCalledWith(subscription.endpoint);
+    expect(apiMocks.saveSubscription).not.toHaveBeenCalled();
   });
 
   it('creates and persists a new PushManager subscription', async () => {

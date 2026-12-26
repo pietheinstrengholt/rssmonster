@@ -7,7 +7,7 @@ import { OFFLINE_SESSION_EVENT, publishOfflineChange, sameOfflineAccount } from 
 import { articleStateActions } from '../services/articleStateActions.js';
 
 export const useOfflineReadingStore = defineStore('offlineReading', {
-  state: () => ({ account: null, profile: null, progress: null, readOnly: false, error: '', sessionId: 0, syncStatus: 'idle', pendingCount: 0, failedCount: 0, lastSync: null, syncError: '' }),
+  state: () => ({ account: null, sessionEpoch: null, profile: null, progress: null, readOnly: false, restoringCollection: false, error: '', sessionId: 0, syncStatus: 'idle', pendingCount: 0, failedCount: 0, lastSync: null, syncError: '' }),
   actions: {
     async refreshSynchronizationState() {
       if (!this.account || typeof indexedDB === 'undefined') return;
@@ -23,7 +23,9 @@ export const useOfflineReadingStore = defineStore('offlineReading', {
     synchronize(force = false) { return articleSynchronization.request(force); },
     handleSessionChange(event) {
       if (!event.detail?.remote || !sameOfflineAccount(event.detail.account, this.account)) return;
-      window.dispatchEvent(new Event('auth:expired'));
+      // A newer login has already observed this invalidation in IndexedDB.
+      if (this.sessionEpoch == null || event.detail.epoch <= this.sessionEpoch) return;
+      window.dispatchEvent(new CustomEvent('auth:expired', { detail: { remote: true } }));
     },
     setReadOnly(value) {
       this.readOnly = value;
@@ -70,15 +72,19 @@ export const useOfflineReadingStore = defineStore('offlineReading', {
       this.progress = null;
       this.error = '';
     },
-    resetSession(account = this.account) {
+    resetSession(account = this.account, localOnly = false) {
       articleSynchronization.stop();
       articleStateActions.clearSession();
-      if (account && typeof indexedDB !== 'undefined') void offlineDatabase.invalidateSession(account).then(() => publishOfflineChange(account, OFFLINE_SESSION_EVENT)).catch(error => console.error('Could not pause offline changes:', error));
+      if (!localOnly && account && typeof indexedDB !== 'undefined') {
+        void offlineDatabase.invalidateSession(account, this.sessionEpoch).then(state => {
+          if (state) publishOfflineChange(account, OFFLINE_SESSION_EVENT, { epoch: state.epoch });
+        }).catch(error => console.error('Could not pause offline changes:', error));
+      }
       const nextSessionId = this.sessionId + 1;
       this.$reset();
       this.sessionId = nextSessionId;
       setOfflineReadOnly(false);
-      if (account) void offlineReading.clearSnapshot(account).catch(error => console.error('Could not clear offline data:', error));
+      if (!localOnly && account) void offlineReading.clearSnapshot(account).catch(error => console.error('Could not clear offline data:', error));
     }
   }
 });

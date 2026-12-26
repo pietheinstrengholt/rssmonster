@@ -857,11 +857,20 @@ export default {
             if (!applied && wasOfflineReading) this.offlineReadingStore.setReadOnly(true);
             return applied;
           };
-          this.offlineReadingStore?.setReadOnly(false);
-          const applied = await refreshApplied([this.overviewStore.fetchOverviewSplit({ initial: true })]);
-          if (!acceptRefresh(applied)) return false;
-          this.overviewStore.scheduleSmartFolderCountsRefresh();
-          await this.$nextTick();
+          // Coalesce the read-only, settings and active folder watchers into one refresh.
+          const offline = this.offlineReadingStore;
+          if (offline) offline.restoringCollection = true;
+          try {
+            offline?.setReadOnly(false);
+            const applied = await refreshApplied([
+              this.overviewStore.fetchOverviewSplit({ initial: true }),
+              this.overviewStore.fetchSmartFolders()
+            ]);
+            if (!acceptRefresh(applied)) return false;
+            await this.$nextTick();
+          } finally {
+            if (offline && isCurrent()) offline.restoringCollection = false;
+          }
           if (!isCurrent()) return false;
           const feeds = refreshableFeeds(this.$refs.articleFeed);
           const refreshed = await refreshApplied(feeds.map(ref => ref.refreshArticleIds(this.selectionStore.currentSelection)));

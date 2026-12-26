@@ -984,6 +984,25 @@ describe('ArticleFeed loading races', () => {
       expect(context.paginationRequestActive).toBe(false);
     });
 
+    it.each([true, false])('rechecks a new collection blocked by the old page while visible: %s', async visible => {
+      const { context, intersect, api, response } = prepare();
+      const page = deferred();
+      api.mockReturnValueOnce(page.promise);
+      if (visible) api.mockResolvedValueOnce(response([{ id: 21 }], false));
+      intersect(true);
+      context.activeRequestId++;
+      context.resetCollectionState();
+      Object.assign(context, { hasMore: true, isLoading: false, hasLoadedContent: true,
+        usesCursorPagination: mode === 'cursor', nextCursor: 'replacement', legacyItemIds: [21] });
+      intersect(true);
+      if (!visible) intersect(false);
+      expect(api).toHaveBeenCalledOnce();
+      page.resolve(response([{ id: 1 }]));
+      await flushPromises();
+      expect(api).toHaveBeenCalledTimes(visible ? 2 : 1);
+      expect(context.articles.map(article => article.id)).toEqual(visible ? [21] : []);
+    });
+
     it('does not replay an entry received while a page is loading', async () => {
       const { intersect, api, response } = prepare();
       const page = deferred();

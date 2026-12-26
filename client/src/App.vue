@@ -342,9 +342,9 @@ export default {
       }
     },
     // This function routes session expiry through the root session cleanup flow.
-    handleAuthExpired() {
+    handleAuthExpired(event) {
       console.warn('Session expired — authentication required');
-      this.logout({ expired: true });
+      this.logout({ expired: true, remote: event?.detail?.remote === true });
     },
     async confirmEmailFromLocation() {
       const url = new URL(window.location.href);
@@ -419,7 +419,7 @@ export default {
           this.message = 'Cannot validate your session. Connect to RSSMonster and reload to sign in.';
           return;
         }
-        this.logout({ expired: true, preservePasswordReset: Boolean(this.passwordResetMode) });
+        this.logout({ expired: true, token, preservePasswordReset: Boolean(this.passwordResetMode) });
       }
     },
     // This function bootstraps the configured development user while retaining normal login fallback.
@@ -714,9 +714,12 @@ export default {
       }
     },
     // This function clears Axios, Pinia, and cookie authentication state together.
-    logout({ preservePasswordReset = false, expired = false } = {}) {
-      this.authStore.clearSession();
-      Cookies.remove('token');
+    logout({ preservePasswordReset = false, expired = false, remote = false, token = this.authStore.token } = {}) {
+      // A peer may already have signed in again while this tab was suspended.
+      const cookie = Cookies.get('token');
+      const replaced = Boolean(cookie && token && cookie !== token);
+      this.authStore.clearSession({ localOnly: remote || replaced });
+      if (!remote && !replaced) Cookies.remove('token');
 
       this.isAuthenticated = false;
       this.username = '';

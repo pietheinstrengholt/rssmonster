@@ -24,6 +24,7 @@ export async function initializeReading(auth, readOnly = false) {
   const { token, userId } = auth;
   const sessionId = ++offline.sessionId;
   const account = offlineAccount(userId);
+  offline.sessionEpoch = null;
   offline.account = account;
   offline.setReadOnly(readOnly);
   const isCurrent = () => offline.sessionId === sessionId && auth.token === token && auth.userId === userId;
@@ -36,6 +37,7 @@ export async function initializeReading(auth, readOnly = false) {
     }
     const state = await offlineDatabase.getSyncState(account);
     if (offline.sessionId !== sessionId) return;
+    offline.sessionEpoch = state.epoch;
     articleStateActions.setSession(account, state.epoch, () => offline.readOnly);
     await offline.refreshSynchronizationState();
     if (!isCurrent()) return;

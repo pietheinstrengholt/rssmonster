@@ -773,6 +773,25 @@ describe('data store overview and count behavior', () => {
     expect(schedule).toHaveBeenCalledTimes(3);
   });
 
+  it('discovers a first folder and refreshes changed definitions only for a new revision', async () => {
+    const store = createStore();
+    store.smartFoldersRevision = 'empty';
+    const folder = { id: 7, name: 'Today', query: 'unread:true', limitCount: 20 };
+    fetchSmartFolderCounts.mockResolvedValue({ data: { revision: 'new', smartFolders: [{ id: 7, ArticleCount: 12 }] } });
+    fetchSmartFolders.mockResolvedValue({ data: { revision: 'new', smartFolders: [folder] } });
+    await store.pollSmartFolderCounts();
+    expect(store.smartFolders).toEqual([{ ...folder, ArticleCount: 12 }]);
+    expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+    await store.fetchSmartFolderCounts();
+    expect(fetchSmartFolders).toHaveBeenCalledOnce();
+    useSelectionStore().setSmartFolder(folder);
+    fetchSmartFolders.mockResolvedValue({ data: { revision: 'deleted', smartFolders: [] } });
+    fetchSmartFolderCounts.mockResolvedValue({ data: { revision: 'deleted', smartFolders: [] } });
+    await store.fetchSmartFolderCounts();
+    expect(store.smartFolders).toEqual([]);
+    expect(useSelectionStore().currentSelection.smartFolderId).toBeNull();
+  });
+
   it('limits periodic count reconciliation and skips empty, pending and in-flight refreshes', async () => {
     vi.useFakeTimers();
     const store = createStore();

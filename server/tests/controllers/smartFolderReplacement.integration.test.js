@@ -30,6 +30,22 @@ describe('Smart Folder replacement', () => {
     await owner.destroy();
   });
 
+  it('reports the definition revision with counts, including scroll preference changes', async () => {
+    const folder = await SmartFolder.create({ userId: owner.id, name: 'Revision', query: 'unread:true', markAsReadOnScroll: false });
+    const counts = async () => (await request(app).get('/api/smartfolders/counts')
+      .set('Authorization', authorization()).expect(200)).body;
+    try {
+      const first = await load();
+      expect((await counts()).revision).toBe(first.revision);
+      await folder.update({ markAsReadOnScroll: true });
+      const second = await counts();
+      expect(second.revision).not.toBe(first.revision);
+      expect(second.revision).toBe((await load()).revision);
+    } finally {
+      await folder.destroy();
+    }
+  });
+
   it('retains the original folders if insertion fails after deletion', async () => {
     const original = await SmartFolder.create({ userId: owner.id, name: 'Original', query: 'unread:true' });
     SmartFolder.addHook('beforeBulkCreate', 'failReplacement', () => { throw new Error('Insertion failed'); });

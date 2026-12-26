@@ -191,6 +191,12 @@ for all expressions, including expressions shared with Smart Folders.
 | `GET` | `/api/briefing/preferences` | Get briefing preferences |
 | `PUT` | `/api/briefing/preferences` | Update briefing preferences |
 
+`GET /api/smartfolders/counts` returns `total`, `smartFolders` and the opaque
+`revision` of the definitions used to compute those counts. The revision
+covers IDs, names, queries, result limits and scroll-read settings. If it
+differs from the local revision, reload definitions before applying counts.
+A read alone does not change the revision. Existing result limits still apply.
+
 #### Saving Smart Folders
 
 Read `GET /api/smartfolders?withCounts=false` before editing. The response includes
@@ -235,6 +241,7 @@ limits, and revocation.
 | `POST` | `/api/auth/email-enrollment/resend` | Resend verification using an enrollment token |
 | `GET` | `/api/push/configuration` | Read Push availability and public VAPID key |
 | `GET` | `/api/push/subscription` | Report whether the user has any stored Push subscription |
+| `POST` | `/api/push/subscription/status` | Check body field `endpoint` for the authenticated user. Returns `{ "subscribed": true }` for a match and `{ "subscribed": false }` otherwise. Leaves ownership unchanged. |
 | `POST` | `/api/push/subscription` | Save `endpoint`, `keys`, and optional `expirationTime` from a browser subscription |
 | `DELETE` | `/api/push/subscription` | Remove the user's subscription identified by body field `endpoint` |
 

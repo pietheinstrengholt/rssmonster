@@ -115,6 +115,8 @@ window.testOfflineDatabase = async () => {
   assert(aborted && (await offlineDatabase.getActions(account)).length === 1, 'unique UUID transaction abort retains queue');
   assert((await offlineDatabase.getActions(otherUser)).length === 0, 'queue account isolation');
   const previous = await offlineDatabase.invalidateSession(account);
+  assert(await offlineDatabase.invalidateSession(account, previous.epoch - 1) === null, 'stale logout is ignored');
+  assert((await offlineDatabase.getSyncState(account)).epoch === previous.epoch, 'stale logout preserves the replacement session');
   let fenced = false;
   try { await offlineDatabase.enqueueActions(account, [assign('set-status', 'unread')], 0); } catch { fenced = true; }
   assert(fenced && previous.epoch === 1, 'logout fences old local actions');

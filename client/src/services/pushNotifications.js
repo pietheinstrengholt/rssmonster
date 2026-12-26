@@ -1,8 +1,10 @@
 import {
+  checkPushSubscription,
   deletePushSubscription,
   fetchPushConfiguration,
   savePushSubscription
 } from '../api/push.js';
+import api from '../api/client.js';
 import { isIOSDevice, isStandaloneWebApp } from './appInstallation.js';
 
 const decodeVapidPublicKey = value => {
@@ -55,17 +57,18 @@ export const getPushNotificationState = async () => {
     };
   }
 
-  if (subscription) await savePushSubscription(subscription.toJSON());
+  const subscribed = subscription && (await checkPushSubscription(subscription.endpoint)).data.subscribed;
   return {
     available: true,
     reason: null,
-    subscribed: Boolean(subscription),
+    subscribed: Boolean(subscribed),
     permission: Notification.permission,
     publicKey: configuration.publicKey
   };
 };
 
 export const subscribeToPushNotifications = async publicKey => {
+  const generation = api.defaults.authGeneration;
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') return null;
 
@@ -75,15 +78,18 @@ export const subscribeToPushNotifications = async publicKey => {
     userVisibleOnly: true,
     applicationServerKey: decodeVapidPublicKey(publicKey)
   });
+  if (generation !== api.defaults.authGeneration) return null;
   await savePushSubscription(subscription.toJSON());
   return subscription;
 };
 
 export const unsubscribeFromPushNotifications = async () => {
+  const generation = api.defaults.authGeneration;
   const subscription = await getBrowserPushSubscription();
-  if (!subscription) return false;
+  if (!subscription || generation !== api.defaults.authGeneration) return false;
 
   await deletePushSubscription(subscription.endpoint);
+  if (generation !== api.defaults.authGeneration) return false;
   await subscription.unsubscribe();
   return true;
 };

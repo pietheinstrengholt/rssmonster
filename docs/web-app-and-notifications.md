@@ -127,6 +127,12 @@ Installing the PWA alone does not enable alerts.
 The control changes to **Disable notifications** after subscribing. Opening
 RSSMonster or its Options sheet alone does not request permission.
 
+Opening Options checks whether this browser is subscribed for the signed-in
+account. On a shared browser, switching accounts leaves the existing subscription
+with its owner. Select **Restore notifications** to associate the browser with
+the current account when permission is already granted. This replaces the
+previous account's subscription on this browser.
+
 Notifications report newly arrived articles and can update the unread badge on
 supported platforms. Selecting a notification opens RSSMonster or focuses its
 existing window. Notifications can arrive while the app is closed, subject to

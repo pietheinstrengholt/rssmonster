@@ -6,10 +6,14 @@ import { useSelectionStore } from '../src/store/selection.js';
 import { useOverviewStore } from '../src/store/overview.js';
 import { getRecentSearches, saveRecentSearches } from '../src/services/recentSearches.js';
 
+import { useOfflineReadingStore } from '../src/store/offlineReading.js';
+
+const account = { apiOrigin: 'https://reader.example', userId: 7 };
 let wrapper;
 let search;
 function mountToolbar() {
   const pinia = createPinia();
+  useOfflineReadingStore(pinia).account = account;
   search = vi.spyOn(useSelectionStore(pinia), 'setSelectedSearch').mockImplementation(() => {});
   wrapper = mount(DesktopToolbar, { attachTo: document.body, global: { plugins: [pinia] } });
   return wrapper.get('input');
@@ -78,50 +82,64 @@ it('debounces examples and stores only executed valid, nonempty queries', async 
   await wrapper.get('.search-example').trigger('click');
   expect(input.element.value).toBe('title:Verstappen');
   expect(search).not.toHaveBeenCalled();
-  expect(getRecentSearches()).toEqual([]);
+  expect(getRecentSearches(account)).toEqual([]);
   await vi.advanceTimersByTimeAsync(300);
   expect(search).toHaveBeenLastCalledWith('title:Verstappen');
   await input.setValue('  tag:Monza  ');
   await input.trigger('keydown', { key: 'Enter' });
   await vi.advanceTimersByTimeAsync(300);
   expect(search).toHaveBeenCalledTimes(2);
-  expect(getRecentSearches()).toEqual(['tag:Monza', 'title:Verstappen']);
+  expect(getRecentSearches(account)).toEqual(['tag:Monza', 'title:Verstappen']);
   await input.setValue('unread:invalid');
   await vi.advanceTimersByTimeAsync(300);
   expect(search).toHaveBeenCalledTimes(2);
   await input.setValue('');
   await vi.advanceTimersByTimeAsync(300);
-  expect(getRecentSearches()).toEqual(['tag:Monza', 'title:Verstappen']);
+  expect(getRecentSearches(account)).toEqual(['tag:Monza', 'title:Verstappen']);
 });
 
 it('reuses persisted history, moves repeats first, and removes without searching', async () => {
-  saveRecentSearches(['AI', 'title:OpenAI']);
+  saveRecentSearches(account, ['AI', 'title:OpenAI']);
   const input = mountToolbar();
   await input.trigger('focus');
   await wrapper.findAll('.recent-search-select')[1].trigger('click');
   await vi.advanceTimersByTimeAsync(300);
-  expect(getRecentSearches()).toEqual(['title:OpenAI', 'AI']);
+  expect(getRecentSearches(account)).toEqual(['title:OpenAI', 'AI']);
   await wrapper.get('.recent-search-remove').trigger('click');
-  expect(getRecentSearches()).toEqual(['AI']);
+  expect(getRecentSearches(account)).toEqual(['AI']);
   await wrapper.get('.search-clear').trigger('click');
-  expect(getRecentSearches()).toEqual([]);
+  expect(getRecentSearches(account)).toEqual([]);
   expect(wrapper.text()).toContain('No recent searches yet.');
   expect(search).toHaveBeenCalledTimes(1);
 });
 
 it('bounds, trims and deduplicates history without changing internal syntax', () => {
-  expect(saveRecentSearches([' ', null, ' title:"Ada  Lovelace" ', 'AI', 'AI', 'ai'])).toEqual(['title:"Ada  Lovelace"', 'AI', 'ai']);
-  saveRecentSearches(Array.from({ length: 12 }, (_, i) => `query${i}`));
-  expect(getRecentSearches()).toHaveLength(10);
+  expect(saveRecentSearches(account, [' ', null, ' title:"Ada  Lovelace" ', 'AI', 'AI', 'ai'])).toEqual(['title:"Ada  Lovelace"', 'AI', 'ai']);
+  saveRecentSearches(account, Array.from({ length: 12 }, (_, i) => `query${i}`));
+  expect(getRecentSearches(account)).toHaveLength(10);
 });
 
 it('tolerates corrupt and unavailable browser storage', () => {
   localStorage.setItem('rssmonster.recentSearches', '{');
-  expect(getRecentSearches()).toEqual([]);
+  expect(getRecentSearches(account)).toEqual([]);
   localStorage.setItem('rssmonster.recentSearches', '{}');
-  expect(getRecentSearches()).toEqual([]);
+  expect(getRecentSearches(account)).toEqual([]);
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('unavailable'); });
-  expect(saveRecentSearches(['AI'])).toEqual(['AI']);
+  expect(saveRecentSearches(account, ['AI'])).toEqual(['AI']);
   vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('unavailable'); });
-  expect(getRecentSearches()).toEqual([]);
+  expect(getRecentSearches(account)).toEqual([]);
+});
+
+it('isolates searches by origin and account and removes unowned legacy history', async () => {
+  localStorage.setItem('rssmonster.recentSearches', '["private"]');
+  expect(getRecentSearches(account)).toEqual([]);
+  expect(localStorage.getItem('rssmonster.recentSearches')).toBeNull();
+  saveRecentSearches(account, ['mine']);
+  expect(getRecentSearches({ ...account, apiOrigin: 'https://other.example' })).toEqual([]);
+  const input = mountToolbar();
+  await input.trigger('focus');
+  expect(wrapper.text()).toContain('mine');
+  useOfflineReadingStore().account = { ...account, userId: 8 };
+  await wrapper.vm.$nextTick();
+  expect(wrapper.text()).not.toContain('mine');
 });

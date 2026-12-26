@@ -512,7 +512,7 @@ export const useOverviewStore = defineStore('overview', {
     // Catch time-based rule changes and updates made outside this browser.
     pollSmartFolderCounts() {
       const runtime = getSmartFolderCountRefreshRuntime(this);
-      if (!this.smartFolders.length || runtime.timer || this.smartFolderCountsStatus === 'loading') return;
+      if ((!this.smartFolders.length && !this.smartFoldersRevision) || runtime.timer || this.smartFolderCountsStatus === 'loading') return;
       if (runtime.lastCountRequest !== null && Date.now() - runtime.lastCountRequest < SMART_FOLDER_COUNT_POLL_MS) return;
       return this.fetchSmartFolderCounts();
     },
@@ -538,6 +538,24 @@ export const useOverviewStore = defineStore('overview', {
         const { data } = await (account ? fetchSmartFolderCountsAPI(account) : fetchSmartFolderCountsAPI());
         if (requestId !== this.smartFolderCountsRequestId) return false;
 
+        // Counts from another device can describe different queries for the same IDs.
+        if (data.revision && data.revision !== this.smartFoldersRevision) {
+          if (this.smartFoldersStatus === 'loading') {
+            this.smartFolderCountsStatus = 'idle';
+            return false;
+          }
+          const { data: definitions } = await fetchSmartFoldersAPI();
+          if (requestId !== this.smartFolderCountsRequestId) return false;
+          this.smartFoldersRevision = definitions.revision;
+          this.setSmartFolders(definitions.smartFolders);
+          this.smartFoldersStatus = 'success';
+          this.smartFoldersError = null;
+          if (definitions.revision !== data.revision) {
+            this.smartFolderCountsStatus = 'idle';
+            this.scheduleSmartFolderCountsRefresh();
+            return false;
+          }
+        }
         const countMap = new Map((data.smartFolders || []).map(folder => [folder.id, folder.ArticleCount]));
         this.smartFolders = this.smartFolders.map(folder => {
           if (progress && runtime.optimisticFolders.has(folder.id)) return folder;

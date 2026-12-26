@@ -198,6 +198,7 @@ import {
   sendDailyBriefingTest,
   updateAccountSettings
 } from '../../api/auth.js';
+import api from '../../api/client.js';
 import SettingsPageIntro from './SettingsPageIntro.vue';
 
 const getBrowserTimezone = () => {
@@ -267,7 +268,9 @@ export default {
       if (this.busy || !this.linkPassword) return;
       this.busy = true;
       try {
+        const generation = api.defaults.authGeneration;
         const result = await linkOidcAccount(this.linkPassword);
+        if (generation !== api.defaults.authGeneration) return;
         window.location.assign(result.authorizationUrl);
       } catch {
         this.message = 'Could not link the provider. Check your current password and try again.';
@@ -314,6 +317,7 @@ export default {
       this.busy = true;
       this.message = '';
       try {
+        const generation = api.defaults.authGeneration;
         const settings = await updateAccountSettings({
           email: this.email,
           password: this.password,
@@ -323,6 +327,7 @@ export default {
           emailDigestTimezone: this.emailDigestTimezone,
           emailDigestSkipWhenEmpty: this.emailDigestSkipWhenEmpty
         });
+        if (generation !== api.defaults.authGeneration) return;
         this.applySettings(settings);
         this.password = '';
         this.passwordRepeat = '';

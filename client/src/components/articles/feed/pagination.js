@@ -42,6 +42,7 @@ export function createArticleFeedPaginationState() {
     hasLoadedContent: false,
     isLoading: false,
     paginationRequestActive: false,
+    blockedCollectionId: null,
     loadMoreArmed: true,
     loadMoreIntersecting: false,
     loadMoreEntriesAfter: 0,
@@ -191,7 +192,12 @@ export const articleFeedPaginationMethods = {
     }
     // Preserve fast exit/re-entry transitions, but request at most once for the whole batch.
     if (this.paginationError || !entered || !this.loadMoreArmed) return;
-    if (this.isLoading || this.paginationRequestActive || !this.hasLoadedContent || !this.hasMore) return;
+    if (this.isLoading || !this.hasLoadedContent || !this.hasMore) return;
+    if (this.paginationRequestActive) {
+      // Only a replacement can be ready while another collection owns the page lock.
+      this.blockedCollectionId = this.activeRequestId;
+      return;
+    }
     this.loadMoreArmed = false;
     this.getContent();
   },
@@ -236,7 +242,11 @@ export const articleFeedPaginationMethods = {
       console.error('Error fetching article details:', error);
     } finally {
       this.paginationRequestActive = false;
+      const blocked = this.blockedCollectionId;
+      this.blockedCollectionId = null;
       if (requestId === this.activeRequestId) this.isLoading = false;
+      else if (blocked === this.activeRequestId && this.loadMoreIntersecting && this.loadMoreArmed
+        && !this.paginationError && this.hasLoadedContent) void this.getContent();
     }
   },
 

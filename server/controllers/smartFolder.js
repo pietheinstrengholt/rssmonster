@@ -41,13 +41,14 @@ const folderRevision = folders => createHash('sha256')
   .update(JSON.stringify(folders.map(folder => [folder.id, ...definition(folder)]).sort((a, b) => a[0] - b[0])))
   .digest('hex');
 
-const getSmartFolderCountsForUser = async (userId, folders) => {
-  const [smartFolders, userSettings, resolvedFeedIds] = await Promise.all([
-    folders ?? SmartFolder.findAll({
-      where: { userId },
-      attributes: ['id', 'name', 'query', 'limitCount'],
-      order: [['name', 'ASC']]
-    }),
+const loadDefinitions = userId => SmartFolder.findAll({
+  where: { userId },
+  attributes: ['id', ...folderFields],
+  order: [['name', 'ASC']]
+});
+
+const getSmartFolderCountsForUser = async (userId, smartFolders) => {
+  const [userSettings, resolvedFeedIds] = await Promise.all([
     Setting.findOne({
       where: { userId },
       attributes: ['minAdvertisementScore', 'minToneScore', 'minQualityScore', 'minOverallQualityScore']
@@ -101,12 +102,7 @@ const getSmartFolders = async (req, res, next) => {
 
     const withCounts = req.query?.withCounts !== 'false';
 
-    const smartFolders = await SmartFolder.findAll({
-      where: { userId },
-      attributes: ['id', 'name', 'query', 'limitCount', 'markAsReadOnScroll'],
-      order: [['name', 'ASC']]
-    });
-
+    const smartFolders = await loadDefinitions(userId);
     const revision = folderRevision(smartFolders);
     if (withCounts) {
       const counts = await getSmartFolderCountsForUser(userId, smartFolders);
@@ -133,9 +129,10 @@ const getSmartFolderCounts = async (req, res, next) => {
       return res.status(401).json({ error: 'Unauthorized: missing userId' });
     }
 
-    const smartFolders = await getSmartFolderCountsForUser(userId);
+    const definitions = await loadDefinitions(userId);
+    const smartFolders = await getSmartFolderCountsForUser(userId, definitions);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.status(200).json({ total: smartFolders.length, smartFolders });
+    res.status(200).json({ total: smartFolders.length, smartFolders, revision: folderRevision(definitions) });
   } catch (err) {
     next(err);
   }

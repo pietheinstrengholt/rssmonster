@@ -6,6 +6,7 @@ export const router = express.Router();
 
 router.get('/configuration', userMiddleware.isLoggedIn, pushController.getConfiguration);
 router.get('/subscription', userMiddleware.isLoggedIn, pushController.getSubscriptionStatus);
+router.post('/subscription/status', userMiddleware.isLoggedIn, pushController.checkSubscription);
 router.post('/subscription', userMiddleware.isLoggedIn, pushController.subscribe);
 router.delete('/subscription', userMiddleware.isLoggedIn, pushController.unsubscribe);
 

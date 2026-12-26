@@ -814,6 +814,7 @@ import { validateSearchQuery } from '../../services/queryValidation.js';
 import { getThemeMode } from '../../services/theme.js';
 import AppDropdown from '../shared/AppDropdown.vue';
 import SearchDropdown from './SearchDropdown.vue';
+import { useOfflineReadingStore } from '../../store/offlineReading.js';
 import { getRecentSearches, saveRecentSearches } from '../../services/recentSearches.js';
 
 const SEARCH_DEBOUNCE_DELAY = 300;
@@ -840,7 +841,7 @@ export default {
     return {
       isCompactSearchOpen: false,
       isSearchDropdownOpen: false,
-      recentSearches: getRecentSearches(),
+      recentSearches: [],
       searchDebounceTimer: null,
       selectedThemeMode: getThemeMode(),
       statusOptions: ARTICLE_STATUS_OPTIONS,
@@ -860,11 +861,11 @@ export default {
       this.debounceSearchEvent();
     },
     removeSearch(query) {
-      this.recentSearches = saveRecentSearches(this.recentSearches.filter(item => item !== query));
+      this.recentSearches = saveRecentSearches(this.offlineReadingStore.account, this.recentSearches.filter(item => item !== query));
       this.$refs.searchInput.focus();
     },
     clearSearches() {
-      this.recentSearches = saveRecentSearches([]);
+      this.recentSearches = saveRecentSearches(this.offlineReadingStore.account, []);
       this.$refs.searchInput.focus();
     },
     dismissSearch() {
@@ -915,7 +916,7 @@ export default {
         const { valid } = validateSearchQuery(this.uiStore.searchQuery);
         if (valid) {
           this.selectionStore.setSelectedSearch(this.uiStore.searchQuery);
-          this.recentSearches = saveRecentSearches([this.uiStore.searchQuery, ...this.recentSearches]);
+          this.recentSearches = saveRecentSearches(this.offlineReadingStore.account, [this.uiStore.searchQuery, ...this.recentSearches]);
         }
       }
     },
@@ -979,6 +980,13 @@ export default {
     document.removeEventListener('pointerdown', this.handleSearchOutsideClick);
   },
   watch: {
+    'offlineReadingStore.account': {
+      immediate: true,
+      handler(account) {
+        clearTimeout(this.searchDebounceTimer);
+        this.recentSearches = getRecentSearches(account);
+      }
+    },
     // This function keeps the selected toolbar option in sync with saved settings.
     'uiStore.themeMode': function(themeMode) {
       if (themeMode) {
@@ -987,7 +995,7 @@ export default {
     }
   },
   computed:{
-    ...mapStores(useSelectionStore, useUiStore),
+    ...mapStores(useSelectionStore, useUiStore, useOfflineReadingStore),
     // This computed field routes shared search changes through the store action contract.
     searchQuery: {
       get() {
