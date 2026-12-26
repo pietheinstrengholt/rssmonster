@@ -508,6 +508,28 @@ describe('ArticleListView high-impact decision coverage', () => {
     context.selectionStore.effectiveMarkAsReadOnScroll = false;
   });
 
+  it('keeps global peer counts separate from filtered and offline snapshots', () => {
+    const currentSelection = { status: 'unread', categoryId: '%', feedId: '%' };
+    const context = {
+      selectionStore: { currentSelection },
+      overviewStore: { hasOverviewCounts: true, unreadCount: 548 },
+      offlineReadingStore: { readOnly: false },
+      totalCount: 897,
+      articles: []
+    };
+    const summary = () => compute(ArticleFeed, 'collectionSummary', context);
+    expect(summary()).toMatchObject({ liveUnreadCount: 548, totalCount: 897 });
+    for (const filter of [{ tag: 'news' }, { search: 'title:news' }, { smartFolderId: 37 }, { categoryId: 1 }, { feedId: 2 }]) {
+      context.selectionStore.currentSelection = { ...currentSelection, ...filter };
+      expect(summary().liveUnreadCount).toBeNull();
+    }
+    context.selectionStore.currentSelection = currentSelection;
+    context.loadedSelection = { publishedAfter: '2026-01-01' };
+    expect(summary().liveUnreadCount).toBeNull();
+    context.offlineReadingStore.readOnly = true;
+    expect(summary().liveUnreadCount).toBeUndefined();
+  });
+
   it('derives layout-specific progress before crossing the layout boundary', () => {
     const context = {
       offlineReadingStore: { readOnly: false },
@@ -528,7 +550,7 @@ describe('ArticleListView high-impact decision coverage', () => {
     };
 
     expect(compute(ArticleFeed, 'collectionSummary', context)).toEqual({
-      status: 'unread', selectedTag: '', unreadCount: 4, sourceCount: 2, totalCount: 21
+      status: 'unread', selectedTag: '', unreadCount: 4, liveUnreadCount: null, sourceCount: 2, totalCount: 21
     });
     expect(compute(ArticleFeed, 'streamCollectionProgress', context).hasReachedEnd).toBe(true);
     expect(compute(ArticleFeed, 'readerCollectionProgress', context).hasReachedEnd).toBe(false);

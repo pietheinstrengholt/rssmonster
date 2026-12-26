@@ -161,6 +161,15 @@ describe('AppShell lifecycle', () => {
     expect(context.getOverview).toHaveBeenCalledWith(false);
   });
 
+  it('refreshes peer counts on foreground even without badge support', async () => {
+    const context = createLifecycleContext();
+    context.overviewStore = { hasOverviewCounts: true, fetchOverviewCounts: vi.fn() };
+    await context.handleOverviewVisibilityChange();
+    expect(context.overviewStore.fetchOverviewCounts).toHaveBeenCalledWith({
+      background: true, checkArrivals: false, checkFolders: true
+    });
+  });
+
   it('checks for stale Smart Folder counts on online overview polls only', () => {
     vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
     const context = createLifecycleContext();

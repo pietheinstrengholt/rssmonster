@@ -64,7 +64,7 @@
       </div>
     </div>
     <!-- Mobile events -->
-    <app-mobile-menu-overlay v-if="isDesktopShell === false" :mobile="mobile" @mobile="mobileClick" @refresh="refreshFeeds"></app-mobile-menu-overlay>
+    <app-mobile-menu-overlay v-if="isDesktopShell === false" :mobile="mobile" @mobile="mobileClick" @refresh="refreshFeeds" @open-settings="openSettings"></app-mobile-menu-overlay>
     <app-settings
       v-if="showSettingsModal"
       :initial-section="settingsSection"
@@ -545,8 +545,8 @@ export default {
       this.closeSettings();
       void this.$nextTick(() => this.$refs.articleFeed?.openExampleArticle(articleId));
     },
-    openSettings() {
-      this.settingsSection = 'welcome';
+    openSettings(section = 'welcome') {
+      this.settingsSection = section;
       this.settingsInterestId = null;
       this.settingsReturnFocusTo = document.activeElement;
       this.showSettingsModal = true;
@@ -688,11 +688,11 @@ export default {
         this.startOverviewPolling();
       }
       if (!document.hidden && this.overviewStore?.hasOverviewCounts && !this.offlineReadingStore?.readOnly &&
-          navigator.onLine !== false && typeof navigator.setAppBadge === 'function') {
+          navigator.onLine !== false) {
         const previous = this.overviewStore.unreadCount;
-        const refreshed = await this.overviewStore.fetchOverviewCounts({ background: true, checkArrivals: false });
+        const refreshed = await this.overviewStore.fetchOverviewCounts({ background: true, checkArrivals: false, checkFolders: true });
         // A push may have changed the icon even when the page count stays the same.
-        if (refreshed && !this.isUnmounting && previous === this.overviewStore.unreadCount) await this.setBadge(previous);
+        if (refreshed && !this.isUnmounting && typeof navigator.setAppBadge === 'function' && previous === this.overviewStore.unreadCount) await this.setBadge(previous);
       }
     },
     // This function stops overview polling for the app shell instance.

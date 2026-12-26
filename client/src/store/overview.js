@@ -348,7 +348,7 @@ export const useOverviewStore = defineStore('overview', {
 
         this.updateOverviewStructure(data, { initial, forceUpdate });
         this.overviewStructureStatus = 'success';
-        const countsRequest = this.fetchOverviewCounts({ initial, forceUpdate });
+        const countsRequest = this.fetchOverviewCounts({ initial, forceUpdate, checkFolders: !initial && !forceUpdate });
         // Initial Briefing content must wait until its server-owned filters stabilize selection.
         if (initial && selectionStore.currentSelection.status === 'briefing') {
           await countsRequest;
@@ -534,10 +534,10 @@ export const useOverviewStore = defineStore('overview', {
     },
 
     // Catch time-based rule changes and updates made outside this browser.
-    pollSmartFolderCounts() {
+    pollSmartFolderCounts(countsChanged = false) {
       const runtime = getSmartFolderCountRefreshRuntime(this);
       if ((!this.smartFolders.length && !this.smartFoldersRevision) || runtime.timer || this.smartFolderCountsStatus === 'loading') return;
-      if (runtime.lastCountRequest !== null && Date.now() - runtime.lastCountRequest < SMART_FOLDER_COUNT_POLL_MS) return;
+      if (!countsChanged && runtime.lastCountRequest !== null && Date.now() - runtime.lastCountRequest < SMART_FOLDER_COUNT_POLL_MS) return;
       return this.fetchSmartFolderCounts();
     },
 
@@ -722,7 +722,7 @@ export const useOverviewStore = defineStore('overview', {
     },
 
     // This action refreshes overview counts while preserving the last successful snapshot.
-    async fetchOverviewCounts({ progress = false, initial = false, forceUpdate = false, background = false, reconciling = false, checkArrivals = true } = {}) {
+    async fetchOverviewCounts({ progress = false, initial = false, forceUpdate = false, background = false, reconciling = false, checkArrivals = true, checkFolders = false } = {}) {
       clearTimeout(getSmartFolderCountRefreshRuntime(this).overviewTimer);
       const requestId = ++this.overviewCountsRequestId;
       const selectionStore = useSelectionStore();
@@ -741,7 +741,10 @@ export const useOverviewStore = defineStore('overview', {
         if (requestId !== this.overviewCountsRequestId) return false;
 
         if (!progress) getSmartFolderCountRefreshRuntime(this).localReads.clear();
+        // Independent clients cannot broadcast their writes to this device.
+        const countsChanged = checkFolders && this.hasOverviewCounts && COUNT_FIELDS.some(field => data[field] !== this[field]);
         this.updateOverviewCounts(data, { initial, forceUpdate, background, checkArrivals });
+        if (countsChanged) void this.pollSmartFolderCounts(true);
         this.overviewCountsStatus = 'success';
         return true;
       } catch (error) {

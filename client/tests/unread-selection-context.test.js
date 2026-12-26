@@ -104,6 +104,19 @@ afterEach(() => {
 });
 
 describe('UnreadSelectionContext', () => {
+  it('distinguishes the live unread count from the retained list, including zero', async () => {
+    const stores = createStore();
+    wrapper = mount(UnreadSelectionContext, {
+      props: { articleCount: 897, sourceCount: 41, liveUnreadCount: 548 },
+      global: { plugins: [stores.pinia] }
+    });
+    expect(wrapper.text()).toContain('548 unread · 897 in this list');
+    await wrapper.setProps({ liveUnreadCount: 0 });
+    expect(wrapper.text()).toContain('0 unread · 897 in this list');
+    await wrapper.setProps({ liveUnreadCount: null });
+    expect(wrapper.text()).toContain('897 articles from 41 sources');
+  });
+
   it.each(['read', 'openedOriginal', 'hot', 'saved'])('marks the %s context for mobile hiding unless it contains actions', async status => {
     const stores = createStore();
     stores.selectionStore.currentSelection.status = status;

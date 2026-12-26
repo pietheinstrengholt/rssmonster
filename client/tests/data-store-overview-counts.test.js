@@ -850,6 +850,24 @@ describe('data store overview and count behavior', () => {
     expect(useSelectionStore().currentSelection.smartFolderId).toBeNull();
   });
 
+  it('refreshes folders inside the poll interval only when the overview changes', async () => {
+    const store = createStore();
+    store.smartFolders = [{ id: 1 }];
+    fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [{ id: 1, ArticleCount: 13 }] } });
+    await store.fetchOverviewCounts({ initial: true });
+    await store.pollSmartFolderCounts();
+    await store.fetchOverviewSplit();
+    await flushPromises();
+    expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+
+    fetchOverviewCounts.mockResolvedValue({ data: createOverview({ unreadCount: 0 }) });
+    fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [{ id: 1, ArticleCount: 0 }] } });
+    await store.fetchOverviewSplit();
+    await flushPromises();
+    expect(fetchSmartFolderCounts).toHaveBeenCalledTimes(2);
+    expect(store.smartFolders[0].ArticleCount).toBe(0);
+  });
+
   it('limits periodic count reconciliation and skips empty, pending and in-flight refreshes', async () => {
     vi.useFakeTimers();
     const store = createStore();

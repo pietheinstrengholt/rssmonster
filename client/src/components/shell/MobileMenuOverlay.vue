@@ -74,6 +74,12 @@
           </div>
         </section>
 
+        <section class="options-section" aria-label="Offline">
+          <button type="button" class="options-action-button options-action-button--neutral" @click="openOfflineReading">
+            Offline reading
+          </button>
+        </section>
+
         <section class="options-section" aria-labelledby="refresh-options-heading">
           <div class="options-section-header">
             <span class="options-section-number" aria-hidden="true"><BootstrapIcon icon="arrow-clockwise" /></span>
@@ -590,6 +596,11 @@ export default {
     },
     emitClickEvent(eventType, value) {
       this.$emit(eventType, value);
+    },
+    openOfflineReading() {
+      this.emitClickEvent('mobile', null);
+      // Let the sheet restore focus to the toolbar before Settings records its opener.
+      this.$nextTick(() => this.$emit('open-settings', 'offlineReading'));
     },
     showNewFeed() {
       this.emitClickEvent("mobile", null);

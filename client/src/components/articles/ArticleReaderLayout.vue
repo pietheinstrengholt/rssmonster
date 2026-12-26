@@ -51,7 +51,8 @@
           <div class="article-list-bulk-title">
             <BootstrapIcon :icon="selectionIcon" context="control" aria-hidden="true" />
             <span :title="selectionTitle">{{ selectionTitle }}</span>
-            <span class="article-list-bulk-count">· {{ totalCount.toLocaleString() }} {{ totalCount === 1 ? 'article' : 'articles' }}</span>
+            <span v-if="collectionSummary.liveUnreadCount != null && collectionSummary.liveUnreadCount !== totalCount" class="article-list-bulk-count">· {{ collectionSummary.liveUnreadCount.toLocaleString() }} unread · {{ totalCount.toLocaleString() }} in this list</span>
+            <span v-else class="article-list-bulk-count">· {{ totalCount.toLocaleString() }} {{ totalCount === 1 ? 'article' : 'articles' }}</span>
           </div>
 
           <div class="article-list-bulk-controls">

@@ -232,9 +232,14 @@ export default {
     // Groups the stable collection labels and counts rendered by either layout.
     collectionSummary() {
       if (this.offlineReadingStore.readOnly) return { status: '%', selectedTag: null, sourceCount: new Set(this.articles.map(article => article.feedId)).size, unreadCount: this.articles.filter(article => article.status === 'unread').length, totalCount: this.articles.length };
+      const selection = this.selectionStore.currentSelection;
+      const liveUnread = selection.status === 'unread' && !selection.search && !selection.tag &&
+        selection.smartFolderId == null && selection.categoryId === '%' && selection.feedId === '%' &&
+        !usesSnapshotReadScope(this.loadedSelection, this.showingNewOnly) && this.overviewStore.hasOverviewCounts;
       return {
-        status: this.selectionStore.currentSelection.status,
-        selectedTag: this.selectionStore.currentSelection.tag,
+        status: selection.status,
+        selectedTag: selection.tag,
+        liveUnreadCount: liveUnread ? this.overviewStore.unreadCount : null,
         unreadCount: this.currentViewUnreadCount,
         remainingFolderMatches: this.remainingFolderMatches,
         sourceCount: this.currentViewSourceCount,

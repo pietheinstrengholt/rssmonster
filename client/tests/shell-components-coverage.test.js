@@ -434,6 +434,15 @@ describe('MobileToolbar behavior coverage', () => {
 });
 
 describe('MobileMenuOverlay behavior coverage', () => {
+  it('closes Options before opening offline settings', async () => {
+    createStores();
+    const wrapper = mountMobileMenu();
+    await wrapper.findAll('button').find(button => button.text() === 'Offline reading').trigger('click');
+    expect(wrapper.emitted('mobile')).toEqual([[null]]);
+    expect(wrapper.emitted('open-settings')).toEqual([['offlineReading']]);
+    wrapper.unmount();
+  });
+
   it('syncs body state and routes menu actions before delayed close events', async () => {
     vi.useFakeTimers();
     const stores = createStores();

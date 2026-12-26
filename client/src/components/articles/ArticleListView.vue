@@ -29,6 +29,7 @@
           :headline-mode="useRefinedTopbars"
           v-if="showSelectionContext"
           :article-count="collectionSummary.totalCount ?? currentViewUnreadCount"
+          :live-unread-count="collectionSummary.liveUnreadCount"
           :source-count="currentViewSourceCount ?? 0"
           :oldest-published-at="collectionSummary.oldestPublishedAt"
           :articles="renderedArticles"

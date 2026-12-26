@@ -4,7 +4,10 @@
       <div class="unread-selection-context__summary">
         <span v-if="!readerMode" class="unread-selection-context__meta">
           <BootstrapIcon v-if="headlineMode" icon="file-earmark-text" context="control" class="unread-selection-context__icon" aria-hidden="true" />
-          <span><span class="unread-selection-context__meta-prefix">Based on </span><strong>{{ articleCount.toLocaleString() }}</strong> {{ articleCount === 1 ? 'article' : 'articles' }} from <strong>{{ sourceCount.toLocaleString() }}</strong> {{ sourceCount === 1 ? 'source' : 'sources' }}</span>
+          <span v-if="liveUnreadCount != null && liveUnreadCount !== articleCount">
+            <strong>{{ liveUnreadCount.toLocaleString() }}</strong> unread · <strong>{{ articleCount.toLocaleString() }}</strong> in this list
+          </span>
+          <span v-else><span class="unread-selection-context__meta-prefix">Based on </span><strong>{{ articleCount.toLocaleString() }}</strong> {{ articleCount === 1 ? 'article' : 'articles' }} from <strong>{{ sourceCount.toLocaleString() }}</strong> {{ sourceCount === 1 ? 'source' : 'sources' }}</span>
         </span>
         <div v-if="selectionStore.currentSelection.status === 'unread'" class="unread-selection-context__date-group">
           <span class="unread-selection-context__divider" aria-hidden="true"></span>
@@ -76,6 +79,7 @@ export default {
   components: { AppDropdown, SaveCurrentViewSmartFolder },
   props: {
     articleCount: { type: Number, required: true },
+    liveUnreadCount: { type: Number, default: null },
     sourceCount: { type: Number, required: true },
     oldestPublishedAt: { type: [String, Date], default: null },
     headlineMode: { type: Boolean, default: false },
