@@ -1,3 +1,4 @@
+import { retryAfterMs } from './retryAfter.js';
 import { ACTION_BATCH_LIMIT, offlineDatabase } from './offlineDatabase.js';
 import { withOfflineAccountLease, publishOfflineChange } from './offlineCoordination.js';
 import { syncArticleActions } from '../api/articles.js';
@@ -37,6 +38,11 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
     if (running) { requestedDuringRun = true; return running; }
     if (!session || navigator.onLine === false) return Promise.resolve(false);
     const captured = session;
+    // New assignments and forced replay must not cancel the server's cooldown.
+    if (captured.retryAt > Date.now()) {
+      later(captured.retryAt - Date.now());
+      return Promise.resolve(false);
+    }
     window.clearTimeout(timer);
     timer = null;
     const run = async () => {
@@ -46,6 +52,13 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
         captured.needsReconciliation ||= Boolean(syncState.needsReconciliation);
         if (!current(captured)) return false;
         if (!pending.length && !captured.needsReconciliation) return false;
+        // A different tab may have persisted the cooldown while holding the lease.
+        const first = pending[0];
+        if (first?.errorCode === 'SYNC_THROTTLED' && first.nextAttemptAt > Date.now()) {
+          captured.retryAt = first.nextAttemptAt;
+          later(first.nextAttemptAt - Date.now());
+          return false;
+        }
         captured.onStatus('synchronizing');
         const identity = await validate(captured.token);
         if (!current(captured)) return false;
@@ -81,9 +94,12 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
               }
             } catch (error) {
               if (!current(captured)) return false;
-              const guidance = Number(error.response?.headers?.['retry-after']);
-              const delay = Math.max(backoff(Math.max(...actions.map(action => action.attempts))), Number.isFinite(guidance) ? guidance * 1000 : Date.parse(error.response?.headers?.['retry-after']) - Date.now() || 0);
-              await database.retryActions(captured.account, lease, actions, Date.now() + delay, error.code || 'SYNC_NETWORK_ERROR');
+              const delay = Math.max(backoff(Math.max(...actions.map(action => action.attempts))), retryAfterMs(error));
+              const retryAt = Date.now() + delay;
+              const throttled = error.response?.status === 429;
+              if (throttled) captured.retryAt = retryAt;
+              await database.retryActions(captured.account, lease, actions, retryAt,
+                throttled ? 'SYNC_THROTTLED' : error.code || 'SYNC_NETWORK_ERROR');
               if (error.response?.status === 401 || error.response?.status === 403) throw error;
               captured.onStatus('pending', error.message);
               later(Math.max(1000, delay));
@@ -142,7 +158,9 @@ export const createArticleSynchronization = ({ database = offlineDatabase, send 
           window.dispatchEvent(new Event('auth:expired'));
         } else {
           captured.onStatus('pending', error.message);
-          later(backoff(++failures));
+          const delay = Math.max(backoff(++failures), retryAfterMs(error));
+          if (error.response?.status === 429) captured.retryAt = Date.now() + delay;
+          later(delay);
         }
         return false;
       }

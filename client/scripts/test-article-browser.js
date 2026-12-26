@@ -184,7 +184,7 @@ async function testReading() {
     for (const tab of [page, peer]) {
       const titles = tab === peer ? ['Unread', 'Everything', 'Limited', 'News', 'Benchmark'] : ['Unread', 'Everything', 'Limited', 'News'];
       for (const title of titles) {
-        const expected = title === 'Limited' ? Math.min(50, remaining) : remaining;
+        const expected = title === 'Limited' && remaining >= 50 ? '50\\+' : remaining;
         const row = tab.locator('.sidebar-scroll button').filter({ has: tab.getByText(title, { exact: true }) });
         await row.locator('.sidebar-count-value').filter({ hasText: new RegExp('^' + expected + '(/' + total + ')?$') }).waitFor();
       }

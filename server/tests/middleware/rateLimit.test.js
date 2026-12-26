@@ -29,7 +29,7 @@ const createTestApp = ({ apiLimit = 2, mcpLimit = 1, articleInteractionLimit = 4
   app.get('/rss', (_req, res) => res.send('ok'));
   app.get('/mcp', (_req, res) => res.json({ ok: true }));
 
-  app.use('/api/articles', (_req, res) => res.json({ ok: true }));
+  app.use(['/api/manager', '/api/smartfolders', '/api/auth', '/api/articles'], (_req, res) => res.json({ ok: true }));
 
   return app;
 };
@@ -61,6 +61,19 @@ describe('rate limiting middleware', () => {
     await request(app).post('/api/articles/markasseen/123').expect(200);
     const limited = await request(app).post('/api/articles/marktounread/123').expect(429);
     expect(limited.headers).toHaveProperty('retry-after');
+  });
+
+  it('shares the bounded reading allowance across replay, observations and count refreshes', async () => {
+    const app = createTestApp({ apiLimit: 1 });
+    await request(app).post('/api/auth/validate').expect(200);
+    await request(app).post('/api/auth/validate').expect(429);
+    await request(app).post('/api/articles/sync-actions').expect(200);
+    await request(app).post('/api/articles/observations').expect(200);
+    await request(app).post('/api/manager/overview-counts').expect(200);
+    await request(app).get('/api/smartfolders/counts?refreshedAt=1').expect(200);
+    const limited = await request(app).post('/api/articles/sync-actions').expect(429);
+    expect(limited.headers['access-control-expose-headers']).toMatch(/retry-after/i);
+    expect(limited.headers['retry-after']).toBeDefined();
   });
 
   it('does not spend the general allowance on reading interactions', async () => {

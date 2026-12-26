@@ -432,6 +432,13 @@ Online read transitions, including Event reads, share the snapshot/replay lease.
 Attention-only requests can run during synchronization. They check the account
 epoch and apply only the Article ID, first-seen time and attention bucket, so a
 delayed observation cannot replace a newer read or saved choice.
+The session keeps the longest exposure per Article in memory, sends at most
+25 observations per request and retains up to 500 pending Articles. A full
+backlog evicts the oldest entry. Transient errors, including HTTP 429, permit
+up to three attempts. A session change discards outstanding observations.
+Before forward virtualization recycles rows, queued intersection records
+for the current collection are processed. Unseen overscan alone never
+qualifies an Article as read.
 Online duplicate-row controls retain their legacy endpoints. If a canonical explicit
 read request loses connectivity or receives a server failure before offline mode
 activates, only its explicit read assignment is queued; observations and Event
@@ -494,7 +501,11 @@ ordered actions, acknowledges receipt outcomes atomically, preserves newer inten
 then refreshes authoritative overview and Smart Folder counts. Only successful
 reconciliation with no remaining retryable actions advances `lastSync`. Ambiguous requests
 retain their UUID and payload with exponential backoff/jitter (up to five minutes)
-and server Retry-After guidance. Startup, local actions, reconnect/recovery,
+and server Retry-After guidance. A 429 during validation, replay or final
+count reconciliation defers replay even if more Articles are read. Throttled
+writes persist their retry deadline for other tabs. Concurrent count readers
+share the same 429 guidance when they joined before dispatch.
+Startup, local actions, reconnect/recovery,
 foreground, existing polling and manual refresh trigger replay. An IndexedDB lease
 and epoch fence serialize replay and snapshot activation across tabs.
 Where Web Locks are available, the writer holds an exclusive lock for

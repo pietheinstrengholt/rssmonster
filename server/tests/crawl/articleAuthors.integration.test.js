@@ -65,6 +65,17 @@ describe('author persistence and filtering', () => {
     feed = await db.Feed.create({ userId: user.id, categoryId: category.id, feedName: 'Authors', url: 'https://publisher.test/feed' });
   });
   afterAll(async () => { if (user) await user.destroy(); });
+  it.each([0, 2])('persists revisions with %i hotlinks without changing read or saved state', async hotlinks => {
+    const candidate = async authors => (await buildArticleCandidate({
+      feed, entry: { ...parse(json(authors).replace('42', 'revision-' + hotlinks)), title: 'Revision ' + hotlinks }
+    })).articleData;
+    const { article } = await saveArticle(feed, await candidate([{ name: 'Initial' }]), { tags: [] }, { status: 'read', savedInd: 1 });
+    const plan = await updateArticle(feed, await candidate([{ name: 'Updated' }]));
+    await applyArticleUpdate({ updatePlan: plan, userId: user.id, derivedValues: { hotInd: hotlinks > 0, hotlinks } });
+    expect(await article.reload()).toMatchObject({
+      author: 'Updated', hotInd: hotlinks ? 1 : 0, hotlinks, status: 'read', savedInd: 1
+    });
+  });
   it('keeps structured and searchable bylines synchronized during revisions', async () => {
     const candidate = async authors => (await buildArticleCandidate({ feed, entry: parse(json(authors)) })).articleData;
     const initial = await candidate(people);

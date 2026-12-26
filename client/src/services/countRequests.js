@@ -11,11 +11,15 @@ const collectParticipants = async (channel, fetch) => {
   await new Promise(resolve => setTimeout(resolve, 45));
   channel.onmessage = null;
   let response;
+  let throttled;
   try {
     response = await fetch();
     return response;
+  } catch (error) {
+    if (error.response?.status === 429) throttled = { 'retry-after': error.response.headers?.['retry-after'] };
+    throw error;
   } finally {
-    if (participants.length) channel.postMessage({ participants, data: response?.data });
+    if (participants.length) channel.postMessage({ participants, data: response?.data, throttled });
   }
 };
 
@@ -25,7 +29,7 @@ const follow = channel => new Promise(resolve => {
   channel.onmessage = ({ data }) => {
     if (!data.participants?.includes(join)) return;
     clearTimeout(timer);
-    resolve(data.data);
+    resolve(data);
   };
   channel.postMessage({ join });
 });
@@ -47,8 +51,14 @@ export async function requestCounts(account, scope, request) {
           dispatched = true;
           return await collectParticipants(channel, fetch);
         }
-        const data = await follow(channel);
-        if (data != null) return { data };
+        const result = await follow(channel);
+        if (result?.throttled) {
+          dispatched = true;
+          throw Object.assign(new Error('Count requests are rate limited.'), {
+            response: { status: 429, headers: result.throttled }
+          });
+        }
+        if (result?.data != null) return { data: result.data };
       } finally {
         channel.close();
       }

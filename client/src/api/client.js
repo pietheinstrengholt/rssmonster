@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { retryAfterMs } from '../services/retryAfter.js';
 
 export const CONNECTIVITY_ERROR_EVENT = 'app:connectivity-error';
 
@@ -19,11 +20,29 @@ const api = axios.create({
 let offlineReadOnly = false;
 export const setOfflineReadOnly = value => { offlineReadOnly = value; };
 
+// Rate limits are per IP. Share only the endpoint and deadline, never credentials
+// or response data. A later caller still owns its retry and account checks.
+const readingPaths = new Set(['/auth/validate', '/articles/sync-actions', '/articles/observations',
+  '/manager/overview-counts', '/smartfolders/counts']);
+const deadlines = new Map();
+const cooldowns = typeof window !== 'undefined' && typeof BroadcastChannel !== 'undefined'
+  ? new BroadcastChannel('rssmonster-reading-limits:' + API_BASE_URL) : null;
+const rememberDeadline = ({ url, until }) => {
+  if (readingPaths.has(url) && Number.isFinite(until) && until > (deadlines.get(url) || 0)) deadlines.set(url, until);
+};
+if (cooldowns) cooldowns.onmessage = ({ data }) => rememberDeadline(data);
+
 // Unsupported offline operations stay blocked. Replay validates the account first.
 api.interceptors.request.use(config => {
   const authenticatedReplay = config.allowOfflineSync && config.url === '/articles/sync-actions';
   if ((offlineReadOnly || navigator.onLine === false) && !config.url.includes('/auth/validate') && !(authenticatedReplay && navigator.onLine !== false)) {
     return Promise.reject(new axios.AxiosError('This action requires a connection to RSSMonster.', 'ERR_OFFLINE', config));
+  }
+  const remaining = deadlines.get(config.url) - Date.now();
+  if (remaining > 0 && (config.url !== '/auth/validate' || config.data?.identityOnly)) {
+    return Promise.reject(new axios.AxiosError('Too many requests. Please try again later.', 'ERR_THROTTLED', config, null, {
+      status: 429, headers: { 'retry-after': String(Math.ceil(remaining / 1000)) }
+    }));
   }
   return config;
 });
@@ -84,6 +103,13 @@ const handleApiError = error => {
   const config = error?.config || {};
   const status = error?.response?.status;
   const url = config.url || '';
+
+  if (status === 429 && error.code !== 'ERR_THROTTLED' && readingPaths.has(url) &&
+    config.authGeneration === api.defaults.authGeneration) {
+    const deadline = { url, until: Date.now() + retryAfterMs(error) };
+    rememberDeadline(deadline);
+    cooldowns?.postMessage(deadline);
+  }
 
   if (
     !config.suppressGlobalError &&

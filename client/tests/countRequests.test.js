@@ -46,3 +46,12 @@ it('does not dispatch under a replacement session while collecting peers', async
     expect(fetch).not.toHaveBeenCalled();
   } finally { headers.Authorization = previous; }
 });
+
+it('shares throttling guidance instead of dispatching a redundant request from a waiting tab', async () => {
+  mockTabs();
+  const response = { status: 429, headers: { 'retry-after': '60' } };
+  const fetch = vi.fn().mockRejectedValue({ response });
+  const result = await Promise.allSettled([requestCounts(account, 'folders', fetch), requestCounts(account, 'folders', fetch)]);
+  expect(fetch).toHaveBeenCalledOnce();
+  for (const outcome of result) expect(outcome).toMatchObject({ status: 'rejected', reason: { response } });
+});

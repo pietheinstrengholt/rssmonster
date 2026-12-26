@@ -290,3 +290,23 @@ it('ignores a delayed network failure after a new session starts', async () => {
   await expect(request).rejects.toMatchObject({ code: 'ERR_NETWORK' });
   expect(events).not.toHaveBeenCalledWith(expect.objectContaining({ type: CONNECTIVITY_ERROR_EVENT }));
 });
+
+it('suppresses repeat reading requests until Retry-After expires without blocking unrelated endpoints', async () => {
+  vi.useFakeTimers();
+  try {
+    setAuthToken('session');
+    const adapter = vi.fn(resolveResponse()).mockImplementationOnce(config =>
+      Promise.reject(new axios.AxiosError('Limited', 'ERR_BAD_REQUEST', config, {}, {
+        status: 429, headers: { 'retry-after': '5' }
+      })));
+    const observations = () => api.post('/articles/observations', {}, { adapter });
+    await expect(observations()).rejects.toMatchObject({ response: { status: 429 } });
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(observations()).rejects.toMatchObject({ response: { status: 429, headers: { 'retry-after': '3' } } });
+    await api.get('/setting', { adapter });
+    expect(adapter).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(3000);
+    await observations();
+    expect(adapter).toHaveBeenCalledTimes(3);
+  } finally { vi.useRealTimers(); }
+});

@@ -267,3 +267,27 @@ it('orders overlapping original clicks and bulk updates and publishes authoritat
     window.removeEventListener('offline:state-changed', capture);
   }
 });
+
+it('defers throttled observations, keeps the strongest exposure and cancels retries on account change', async () => {
+  vi.useFakeTimers();
+  try {
+    articleStateActions.setSession({ userId: 1 }, 0);
+    const throttled = { response: { status: 429, headers: { 'retry-after': new Date(Date.now() + 30000).toUTCString() } } };
+    const send = vi.fn().mockRejectedValueOnce(throttled).mockResolvedValue({ data: { articles: [] } });
+    articleStateActions.queueObservation({ articleId: 1, visibleSeconds: 7 }, send);
+    await articleStateActions.flushObservations();
+    articleStateActions.queueObservation({ articleId: 1, visibleSeconds: 2 }, send);
+    articleStateActions.queueObservation({ articleId: 2, visibleSeconds: 5 }, send);
+    await vi.advanceTimersByTimeAsync(29000);
+    expect(send).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenLastCalledWith([{ articleId: 1, visibleSeconds: 7 }, { articleId: 2, visibleSeconds: 5 }]);
+    send.mockRejectedValueOnce(throttled);
+    articleStateActions.queueObservation({ articleId: 3, visibleSeconds: 4 }, send);
+    await articleStateActions.flushObservations();
+    articleStateActions.setSession({ userId: 2 }, 0);
+    await vi.runAllTimersAsync();
+    expect(send).toHaveBeenCalledTimes(3);
+  } finally { vi.useRealTimers(); }
+});

@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { retryAfterMs } from '../services/retryAfter.js';
 import {
   saveSmartFolders as saveSmartFoldersAPI,
   fetchSmartFolders as fetchSmartFoldersAPI,
@@ -43,6 +44,17 @@ const getSmartFolderCountRefreshRuntime = ({ $state }) => {
 
   return smartFolderCountRefreshRuntimeByStore.get($state);
 };
+
+// Final reconciliation owns its retry. Independent peer reads have no replay loop.
+function retryCountRefresh(overview, error, reconciling, timer, refresh) {
+  if (error.response?.status !== 429) return;
+  if (reconciling) throw error;
+  const delay = retryAfterMs(error);
+  if (!delay) return;
+  const timers = getSmartFolderCountRefreshRuntime(overview);
+  clearTimeout(timers[timer]);
+  timers[timer] = setTimeout(refresh, delay);
+}
 
 // This function compares identifiers consistently across numeric API data and string selections.
 const idsMatch = (left, right) => String(left) === String(right);
@@ -518,7 +530,7 @@ export const useOverviewStore = defineStore('overview', {
     },
 
     // This action refreshes Smart Folder counts without hiding cached folders.
-    async fetchSmartFolderCounts({ progress = false, background = false } = {}) {
+    async fetchSmartFolderCounts({ progress = false, background = false, reconciling = false } = {}) {
       const runtime = getSmartFolderCountRefreshRuntime(this);
       this.cancelScheduledSmartFolderCountsRefresh();
       const requestId = ++this.smartFolderCountsRequestId;
@@ -534,7 +546,7 @@ export const useOverviewStore = defineStore('overview', {
         }
         if (requestId !== this.smartFolderCountsRequestId) return false;
         getSmartFolderCountRefreshRuntime(this).lastCountRequest = Date.now();
-        const account = (progress || background) && useOfflineReadingStore().account;
+        const account = (progress || background || reconciling) && useOfflineReadingStore().account;
         const { data } = await (account ? fetchSmartFolderCountsAPI(account) : fetchSmartFolderCountsAPI());
         if (requestId !== this.smartFolderCountsRequestId) return false;
 
@@ -574,6 +586,7 @@ export const useOverviewStore = defineStore('overview', {
         if (requestId === this.smartFolderCountsRequestId) {
           this.smartFolderCountsStatus = 'error';
           this.smartFolderCountsError = normalizeResourceError(error);
+          retryCountRefresh(this, error, reconciling, 'timer', () => void this.fetchSmartFolderCounts({ background: true }));
         }
         return false;
       }
@@ -695,7 +708,7 @@ export const useOverviewStore = defineStore('overview', {
     },
 
     // This action refreshes overview counts while preserving the last successful snapshot.
-    async fetchOverviewCounts({ progress = false, initial = false, forceUpdate = false, background = false, checkArrivals = true } = {}) {
+    async fetchOverviewCounts({ progress = false, initial = false, forceUpdate = false, background = false, reconciling = false, checkArrivals = true } = {}) {
       clearTimeout(getSmartFolderCountRefreshRuntime(this).overviewTimer);
       const requestId = ++this.overviewCountsRequestId;
       const selectionStore = useSelectionStore();
@@ -709,7 +722,7 @@ export const useOverviewStore = defineStore('overview', {
           return false;
         }
         if (requestId !== this.overviewCountsRequestId) return false;
-        const account = background && useOfflineReadingStore().account;
+        const account = (background || reconciling) && useOfflineReadingStore().account;
         const { data } = await (account ? fetchOverviewCountsAPI(selectionStore.currentSelection, account)
           : fetchOverviewCountsAPI(selectionStore.currentSelection));
         if (requestId !== this.overviewCountsRequestId) return false;
@@ -722,6 +735,7 @@ export const useOverviewStore = defineStore('overview', {
         if (requestId === this.overviewCountsRequestId) {
           this.overviewCountsStatus = 'error';
           this.overviewCountsError = normalizeResourceError(error);
+          retryCountRefresh(this, error, reconciling, 'overviewTimer', () => void this.fetchOverviewCounts({ background: true, checkArrivals }));
         }
         return false;
       }

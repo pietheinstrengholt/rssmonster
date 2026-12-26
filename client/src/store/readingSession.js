@@ -53,8 +53,8 @@ export async function initializeReading(auth, readOnly = false) {
         setOfflineReadOnly(false);
         try {
           const results = await Promise.all([
-            overview.fetchOverviewCounts({ forceUpdate: true, checkArrivals: false }),
-            overview.fetchSmartFolderCounts()
+            overview.fetchOverviewCounts({ forceUpdate: true, checkArrivals: false, reconciling: true }),
+            overview.fetchSmartFolderCounts({ reconciling: true })
           ]);
           if (results.includes(false)) throw new Error('Changes were accepted, but counts could not be refreshed.');
         } finally {

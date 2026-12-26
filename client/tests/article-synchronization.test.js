@@ -187,6 +187,37 @@ describe('article synchronization coordinator', () => {
     service.stop();
   });
 
+  it.each(['validate', 'send', 'reconcile'])('respects Retry-After from %s despite new reads and manual replay', async step => {
+    vi.useFakeTimers();
+    const validate = vi.fn(async () => ({ user: { id: 1, accountKey: 'first' } }));
+    const { service, database, send, reconcile } = fixture({ validate });
+    if (step === 'reconcile') database.getSyncState.mockResolvedValue({ needsReconciliation: true });
+    const target = { validate, send, reconcile }[step];
+    target.mockRejectedValueOnce({ response: { status: 429, headers: { 'retry-after': '30' } } });
+    await service.request();
+    service.schedule();
+    await service.request(true);
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(validate).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(target).toHaveBeenCalledTimes(2);
+    expect(send).toHaveBeenCalledTimes(step === 'send' ? 2 : 1);
+    service.stop();
+  });
+
+  it('honors a throttled assignment from another tab before validating again', async () => {
+    vi.useFakeTimers();
+    const validate = vi.fn(async () => ({ user: { id: 1, accountKey: 'first' } }));
+    const { service, database, send } = fixture({ validate });
+    database.getActions.mockResolvedValueOnce([{ ...action, errorCode: 'SYNC_THROTTLED', nextAttemptAt: Date.now() + 30000 }]);
+    await service.request(true);
+    await vi.advanceTimersByTimeAsync(29999);
+    expect(validate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(send).toHaveBeenCalledOnce();
+    service.stop();
+  });
+
   it('skips duplicate count reads when another tab drained and reconciled the queue before the lease', async () => {
     const { service, database, reconcile } = fixture();
     database.dispatchActions.mockResolvedValue([]);

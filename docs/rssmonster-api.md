@@ -374,12 +374,15 @@ same JWT bearer authentication. See [Assistant and MCP]({% link assistant.md %})
   preflight requests are excluded. MCP has an additional, lower configurable
   limit.
 - Article-list loading (`GET /api/articles`), detail loading (`POST
-  /api/articles/details`), and read/seen updates (`markasread`, `markallasread`,
-  `markasseen/:articleId`, `marktounread/:articleId`) share a separate allowance
+  /api/articles/details`), read/seen updates (`markasread`, `markallasread`,
+  `markasseen/:articleId`, `marktounread/:articleId`), `POST /api/articles/sync-actions`,
+  `POST /api/articles/observations`, `POST /api/manager/overview-counts` and
+  `GET /api/smartfolders/counts` share a separate allowance
   of 3,000 requests per client IP per API window, configured with
   `ARTICLE_INTERACTION_RATE_LIMIT_MAX`. These requests do not consume the general
   API allowance. Other article endpoints retain the general limit.
-- A rate-limited request returns HTTP `429`.
+- Authentication validation stays under the general limit. A rate-limited
+  request returns HTTP `429` and exposes `Retry-After` to browser clients.
 - JSON responses intentionally omit `contentOriginal`. Integrations should use
   the normalized article content fields returned by the relevant endpoint.
 - Serve RSSMonster over HTTPS when credentials or tokens cross a network. A

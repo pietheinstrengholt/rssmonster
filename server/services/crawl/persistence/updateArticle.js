@@ -658,6 +658,7 @@ export const applyArticleUpdate = async ({
     ['filteredInd', 'isOfficialSource', 'officialOrganization', 'hotInd', 'hotlinks']
       .filter(field => Object.hasOwn(derivedValues, field)).map(field => [field, derivedValues[field]])
   );
+  if (sourceDerivedValues.hotInd != null) sourceDerivedValues.hotInd = Number(sourceDerivedValues.hotInd);
   if (sourceDerivedValues.filteredInd === true) {
     await prepareArticleEventRemoval(userId, { id: updatePlan.article.id }, transaction);
     sourceDerivedValues.eventId = null;

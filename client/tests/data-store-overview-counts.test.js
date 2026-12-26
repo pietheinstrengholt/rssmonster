@@ -1118,3 +1118,28 @@ it.each([
   await expect(refresh).resolves.toBe(false);
   expect(store.overviewStructureStatus).toBe('success');
 });
+
+it('refreshes throttled peer counts after the deadline and cancels retries on reset', async () => {
+  vi.useFakeTimers();
+  try {
+    const store = createStore();
+    const limited = { response: { status: 429, headers: { 'retry-after': '5' } } };
+    fetchOverviewCounts.mockClear().mockRejectedValueOnce(limited).mockResolvedValue({ data: createOverview() });
+    fetchSmartFolderCounts.mockClear().mockRejectedValueOnce(limited).mockResolvedValue({ data: { smartFolders: [] } });
+    const refresh = () => Promise.all([store.fetchOverviewCounts({ background: true }), store.fetchSmartFolderCounts({ background: true })]);
+    await refresh();
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(fetchOverviewCounts).toHaveBeenCalledOnce();
+    expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchOverviewCounts).toHaveBeenCalledTimes(2);
+    expect(fetchSmartFolderCounts).toHaveBeenCalledTimes(2);
+    fetchOverviewCounts.mockRejectedValueOnce(limited);
+    fetchSmartFolderCounts.mockRejectedValueOnce(limited);
+    await refresh();
+    store.resetSessionState();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fetchOverviewCounts).toHaveBeenCalledTimes(3);
+    expect(fetchSmartFolderCounts).toHaveBeenCalledTimes(3);
+  } finally { vi.useRealTimers(); }
+});

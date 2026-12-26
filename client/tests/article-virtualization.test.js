@@ -84,3 +84,23 @@ it('captures a visible row scrolled past before the observer can deliver its exi
   articleFeedVisibilityMethods.beforeArticleWindowChange.call(context, [{ id: 5 }]);
   expect(context.addToPool).toHaveBeenCalledExactlyOnceWith(1);
 });
+
+it('uses queued visibility evidence before recycling a passed row and ignores unseen overscan', () => {
+  const articles = [1, 2, 3].map(id => ({ id }));
+  const rows = articles.map(({ id }, index) => ({
+    id: 'article-' + id, dataset: { index }, getBoundingClientRect: () => ({ bottom: -5 })
+  }));
+  const context = {
+    articles, selectionStore: { currentSelection: { status: 'unread' } },
+    visibleMap: new Map(), observedArticleElements: new Map(rows.map((row, i) => [String(i + 1), row])),
+    visibilityObserver: { takeRecords: () => [
+      { target: rows[0], isIntersecting: true },
+      { target: { ...rows[1] }, isIntersecting: true },
+      { target: rows[2], isIntersecting: false, boundingClientRect: { bottom: -5 } }
+    ] },
+    getReadingViewportTop: () => 0, finalizeVisibleDuration: vi.fn(), addToPool: vi.fn(),
+    handleArticleIntersections: articleFeedVisibilityMethods.handleArticleIntersections
+  };
+  articleFeedVisibilityMethods.beforeArticleWindowChange.call(context, []);
+  expect(context.addToPool).toHaveBeenCalledExactlyOnceWith(1);
+});

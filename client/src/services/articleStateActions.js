@@ -1,3 +1,4 @@
+import { retryAfterMs } from './retryAfter.js';
 import { shallowReactive } from 'vue';
 import { offlineDatabase, actionField, actionValue, overlayPendingActions } from './offlineDatabase.js';
 import { withOfflineAccountLease, publishOfflineChange } from './offlineCoordination.js';
@@ -16,6 +17,9 @@ const articlesFor = (ids, articles = []) => {
 export const createArticleStateActions = (database = offlineDatabase, publish = publishOfflineChange) => {
   let session = null;
   const opening = shallowReactive(new Map());
+  // Observations are best-effort, unlike durable read assignments. Limit the
+  // backlog during a long rate window and never retain it across sessions.
+  const maxObservations = 500;
   let batch = null;
   const clearBatch = () => {
     clearTimeout(batch?.timer);
@@ -86,29 +90,43 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
     // deadline from the first observation, even under continuous scrolling.
     queueObservation(observation, send) {
       if (!session) return false;
-      batch ??= { rows: [], send, timer: setTimeout(() => void actions.flushObservations(), 2000) };
-      batch.rows.push(observation);
-      if (batch.rows.length === 25) void actions.flushObservations();
+      batch ??= { rows: new Map(), send, attempts: 0, retryAt: 0, timer: setTimeout(() => void actions.flushObservations(), 2000) };
+      const previous = batch.rows.get(observation.articleId);
+      if (!previous || previous.visibleSeconds < observation.visibleSeconds) batch.rows.set(observation.articleId, observation);
+      if (batch.rows.size > maxObservations) batch.rows.delete(batch.rows.keys().next().value);
+      if (batch.rows.size >= 25) void actions.flushObservations();
       return true;
     },
     async flushObservations() {
-      if (!batch) return;
-      const current = session;
-      const { rows, send } = batch;
-      clearBatch();
-      for (let attempt = 1; attempt <= 3 && current === session; attempt++) {
-        try {
-          await actions.observe(() => send(rows), null, true);
-          return;
-        } catch (error) {
-          if (current !== session) return;
-          if (attempt === 3 || (error.response?.status >= 400 && error.response.status < 500)) {
-            console.error('Failed to save reading observations', error);
-            return;
-          }
-          await new Promise(resolve => setTimeout(resolve, 200 * attempt));
+      if (!batch || batch.sending || batch.retryAt > Date.now()) return;
+      const pending = batch;
+      clearTimeout(pending.timer);
+      pending.sending = true;
+      const rows = [...pending.rows.values()].slice(0, 25);
+      let delay = 0;
+      try {
+        await actions.observe(() => pending.send(rows), null, true);
+      } catch (error) {
+        if (batch !== pending) return;
+        const status = error.response?.status;
+        const transient = status === 429 || !(status >= 400 && status < 500);
+        if (transient && ++pending.attempts < 3) {
+          delay = Math.max(status === 429 ? 2000 : 200 * pending.attempts, retryAfterMs(error));
+        } else {
+          console.error('Failed to save reading observations', error);
         }
       }
+      if (batch !== pending) return;
+      pending.sending = false;
+      if (!delay) {
+        pending.attempts = 0;
+        for (const row of rows) {
+          if (pending.rows.get(row.articleId) === row) pending.rows.delete(row.articleId);
+        }
+      }
+      if (!pending.rows.size) return clearBatch();
+      pending.retryAt = Date.now() + delay;
+      pending.timer = setTimeout(() => void actions.flushObservations(), delay || (pending.rows.size >= 25 ? 0 : 2000));
     },
     // Attention can overlap replay. Only observation fields may reach the local cache.
     async observe(work, previousFirstSeen, multiple = false) {

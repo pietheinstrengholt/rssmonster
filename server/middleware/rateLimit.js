@@ -46,7 +46,7 @@ export const createRateLimiter = ({ windowMs, limit, identifier }) =>
     legacyHeaders: false,
     skip: skipRateLimit,
     handler: (_req, res) =>
-      res.status(429).json({
+      res.append('Access-Control-Expose-Headers', 'Retry-After').status(429).json({
         message: 'Too many requests. Please try again later.'
       })
   });
@@ -65,9 +65,10 @@ const mcpLimit = getPositiveInteger('MCP_RATE_LIMIT_MAX', DEFAULT_MCP_LIMIT);
 // Keep frequent reading interactions out of the general API request budget.
 const isArticleInteraction = req => {
   const path = req.originalUrl.split('?')[0];
-  if (req.method === 'GET') return /^\/api\/articles\/?$/i.test(path);
+  if (req.method === 'GET') return /^\/api\/(?:articles|smartfolders\/counts)\/?$/i.test(path);
   if (req.method !== 'POST') return false;
-  return /^\/api\/articles\/(?:details|markasread|markallasread|(?:markasseen|marktounread)\/[^/]+)\/?$/i.test(path);
+  if (/^\/api\/manager\/overview-counts\/?$/i.test(path)) return true;
+  return /^\/api\/articles\/(?:sync-actions|observations|details|markasread|markallasread|(?:markasseen|marktounread)\/[^/]+)\/?$/i.test(path);
 };
 
 export const createApiRateLimiter = ({

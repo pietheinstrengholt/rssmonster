@@ -292,6 +292,10 @@ export const articleFeedVisibilityMethods = {
   // Read its last live geometry only if it was visible and remains in this
   // collection at the same position. An unmount alone never marks it read.
   beforeArticleWindowChange(next) {
+    // A rapid scroll can queue the entry and recycle its row before the callback runs.
+    const queued = this.visibilityObserver?.takeRecords?.();
+    if (queued?.length) this.handleArticleIntersections(queued.filter(({ target }) =>
+      target.id === `article-${this.articles[target.dataset.index]?.id}`));
     const retained = new Set(next.map(article => String(article.id)));
     const passed = [];
     for (const [id, target] of this.observedArticleElements) {
