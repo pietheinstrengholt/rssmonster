@@ -1,5 +1,7 @@
 # Article browser measurements, December 2026
 
+See the [2.4 MySQL baseline](2.4-baseline.md) for the final pre-3.0 measurements.
+
 These are single runs of headless Chromium on the same host. Timing includes
 scripted pauses, waits for count agreement and any extra steps to reach the
 end. The workloads sometimes shared the host with other tests. Use the

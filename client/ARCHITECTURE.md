@@ -6,7 +6,8 @@ several successive collections, and an acknowledged write can outlive
 the tab that submitted it.
 
 See the [client audit register](AUDIT.md) for phase ownership, acceptance
-checks and browser verification results.
+checks and browser verification results. The [2.4 MySQL baseline](tests/browser/2.4-baseline.md)
+records the final browser, API and crawl measurements for the PostgreSQL transition.
 
 ## Session and collection recovery
 
