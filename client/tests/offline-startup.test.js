@@ -144,6 +144,24 @@ describe('offline lifecycle', () => {
     expect(replay).toHaveBeenCalledTimes(requests);
   });
 
+  it('clears a stale replay error only after successful peer reconciliation', async () => {
+    vi.stubGlobal('indexedDB', {});
+    const offline = useOfflineReadingStore();
+    offline.account = offlineAccount(1, 'first');
+    offline.syncError = 'Network Error';
+    const state = { epoch: 1, lastSync: 100 };
+    const status = vi.spyOn(offlineDatabase, 'getSynchronizationStatus');
+    for (const actions of [[{ state: 'pending' }], [{ state: 'failed' }], []]) {
+      status.mockResolvedValueOnce({ profile, actions, state: { ...state, needsReconciliation: !actions.length } });
+      await offline.refreshSynchronizationState();
+      expect(offline.syncError).toBe('Network Error');
+    }
+    status.mockResolvedValueOnce({ profile, actions: [], state: { epoch: 1, lastSync: 200 } });
+    await offline.refreshSynchronizationState();
+    expect(offline.syncStatus).toBe('idle');
+    expect(offline.syncError).toBe('');
+  });
+
   it('validates recovery and coalesces it into one refresh', async () => {
     const authStore = useAuthStore();
     authStore.setSession({ token: 'validated-token', userId: 1, accountKey: 'first', role: 'user', offline: true });

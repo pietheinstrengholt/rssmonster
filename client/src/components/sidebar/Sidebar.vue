@@ -515,9 +515,6 @@ export default {
   },
   computed: {
     ...mapStores(useSelectionStore, useOverviewStore, useUiStore, useAuthStore, useFeedRefreshStore, useOfflineReadingStore),
-    countsUnavailable() {
-      return this.offlineReadingStore.readOnly || !this.overviewStore.hasOverviewCounts;
-    },
     // This exposes application-owned feed-refresh activity to the sidebar action.
     refreshing() {
       return this.feedRefreshStore.running;
@@ -628,7 +625,7 @@ export default {
     },
 
     isItemCountVisible(item) {
-      return this.countsUnavailable || this.isCountVisible(item[this.selectedCountField]);
+      return this.overviewStore.countsUnavailable || this.isCountVisible(item[this.selectedCountField]);
     },
     // Unknown counts remain visible until they can be resolved.
     isCountVisible(count) {
@@ -664,12 +661,12 @@ export default {
     },
     // This returns the count for a selected article status.
     getStatusCount(status) {
-      return this.countsUnavailable ? null : this.overviewStore[`${status}Count`];
+      return this.overviewStore.countsUnavailable ? null : this.overviewStore[`${status}Count`];
     },
 
     // This includes the total only when it adds information to the selected count.
     getItemStatusCount(item) {
-      if (this.countsUnavailable) return null;
+      if (this.overviewStore.countsUnavailable) return null;
       const status = this.selectionStore.currentSelection.status;
       const count = item[`${status}Count`];
       if (count === undefined) return null;

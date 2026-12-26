@@ -16,9 +16,12 @@ export const useOfflineReadingStore = defineStore('offlineReading', {
       if (this.sessionId !== sessionId) return;
       this.pendingCount = actions.filter(action => action.state !== 'failed').length;
       this.failedCount = actions.filter(action => action.state === 'failed').length;
+      // A peer can finish replay without invoking this tab's onStatus callback.
+      const synchronized = state.lastSync != null && state.lastSync !== this.lastSync;
       this.lastSync = state.lastSync;
       this.profile = profile;
       if (!['synchronizing', 'paused'].includes(this.syncStatus)) this.syncStatus = this.failedCount ? 'failed' : this.pendingCount || state.needsReconciliation ? 'pending' : 'idle';
+      if (synchronized && this.syncStatus === 'idle') this.syncError = '';
       return state;
     },
     synchronize(force = false) { return articleSynchronization.request(force); },

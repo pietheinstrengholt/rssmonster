@@ -734,6 +734,41 @@ describe('data store overview and count behavior', () => {
     expect(store.smartFoldersRevision).toBe('empty');
   });
 
+  it('waits for durable read assignments before showing initial unread totals', async () => {
+    const store = createStore();
+    useOfflineReadingStore().pendingCount = 2;
+    useSelectionStore().currentSelection.status = 'unread';
+    const available = vi.spyOn(articleStateActions, 'available').mockReturnValue(true);
+    const pending = vi.spyOn(articleStateActions, 'hasPendingStatus').mockResolvedValue(true);
+    try {
+      expect(await store.fetchOverviewCounts({ initial: true })).toBe(false);
+      expect(fetchOverviewCounts).not.toHaveBeenCalled();
+      expect(store.hasOverviewCounts).toBe(false);
+      pending.mockResolvedValue(false);
+      await store.fetchOverviewCounts({ reconciling: true });
+      expect(store.hasOverviewCounts).toBe(true);
+      expect(store.unreadCount).toBe(5);
+    } finally {
+      available.mockRestore();
+      pending.mockRestore();
+    }
+  });
+
+  it('does not diagnose missing Category metadata on a cold offline snapshot', () => {
+    const store = createStore();
+    const offline = useOfflineReadingStore();
+    offline.readOnly = true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const row = { id: 1, feedId: 10, feed: { categoryId: 21 } };
+    store.increaseReadCount(row);
+    store.decreaseReadCount(row);
+    expect(warn).not.toHaveBeenCalled();
+    offline.readOnly = false;
+    store.increaseReadCount(row);
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+
   it('protects global, Category and Feed counts from pending and in-flight polls', async () => {
     const store = createStore();
     store.updateOverview(createOverview());

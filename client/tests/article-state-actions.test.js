@@ -22,6 +22,17 @@ describe('durable article assignments', () => {
     expect(database.enqueueActions.mock.calls[0][1][0]).toMatchObject({ articleId: 41, kind: 'set-status', value: 'read', baseValue: 'unread' });
     expect(publish).toHaveBeenCalledOnce();
   });
+  it('only broadcasts status for automatic reads while returning the complete Article locally', async () => {
+    const publish = vi.fn();
+    const service = createArticleStateActions({ enqueueActions: vi.fn() }, publish);
+    service.setSession(account, 3);
+    const row = { ...article, contentHtml: '<p>Body</p>', feedId: 7 };
+    const response = await service.assign([row], 'set-status', 'read', true);
+    expect(response.data).toEqual({ ...row, status: 'read' });
+    expect(publish).toHaveBeenCalledExactlyOnceWith(account, undefined, {
+      local: true, automatic: true, articles: [{ id: row.id, status: 'read' }]
+    });
+  });
   it('does not publish changes when quota or an aborted transaction rejects persistence', async () => {
     const publish = vi.fn();
     const service = createArticleStateActions({ enqueueActions: vi.fn().mockRejectedValue(new DOMException('Quota', 'QuotaExceededError')) }, publish);

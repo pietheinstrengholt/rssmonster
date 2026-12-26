@@ -1,3 +1,5 @@
+import { articleFeedReadStateMethods, createArticleFeedReadState } from '../src/components/articles/feed/readState.js';
+import { articleFeedVisibilityMethods, createArticleFeedVisibilityState } from '../src/components/articles/feed/visibilityTracking.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { articleStateActions } from '../src/services/articleStateActions.js';
 import { offlineDatabase } from '../src/services/offlineDatabase.js';
@@ -35,6 +37,43 @@ describe('offline interaction API integration', () => {
     await markArticleUnread(42, article);
     expect(enqueue.mock.calls[0][1][0]).toMatchObject({ automatic: true, value: 'read' });
     expect(enqueue.mock.calls[1][1][0]).not.toHaveProperty('automatic');
+  });
+
+  it('persists 210 Reader exits in order while the first observation batch is still in flight', async () => {
+    vi.stubGlobal('indexedDB', {});
+    const account = { apiOrigin: 'https://reader.example/api', userId: 1 };
+    articleStateActions.setSession(account, 0);
+    const enqueue = vi.spyOn(offlineDatabase, 'enqueueActions').mockResolvedValue([]);
+    vi.spyOn(offlineDatabase, 'getSyncState').mockResolvedValue({ epoch: 0 });
+    const batch = Promise.withResolvers();
+    api.post.mockReturnValueOnce(batch.promise);
+    const articles = Array.from({ length: 210 }, (_, index) => ({ ...article, id: index + 1 }));
+    const context = {
+      ...createArticleFeedReadState(), ...createArticleFeedVisibilityState(),
+      ...articleFeedReadStateMethods, ...articleFeedVisibilityMethods, articles,
+      offlineReadingStore: { account },
+      selectionStore: {
+        effectiveMarkAsReadOnScroll: true,
+        currentSelection: { status: 'unread', viewMode: 'reader', grouping: 'none' }
+      },
+      overviewStore: { increaseReadCount: vi.fn(), decreaseBriefingCount: vi.fn(), decreaseActiveSmartFolderCount: vi.fn() }
+    };
+    try {
+      for (const { id } of articles) {
+        context.visibleDuration.set(id, 1500);
+        context.markReaderPreviousArticleRead(id);
+      }
+      await context.seenPersistenceQueue;
+      expect(api.post).toHaveBeenCalledOnce();
+      expect(api.post.mock.calls[0][0]).toBe('/articles/observations');
+      expect(api.post.mock.calls[0][1].observations).toHaveLength(25);
+      expect(enqueue.mock.calls.map(([, [action]]) => action.articleId)).toEqual(articles.map(row => row.id));
+      expect(context.overviewStore.increaseReadCount).toHaveBeenCalledTimes(210);
+      expect(articles.every(row => row.status === 'read')).toBe(true);
+    } finally {
+      articleStateActions.clearSession();
+      batch.resolve({ data: { articles: [] } });
+    }
   });
 
   it('identifies queued status changes even when the browser is online', async () => {

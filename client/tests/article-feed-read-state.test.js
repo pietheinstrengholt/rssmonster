@@ -6,6 +6,7 @@ import {
 } from '../src/components/articles/feed/readState.js';
 import { articleFeedVisibilityMethods, createArticleFeedVisibilityState } from '../src/components/articles/feed/visibilityTracking.js';
 import {
+  queueArticleObservation,
   markArticlesAsRead,
   markArticleSeen,
   markArticleUnread
@@ -15,6 +16,7 @@ import { notifyActionError } from '../src/services/actionNotifications.js';
 import { createFocusedStores } from './helpers/focusedStores.js';
 
 vi.mock('../src/api/articles.js', () => ({
+  queueArticleObservation: vi.fn(),
   markAllAsRead: vi.fn(),
   markArticlesAsRead: vi.fn(),
   markArticleSeen: vi.fn(),
@@ -90,6 +92,32 @@ afterEach(() => {
 });
 
 describe('article feed read-state reconciliation', () => {
+  it('does not reassign an already-read row in an unread snapshot after replay', async () => {
+    const context = createContext();
+    context.selectionStore.currentSelection.grouping = 'none';
+    expect(await context.markArticleSeen(2, 0, { recordObservation: false })).toBe(true);
+    expect(markArticleSeen).not.toHaveBeenCalled();
+    markArticleSeen.mockResolvedValueOnce({ data: { id: 2, status: 'read' } });
+    await context.markArticleSeen(2, 3, { recordObservation: true });
+    expect(markArticleSeen).toHaveBeenCalledWith(2, expect.objectContaining({
+      markRead: false, visibleSeconds: 3
+    }), expect.any(Object), false);
+    expect(context.overviewStore.increaseReadCount).not.toHaveBeenCalled();
+  });
+
+  it('queues independent Reader evidence without sending the read through the online lease', async () => {
+    const context = createContext({ offlineReadingStore: { account: { userId: 1 } } });
+    Object.assign(context.selectionStore.currentSelection, { viewMode: 'reader', grouping: 'none' });
+    queueArticleObservation.mockReturnValueOnce(true);
+    markArticleSeen.mockResolvedValueOnce({ queued: true, data: { ...context.articles[0], status: 'read' } });
+    await context.markArticleSeen(1, 4, { recordObservation: true, readingWordCount: 123 });
+    expect(queueArticleObservation).toHaveBeenCalledExactlyOnceWith({ articleId: 1, visibleSeconds: 4, readingWordCount: 123 });
+    expect(markArticleSeen).toHaveBeenCalledWith(1, expect.objectContaining({
+      markRead: true, recordObservation: false
+    }), expect.any(Object), true);
+    expect(context.overviewStore.increaseReadCount).toHaveBeenCalledOnce();
+  });
+
   it('refreshes overlapping Smart Folders after scrolling outside a folder', async () => {
     vi.useFakeTimers();
     const context = createContext({}, {

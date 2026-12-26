@@ -53,6 +53,7 @@ const createStores = ({ AIEnabled = true, AssistantEnabled = true } = {}) => {
     }
   });
   overviewStore.$patch({
+    hasOverviewCounts: true,
     briefingCount: 8,
     categories: [{
       id: 10,
@@ -355,6 +356,18 @@ describe('MobileToolbar behavior coverage', () => {
     expect(stores.uiStore.mobileSearchOpen).toBe(true);
     wrapper.unmount();
     expect(stores.uiStore.mobileSearchOpen).toBe(false);
+  });
+
+  it('withholds mobile totals during reload until replay has reconciled the snapshot', async () => {
+    const { overviewStore } = createStores();
+    overviewStore.hasOverviewCounts = false;
+    const wrapper = mountMobileToolbar();
+    expect(wrapper.vm.getStatusCount()).toBe('—');
+    expect(wrapper.vm.getCategoryCount({ unreadCount: 0 })).toBe('—');
+    overviewStore.updateOverviewCounts({ unreadCount: 0, categories: [] });
+    await wrapper.vm.$nextTick();
+    expect(wrapper.vm.getStatusCount()).toBe(0);
+    wrapper.unmount();
   });
 
   it('routes grouping, sorting, menu events, and count fallbacks', async () => {

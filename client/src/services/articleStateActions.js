@@ -83,7 +83,9 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
       await database.enqueueActions(current.account, actions, current.epoch);
       if (session !== current) throw new Error('Your account changed before the action completed.');
       const updated = unique.map(article => ({ ...article, [actionField(kind)]: actionValue({ kind, value }) }));
-      publish(current.account, undefined, { local: true, automatic, articles: updated });
+      // Automatic reads change only status. Keep Article bodies and stale saved state out of peer patches.
+      const patches = automatic && kind === 'set-status' ? updated.map(({ id, status }) => ({ id, status })) : updated;
+      publish(current.account, undefined, { local: true, automatic, articles: patches });
       return { queued: true, data: updated.length === 1 ? updated[0] : { articles: updated } };
     },
     // Reading observations never block ordered read assignments. Keep a fixed

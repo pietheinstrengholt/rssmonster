@@ -30,6 +30,7 @@ function createStore(AIEnabled) {
     }
   });
   overviewStore.$patch({
+    hasOverviewCounts: true,
     briefingCount: 8,
     unreadCount: 12,
     savedCount: 3,

@@ -73,6 +73,8 @@ const counterOwners = (overview, categoryId, feedId, operation) => {
 // Only move counts where the source still has a contribution. A partial overview
 // can have a global total before it has the corresponding Category or Feed.
 const transferReadCount = (overview, article, read) => {
+  // A cold offline session has downloaded Articles but no account hierarchy.
+  if (!overview.hasOverviewCounts && useOfflineReadingStore().readOnly) return;
   getSmartFolderCountRefreshRuntime(overview).localReads.add(String(article.id));
   // A response started before this local transition cannot describe the new counters.
   if (overview.overviewCountsStatus === 'loading') {
@@ -176,6 +178,11 @@ const mergeOverviewCounts = (categories, countCategories) => {
   });
 };
 
+// A reload can race replay. Avoid seeding Unread with pre-replay totals.
+const shouldCheckPendingStatus = (initial, selection) =>
+  (!initial || (selection.status === 'unread' && useOfflineReadingStore().pendingCount > 0)) &&
+  articleStateActions.available();
+
 // This function creates navigation, counter, and resource state for one user session.
 const initialOverviewState = () => ({
   categories: [],
@@ -216,6 +223,8 @@ export const useOverviewStore = defineStore('overview', {
   state: initialOverviewState,
 
   getters: {
+    countsUnavailable: state => useOfflineReadingStore().readOnly || !state.hasOverviewCounts,
+
     // This getter exposes a display-safe magnitude for newly discovered unread articles.
     normalizedUnreadsSinceLastUpdate: state =>
       Math.trunc(Math.abs(Number(state.unreadsSinceLastUpdate) || 0)),
@@ -288,7 +297,7 @@ export const useOverviewStore = defineStore('overview', {
           this.updateOverviewStructure(data, { initial, forceUpdate });
           this.overviewStructureStatus = 'success';
         }
-        if (!initial && articleStateActions.available() && await articleStateActions.hasPendingStatus()) {
+        if (shouldCheckPendingStatus(initial, selectionStore.currentSelection) && await articleStateActions.hasPendingStatus()) {
           if (countsRequestId === this.overviewCountsRequestId) this.overviewCountsStatus = 'idle';
           return false;
         }
@@ -719,8 +728,7 @@ export const useOverviewStore = defineStore('overview', {
       this.overviewCountsError = null;
 
       try {
-        // Seed the initial overview, then keep optimistic counts until synchronization catches up.
-        if (!initial && !progress && articleStateActions.available() && await articleStateActions.hasPendingStatus()) {
+        if (!progress && shouldCheckPendingStatus(initial, selectionStore.currentSelection) && await articleStateActions.hasPendingStatus()) {
           if (requestId === this.overviewCountsRequestId) this.overviewCountsStatus = 'idle';
           return false;
         }

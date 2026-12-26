@@ -433,6 +433,11 @@ The Article Feed captures the offline session ID before deferring read changes
 or attention observations. A session change cancels queued work and retries
 before they can use the next account. Changing folders within the same session
 still allows earlier changes to finish.
+On Unread reloads with pending status assignments, the sidebar and mobile
+toolbar show an unavailable count until reconciliation provides totals. Passing
+a hydrated read Article again in an ungrouped list does not decrement counts.
+Ungrouped Reader exits queue canonical read assignments independently of
+best-effort observations. Automatic read broadcasts include only ID and status.
 Online read transitions, including Event reads, share the snapshot/replay lease.
 Attention-only requests can run during synchronization. They check the account
 epoch and apply only the Article ID, first-seen time and attention bucket, so a

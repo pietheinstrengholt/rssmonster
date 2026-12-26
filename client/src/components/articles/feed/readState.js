@@ -109,7 +109,10 @@ export const articleFeedReadStateMethods = {
     const sessionId = this.offlineReadingStore?.sessionId;
     const selection = options.selection || this.selectionStore.currentSelection;
     const { smartFolderId } = selection;
-    const shouldMarkRead = shouldReadOnScroll({
+    const article = options.article ?? this.articles?.find(item => String(item.id) === String(articleId));
+    // Reloaded unread snapshots can still contain rows already covered by replay.
+    const alreadyRead = selection.grouping === 'none' && article?.status === 'read';
+    const shouldMarkRead = !alreadyRead && shouldReadOnScroll({
       status: selection.status,
       enabled: options.markAsReadOnScroll ?? this.selectionStore.effectiveMarkAsReadOnScroll,
       attentionOnly: options.attentionOnly,
@@ -117,20 +120,24 @@ export const articleFeedReadStateMethods = {
     });
 
     const offline = this.offlineReadingStore?.readOnly || navigator.onLine === false;
-    if (offline && !shouldMarkRead) return false;
-    if (options.attentionOnly && this.offlineReadingStore?.account && queueArticleObservation({
-      articleId: Number(articleId), visibleSeconds, readingWordCount: options.readingWordCount
-    })) return true;
-    // A previous observation already covered this exit. Complete it without retrying an empty write.
     if (!shouldMarkRead && options.recordObservation === false) return true;
+    if (offline && !shouldMarkRead) return false;
 
     try {
-      const article = options.article ?? this.articles?.find(item => String(item.id) === String(articleId));
+      // Keep independent Reader evidence off the account lease used by replay.
+      const readerExit = selection.viewMode === 'reader' && selection.grouping === 'none'
+        && article?.duplicateOfArticleId == null && (shouldMarkRead || alreadyRead);
+      let recordObservation = !offline && (options.recordObservation ?? true);
+      if (recordObservation && (options.attentionOnly || readerExit) && this.offlineReadingStore?.account
+        && queueArticleObservation({ articleId: Number(articleId), visibleSeconds, readingWordCount: options.readingWordCount })) {
+        if (!shouldMarkRead) return true;
+        recordObservation = false;
+      }
       const response = await markArticleSeen(articleId, {
         // Event-wide automatic reads must not reach a sibling deliberately kept unread.
         grouping: offline || (shouldMarkRead && this.manualUnreadArticleIds.size > 0) ? 'none' : selection.grouping,
         visibleSeconds: offline ? 0 : visibleSeconds,
-        recordObservation: offline ? false : options.recordObservation ?? true,
+        recordObservation,
         markRead: shouldMarkRead,
         ...(!offline && options.readingWordCount !== undefined ? { readingWordCount: options.readingWordCount } : {}),
         selectedStatus: options.attentionOnly ? 'read' : shouldMarkRead

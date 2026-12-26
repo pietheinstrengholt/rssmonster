@@ -722,11 +722,13 @@ export default {
     },
     // This function returns the count for the active article status.
     getStatusCount(status = this.currentStatus) {
+      if (this.overviewStore.countsUnavailable) return '—';
       const countKey = getArticleStatusOption(status)?.countKey;
       return this.overviewStore[countKey] ?? 0;
     },
     // This function returns a category count for the active article status.
     getCategoryCount(category) {
+      if (this.overviewStore.countsUnavailable) return '—';
       const countKey = getArticleStatusOption(this.currentStatus)?.countKey;
       return category[countKey] ?? 0;
     }
