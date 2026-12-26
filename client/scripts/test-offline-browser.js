@@ -95,7 +95,6 @@ try {
     const receipts = new Map();
     let invalid = false;
     let offline = false;
-    let snapshotRefreshes = 0;
     const articleQueries = [];
     await context.addCookies([{ name: 'token', value: 'browser-validated-token', url: pwaBaseUrl }]);
     await context.route('**/api/**', async route => {
@@ -122,8 +121,7 @@ try {
       if (url.pathname.startsWith('/api/manager/overview')) data = { categories: [{ id: 1, name: 'News', feeds: [{ id: 2, name: 'Browser feed' }] }], unreadCount: 1 };
       if (url.pathname === '/api/smartfolders' || url.pathname === '/api/tags/top') data = [];
       if (url.pathname === '/api/articles') {
-        articleQueries.push(url.search);
-        if (url.searchParams.get('persistSettings') === 'false' && url.searchParams.get('status') === '%') snapshotRefreshes++;
+        articleQueries.push(url.searchParams);
         data = { paginationVersion: 1, totalCount: 1, sourceCount: 1, snapshot: { snapshotMaxArticleId: 41 },
           page: { itemIds: [41], articles: [dto], hasMore: false, nextCursor: null } };
       }
@@ -153,7 +151,7 @@ try {
       return profile.activeGeneration;
     });
     assert.equal(typeof initialGeneration, 'string');
-    snapshotRefreshes = 0;
+    articleQueries.length = 0;
     offline = true;
     await context.setOffline(true);
     await appPage.reload();
@@ -206,7 +204,13 @@ try {
     assert.equal(await queuedCount(), 0, 'recovery durably acknowledges pending changes');
     assert.equal(dto.status, 'read'); assert.equal(dto.savedInd, 0);
     assert.equal(receipts.size, 2, 'server effects occur once');
-    assert.equal(snapshotRefreshes, 1, `recovery refreshes exactly once: ${JSON.stringify(articleQueries)}`);
+    // Both requests are read-only. Distinguish the foreground page from the offline download.
+    assert.deepEqual(articleQueries.map(query => Number(query.get('pageSize'))).sort((a, b) => a - b),
+      [20, 100], 'one foreground page and one offline snapshot');
+    for (const query of articleQueries) {
+      assert.equal(query.get('persistSettings'), 'false');
+      assert.equal(query.get('status'), '%');
+    }
     await appPage.getByRole('button', { name: 'Open settings', exact: true }).click();
     await appPage.getByLabel('Settings navigation').getByRole('button', { name: 'Offline reading', exact: true }).click();
     await appPage.getByText('Pending changes', { exact: true }).waitFor();

@@ -8,6 +8,19 @@ Desktop favors speed and visibility: the sidebar remains available and the stick
 
 These are three presentations of one application state, not separate navigation systems. Status, category, smart folder, sort, grouping, view mode, search, and chat choices must remain synchronized through the shared store.
 
+## Selection behavior
+
+[Toolbar selection](toolbarSelection.js) owns the shared search binding,
+status selection, presentation locks and dropdown close key. Selecting the
+active ordinary status requests a reload. Selecting that status inside a
+Smart Folder exits the folder. A Feed change closes the menu even when its
+Category stays the same.
+
+Desktop and mobile components own their search interactions, option visibility
+and settings labels. Mobile and hybrid layouts expose selection preferences
+for Unread and Briefing. Desktop also offers preferences for other supported
+statuses. Both respect the sort and grouping chosen by a Smart Folder or Briefing.
+
 ## Design intent
 
 The shell follows RSSMonster's calm, content-first design:

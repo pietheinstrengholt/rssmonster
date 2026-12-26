@@ -231,6 +231,19 @@ describe('user and preference API contracts', () => {
     });
   });
 
+  it('rejects a truncated Assistant response and accepts a complete event across chunk boundaries', async () => {
+    const reply = (...chunks) => post.mockResolvedValueOnce({ data: new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(new TextEncoder().encode(chunk));
+        controller.close();
+      }
+    }) });
+    reply('event: text\ndata: {"output":"partial"}\n\n');
+    await expect(sendChatMessages([])).rejects.toThrow(/incomplete/i);
+    reply('event: complete\r\ndata: {"output":"Done"}\r', '\n\r\n');
+    await expect(sendChatMessages([])).resolves.toEqual({ data: { output: 'Done' } });
+  });
+
   // Verifies assistant messages use the longer agent timeout.
   it('builds and consumes the agent chat stream request', async () => {
     const messages = [{ role: 'user', content: 'Summarize this' }];

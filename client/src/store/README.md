@@ -179,7 +179,15 @@ Navigation transitions update all related fields together so watchers never obse
 | Change view mode | Changes presentation without changing article membership |
 | Change grouping | Restricts grouping to none or event; invalidates any older tag request and refreshes overview data |
 
-Leaving a Smart Folder through status, category, feed, tag, filter reset, or manual search restores the ordinary presentation captured before entry. Switching between folders retains that original snapshot. Folder article requests disable settings persistence, and settings reloads preserve the active expression.
+Leaving a Smart Folder through status, category, feed, tag, filter reset, or manual search restores the ordinary presentation captured before entry. Switching between folders retains that original snapshot. All client Article list and page requests disable settings persistence. Settings reloads preserve the active Smart Folder expression.
+
+The selection store saves ordinary Category, Feed, status, sort and grouping
+choices via `PATCH /api/setting/selection`. It keeps one write in flight and
+replaces any queued choice with the most recent one. Entering a Smart Folder
+leaves the queued ordinary choice intact. Settings responses that overlap a
+write preserve local navigation. Resetting the session discards queued choices.
+These writes are local to the tab and are skipped in offline read-only mode.
+View mode, theme, score filters and scroll behavior keep separate save paths.
 
 Most selection changes close the assistant because the article collection and assistant are alternative content contexts. Callers should not manually reproduce this side effect.
 

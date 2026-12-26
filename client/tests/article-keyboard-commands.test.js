@@ -67,3 +67,20 @@ describe('articleKeyboardCommands', () => {
     )).toBe(true);
   });
 });
+
+it('leaves handled, composing and modal keystrokes to the active control', () => {
+  const event = { key: 'r', target: document.body };
+  expect(getArticleKeyboardCommand({ ...event, defaultPrevented: true })).toBeNull();
+  expect(getArticleKeyboardCommand({ ...event, isComposing: true })).toBeNull();
+  const dialog = document.createElement('section');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('role', 'dialog');
+  document.body.append(dialog);
+  try {
+    expect(getArticleKeyboardCommand(event)).toBeNull();
+    expect(isArticleKeyboardEventEligible({ ...event, key: '/', target: dialog })).toBe(false);
+  } finally {
+    dialog.remove();
+  }
+  expect(getArticleKeyboardCommand(event)).toBe(ARTICLE_KEYBOARD_COMMAND.TOGGLE_READ);
+});

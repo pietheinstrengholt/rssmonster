@@ -1,4 +1,5 @@
-import api, { API_BASE_URL } from '../api/client.js';
+import { readServerEvents } from './serverEvents.js';
+import api, { API_BASE_URL } from './client.js';
 
 export const FEED_REFRESH_EVENT_TYPES = Object.freeze([
   'refresh_started',
@@ -24,7 +25,6 @@ export function parseFeedRefreshEvent(event) {
 export function openFeedRefreshEvents(jobId) {
   const url = `${API_BASE_URL}/feeds/refresh/${encodeURIComponent(jobId)}/events`;
   const listeners = new Map();
-  const decoder = new TextDecoder();
   let abortController = null;
   let closed = false;
   let reconnectDelayMs = 3000;
@@ -42,56 +42,6 @@ export function openFeedRefreshEvents(jobId) {
 
     for (const listener of listeners.get(type) || []) {
       listener(event);
-    }
-  };
-
-  // Parses and dispatches one complete SSE message block.
-  const processEventBlock = block => {
-    let eventType = 'message';
-    const dataLines = [];
-
-    for (const line of block.split(/\r?\n/)) {
-      if (!line || line.startsWith(':')) continue;
-
-      const separatorIndex = line.indexOf(':');
-      const field = separatorIndex === -1 ? line : line.slice(0, separatorIndex);
-      const value = separatorIndex === -1
-        ? ''
-        : line.slice(separatorIndex + 1).replace(/^ /, '');
-
-      if (field === 'event') {
-        eventType = value || 'message';
-      } else if (field === 'data') {
-        dataLines.push(value);
-      } else if (field === 'retry' && /^\d+$/.test(value)) {
-        reconnectDelayMs = Number(value);
-      }
-    }
-
-    if (dataLines.length > 0) {
-      terminalEventReceived = eventType === 'done' || eventType === 'error';
-      dispatchEvent(eventType, dataLines.join('\n'));
-    }
-  };
-
-  // Consumes response chunks without buffering the long-lived stream.
-  const consumeResponse = async response => {
-    const reader = response.body?.getReader();
-
-    if (!reader) {
-      throw new Error('Streaming responses are not supported in this browser');
-    }
-
-    let buffer = '';
-
-    while (!closed) {
-      const { done, value } = await reader.read();
-      if (done) break;
-
-      buffer += decoder.decode(value, { stream: true });
-      const blocks = buffer.split(/\r?\n\r?\n/);
-      buffer = blocks.pop() || '';
-      blocks.forEach(processEventBlock);
     }
   };
 
@@ -128,7 +78,14 @@ export function openFeedRefreshEvents(jobId) {
       }
 
       dispatchEvent('open');
-      await consumeResponse(response);
+      await readServerEvents(response.body, {
+        signal: abortController.signal,
+        onRetry(delay) { reconnectDelayMs = delay; },
+        onEvent({ event, data }) {
+          terminalEventReceived = event === 'done' || event === 'error';
+          dispatchEvent(event, data);
+        }
+      });
 
       if (!closed && !terminalEventReceived) {
         dispatchEvent('error');

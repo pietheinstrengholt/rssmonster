@@ -666,3 +666,34 @@ describe('UnreadConfigurationModal', () => {
     expect(setShowModal).toHaveBeenCalledTimes(1);
   });
 });
+
+it('prevents saving defaults after a failed load and allows retry', async () => {
+  const { pinia } = createStore();
+  fetchSettings.mockRejectedValueOnce(new Error('offline'));
+  wrapper = mount(UnreadConfigurationModal, { global: { plugins: [pinia] } });
+  await flushPromises();
+  expect(wrapper.get('[type="submit"]').element.disabled).toBe(true);
+  await wrapper.get('form').trigger('submit');
+  expect(saveStartupViewMode).not.toHaveBeenCalled();
+  await wrapper.get('[role="alert"] button').trigger('click');
+  await flushPromises();
+  expect(wrapper.get('[type="submit"]').element.disabled).toBe(false);
+  expect(wrapper.get('[name="prioritizeHighTrust"]').element.checked).toBe(true);
+});
+
+it('waits for every preference save and applies successful changes after a partial failure', async () => {
+  const stores = createStore();
+  const pending = Promise.withResolvers();
+  savePrioritizeHighTrust.mockRejectedValueOnce(new Error('unavailable'));
+  saveOpenArticleLinksInNewTab.mockReturnValueOnce(pending.promise);
+  wrapper = mount(UnreadConfigurationModal, { global: { plugins: [stores.pinia] } });
+  await flushPromises();
+  await wrapper.get('form').trigger('submit');
+  await flushPromises();
+  expect(wrapper.get('[type="submit"]').element.disabled).toBe(true);
+  pending.resolve({ data: { openArticleLinksInNewTab: true } });
+  await flushPromises();
+  expect(stores.uiStore.openArticleLinksInNewTab).toBe(true);
+  expect(wrapper.get('[role="alert"]').text()).toContain('could not be saved');
+  expect(wrapper.get('[type="submit"]').element.disabled).toBe(false);
+});

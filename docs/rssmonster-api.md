@@ -278,6 +278,24 @@ from `GET /api/setting/capabilities` using the same bearer token. A missing
 settings record or default startup view still resolves availability before
 choosing defaults. Plain `GET /api/setting` keeps both flags inline.
 
+The web client sends `persistSettings=false` on all `GET /api/articles`
+list and cursor requests, including follow-up pages. Older clients that omit
+this parameter retain the original search persistence behavior.
+
+`PATCH /api/setting/selection` saves the authenticated user's last ordinary
+selection. Supply all five fields. For example, the following selects all
+Unread Articles, newest first, without grouping.
+
+```json
+{ "categoryId": "%", "feedId": "%", "status": "unread", "sort": "desc", "grouping": "none" }
+```
+
+IDs are positive decimal strings or `%`. Use an Article status, a canonical
+sort (`asc`, `desc`, `topStories`, `recommended` or `quality`) and `none` or
+`event` grouping. Invalid selections return HTTP 400. Success returns HTTP
+200 with `{ "success": true }`. No other preferences are updated. Deploy the
+server route before updating the client.
+
 `PATCH /api/setting/view-mode` accepts `{ "viewMode": "expanded" }` with canonical
 values `reader`, `expanded`, `summarized`, `summaryBullets`, and `headlines`.
 Unsupported values return HTTP 400. Responses and persisted settings use the
@@ -300,6 +318,7 @@ See [Reading-mode migration]({% link reading-mode-migration.md %}) for upgrade d
 | `GET` | `/api/setting/events` | Get Event insights |
 | `GET`, `POST` | `/api/setting/official-sources` | Get or update official-source settings |
 | `PATCH` | `/api/setting/developing-events` | Update developing-event settings |
+| `PATCH` | `/api/setting/selection` | Save the ordinary reading selection |
 | `PATCH` | `/api/setting/view-mode` | Save the reading mode |
 | `PATCH` | `/api/setting/theme` | Update the theme |
 | `PATCH` | `/api/setting/startup-view` | Update the startup view |

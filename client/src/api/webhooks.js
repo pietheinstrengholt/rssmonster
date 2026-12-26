@@ -1,4 +1,4 @@
-import api from '../api/client.js';
+import api from './client.js';
 
 export const fetchWebhooks = async () => (await api.get('/webhooks')).data.webhooks;
 export const fetchWebhook = async id => (await api.get(`/webhooks/${id}`)).data.webhook;

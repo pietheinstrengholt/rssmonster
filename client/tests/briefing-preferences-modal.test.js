@@ -316,3 +316,17 @@ describe('BriefingPreferencesModal dismissal', () => {
     expect(setShowModal).toHaveBeenCalledTimes(1);
   });
 });
+
+it('ignores a save that finishes after the Briefing dialog has closed', async () => {
+  const pending = createDeferred();
+  saveBriefingPreferences.mockReturnValueOnce(pending.promise);
+  const { wrapper: modal, setShowModal, setBriefingFilters } = mountModal();
+  await flushPromises();
+  await modal.get('form').trigger('submit');
+  modal.unmount();
+  wrapper = null;
+  pending.resolve({ data: preferencesResponse });
+  await flushPromises();
+  expect(setBriefingFilters).not.toHaveBeenCalled();
+  expect(setShowModal).not.toHaveBeenCalled();
+});

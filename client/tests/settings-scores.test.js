@@ -189,3 +189,17 @@ describe('score settings', () => {
     );
   });
 });
+
+it('locks score edits during save and leaves a replacement session untouched', async () => {
+  const pending = Promise.withResolvers();
+  saveSettings.mockReturnValueOnce(pending.promise);
+  const { stores, wrapper } = mountScores({ minToneScore: 37 });
+  await wrapper.findAll('button').find(button => button.text().includes('Save')).trigger('click');
+  expect(wrapper.findAll('input').every(input => input.element.disabled)).toBe(true);
+  stores.selectionStore.resetSessionState();
+  pending.resolve({ data: { success: true } });
+  await flushPromises();
+  expect(stores.selectionStore.currentSelection.minToneScore).toBe(0);
+  expect(wrapper.emitted('forceReload')).toBeUndefined();
+  wrapper.unmount();
+});

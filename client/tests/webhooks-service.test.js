@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import api from '../src/api/client.js';
-import { createWebhook, deleteWebhook, fetchWebhook, fetchWebhooks, updateWebhook } from '../src/services/webhooks.js';
+import { createWebhook, deleteWebhook, fetchWebhook, fetchWebhooks, updateWebhook } from '../src/api/webhooks.js';
 
 vi.mock('../src/api/client.js', () => ({ default: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 beforeEach(() => vi.clearAllMocks());

@@ -19,11 +19,11 @@ describe('articles API', () => {
   it.each(['recommended', 'topStories', 'desc', 'asc', 'quality'])('sends event grouping with %s sorting', sort => {
     const selection = { sort, grouping: 'event' };
     fetchArticleIds(selection);
-    expect(get).toHaveBeenLastCalledWith('/articles', { params: { ...selection, includeFirstPage: true } });
+    expect(get).toHaveBeenLastCalledWith('/articles', { params: { ...selection, persistSettings: false, includeFirstPage: true } });
 
     fetchArticlePage(selection, { pageSize: 20, cursor: 'next-page' });
     expect(get).toHaveBeenLastCalledWith('/articles', {
-      params: { ...selection, pagination: 'cursor', pageSize: 20, cursor: 'next-page' }
+      params: { ...selection, persistSettings: false, pagination: 'cursor', pageSize: 20, cursor: 'next-page' }
     });
   });
 

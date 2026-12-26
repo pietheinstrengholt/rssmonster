@@ -387,6 +387,7 @@ export default {
             .catch(error => {
                 if (requestId !== this.conversationRequestId) return;
                 console.error('Error:', error);
+                assistantMessage.historyContent = '';
                 assistantMessage.content = 'Sorry, there was an error processing your request.';
             })
             .finally(() => {

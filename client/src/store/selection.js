@@ -1,15 +1,19 @@
 import { defineStore } from 'pinia';
 import { articleAgeCutoffOptions } from '../services/articleAgeCutoff.js';
 import { articleDateRangeOptions, resolveArticleDateRange } from '../services/articleDateRange.js';
-import { fetchSettings as fetchSettingsAPI, fetchReadingCapabilities, saveViewMode, completeOnboarding } from '../api/settings';
+import { fetchSettings as fetchSettingsAPI, fetchReadingCapabilities, saveReadingSelection, saveViewMode, completeOnboarding } from '../api/settings';
 import { useOverviewStore } from './overview.js';
 import { normalizeResourceError } from './resourceState.js';
 import { notifyActionError } from '../services/actionNotifications.js';
+import { useOfflineReadingStore } from './offlineReading.js';
 import { useUiStore } from './ui.js';
 import { completeSmartFolderQuery, detachSmartFolderQuery, smartFolderPresentation } from '../services/smartFolderPresentation.js';
 
 // Only a validated session can supply the one-use settings response to its first shell.
 const startupSettings = new WeakMap();
+
+const readingFields = ['categoryId', 'feedId', 'status', 'sort', 'grouping'];
+const readingSelection = selection => Object.fromEntries(readingFields.map(key => [key, selection[key]]));
 
 const DEFAULT_BRIEFING_SELECTION_PERIOD = '7d';
 // This selection subset defines the canonical unfiltered article collection.
@@ -143,7 +147,10 @@ const initialSelectionState = () => ({
   briefingMarkAsReadOnScroll: false,
   briefingPrioritizeHighTrust: false,
   briefingShowOnlyDevelopingEventArticles: false,
-  viewModeSessionId: 0,
+  selectionRevision: 0,
+  selectionSaving: false,
+  pendingSelection: null,
+  selectionSessionId: 0,
   viewModeRevision: 0,
   viewModeSaving: false,
   onboardingCompleted: false,
@@ -173,9 +180,9 @@ export const useSelectionStore = defineStore('selection', {
 
   actions: {
     async completeOnboarding() {
-      const sessionId = this.viewModeSessionId;
+      const sessionId = this.selectionSessionId;
       await completeOnboarding();
-      if (sessionId !== this.viewModeSessionId) return false;
+      if (sessionId !== this.selectionSessionId) return false;
       this.onboardingCompleted = true;
       return true;
     },
@@ -191,6 +198,7 @@ export const useSelectionStore = defineStore('selection', {
     // This action clears collection filters while preserving presentation and capability settings.
     resetArticleFilters() {
       this.setCurrentSelection(DEFAULT_ARTICLE_FILTERS);
+      void this.persistReadingSelection();
     },
 
     // Invalidate pending settings and preference writes in the same reset.
@@ -199,7 +207,7 @@ export const useSelectionStore = defineStore('selection', {
       this.$patch({
         ...initialSelectionState(),
         settingsRequestId: this.settingsRequestId + 1,
-        viewModeSessionId: this.viewModeSessionId + 1
+        selectionSessionId: this.selectionSessionId + 1
       });
     },
 
@@ -211,6 +219,8 @@ export const useSelectionStore = defineStore('selection', {
     async fetchSettings() {
       const requestId = ++this.settingsRequestId;
       const uiStore = useUiStore();
+      const selectionRevision = this.selectionRevision;
+      const hadPendingSelection = this.selectionSaving;
       const viewModeRevision = this.viewModeRevision;
       const hadPendingViewMode = this.viewModeSaving;
       const themeRevision = uiStore.themeRevision;
@@ -231,6 +241,9 @@ export const useSelectionStore = defineStore('selection', {
         // A settings response must not undo a local choice made while it was loading.
         if (!hadPendingTheme && uiStore.pendingThemeMode === null && uiStore.themeRevision === themeRevision) {
           uiStore.setThemeMode(data.themeMode);
+        }
+        if (hadPendingSelection || this.selectionRevision !== selectionRevision) {
+          Object.assign(data, readingSelection(this.currentSelection));
         }
         if (hadPendingViewMode || this.viewModeSaving || this.viewModeRevision !== viewModeRevision) {
           data.viewMode = this.currentSelection.viewMode;
@@ -309,8 +322,35 @@ export const useSelectionStore = defineStore('selection', {
       }
     },
 
+    // Serialize writes and capture the latest ordinary selection before entering a Smart Folder.
+    async persistReadingSelection() {
+      const offline = useOfflineReadingStore();
+      if (!offline.account || offline.readOnly || this.currentSelection.smartFolderId !== null) return;
+      this.selectionRevision++;
+      this.pendingSelection = readingSelection(this.currentSelection);
+      if (this.selectionSaving) return;
+      this.selectionSaving = true;
+      const sessionId = this.selectionSessionId;
+      try {
+        while (this.pendingSelection && sessionId === this.selectionSessionId) {
+          const choice = this.pendingSelection;
+          this.pendingSelection = null;
+          try {
+            await saveReadingSelection(choice);
+          } catch (error) {
+            if (sessionId === this.selectionSessionId && !this.pendingSelection) {
+              notifyActionError('Selection changed, but could not be saved.', error);
+            }
+          }
+        }
+      } finally {
+        if (sessionId === this.selectionSessionId) this.selectionSaving = false;
+      }
+    },
+
     // This action applies selection and related UI changes as one coherent transition.
     applySelection(selection, { closeChat = true } = {}) {
+      const previous = this.currentSelection.smartFolderId === null ? readingSelection(this.currentSelection) : null;
       selection = this.restoreSmartFolderPresentation(selection);
       const previousStatus = this.currentSelection.status;
       this.$patch({
@@ -319,6 +359,7 @@ export const useSelectionStore = defineStore('selection', {
           ...selection
         }
       });
+      if (!previous || readingFields.some(key => previous[key] !== this.currentSelection[key])) void this.persistReadingSelection();
       if (closeChat) useUiStore().setChatAssistantOpen(false);
       if (this.currentSelection.status !== previousStatus) {
         void useOverviewStore().fetchTopTags();
@@ -543,7 +584,7 @@ export const useSelectionStore = defineStore('selection', {
       this.viewModeRevision++;
       if (this.viewModeSaving) return;
       this.viewModeSaving = true;
-      const sessionId = this.viewModeSessionId;
+      const sessionId = this.selectionSessionId;
       try {
         let revision;
         do {
@@ -551,15 +592,15 @@ export const useSelectionStore = defineStore('selection', {
           try {
             await saveViewMode(this.currentSelection.viewMode);
           } catch (error) {
-            if (sessionId !== this.viewModeSessionId) return;
+            if (sessionId !== this.selectionSessionId) return;
             if (revision !== this.viewModeRevision) continue;
             notifyActionError('View changed, but your preference could not be saved.', error);
             return false;
           }
-          if (sessionId !== this.viewModeSessionId) return;
+          if (sessionId !== this.selectionSessionId) return;
         } while (revision !== this.viewModeRevision);
       } finally {
-        if (sessionId === this.viewModeSessionId) this.viewModeSaving = false;
+        if (sessionId === this.selectionSessionId) this.viewModeSaving = false;
       }
     },
 
@@ -571,6 +612,7 @@ export const useSelectionStore = defineStore('selection', {
       this.currentSelection.grouping = grouping;
       const overviewStore = useOverviewStore();
       if (groupingChanged) {
+        void this.persistReadingSelection();
         void overviewStore.fetchTopTags();
       }
       overviewStore.fetchOverviewSplit({ forceUpdate: true }).catch(err => {

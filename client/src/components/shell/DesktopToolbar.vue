@@ -798,6 +798,7 @@
 </style>
 
 <script>
+import { toolbarSelectionComputed, toolbarSelectionMethods } from './toolbarSelection.js';
 import { mapStores } from 'pinia';
 import { useSelectionStore } from '../../store/selection.js';
 import { useUiStore } from '../../store/ui.js';
@@ -855,6 +856,7 @@ export default {
     document.addEventListener('pointerdown', this.handleSearchOutsideClick);
   },
   methods: {
+    ...toolbarSelectionMethods,
     selectSearch(query) {
       this.searchQuery = query;
       this.focusSearchInput();
@@ -920,31 +922,9 @@ export default {
         }
       }
     },
-    // This function changes the grouping only when the value differs.
-    setGrouping: function(value) {
-      if (this.briefingPresentationControlsDisabled) return;
-      if (this.selectionStore.currentSelection.grouping === value) {
-        return;
-      }
-      this.selectionStore.setGrouping(value);
-    },
-    // This function updates the selected article status or reloads the current one.
-    statusOpenedOriginal: function(status) {
-      const currentSelection = this.selectionStore.currentSelection;
-      if (status === currentSelection.status && currentSelection.smartFolderId === null) {
-        this.$emit('forceReload');
-      } else {
-        this.selectionStore.setSelectedStatus(status);
-      }
-    },
     // This function updates the active article view mode.
     viewModeOpenedOriginal: function(filter) {
       this.selectionStore.setViewMode(filter);
-    },
-    // This function updates the active article sort order.
-    sortOpenedOriginal: function(sort) {
-      if (this.briefingPresentationControlsDisabled) return;
-      this.selectionStore.setSelectedSort(sort);
     },
     // This function routes a configured dropdown option to its matching handler.
     dropdownOptionOpenedOriginal: function(type, value) {
@@ -994,30 +974,9 @@ export default {
       }
     }
   },
-  computed:{
+  computed: {
+    ...toolbarSelectionComputed,
     ...mapStores(useSelectionStore, useUiStore, useOfflineReadingStore),
-    // This computed field routes shared search changes through the store action contract.
-    searchQuery: {
-      get() {
-        return this.uiStore.searchQuery;
-      },
-      set(value) {
-        this.uiStore.setSearchQuery(value);
-      }
-    },
-    // This function returns the currently active article selection from the store.
-    currentSelection() {
-      return this.selectionStore.currentSelection;
-    },
-    // This function closes open toolbar menus when the active article view changes.
-    selectionCloseKey() {
-      const selection = this.currentSelection;
-      return [selection.status, selection.viewMode, selection.sort, selection.grouping, selection.smartFolderId, selection.categoryId].join(':');
-    },
-    // This function reports whether AI-powered toolbar options are available.
-    isAIEnabled() {
-      return this.currentSelection.AIEnabled;
-    },
     // This function reports whether an assistant provider is configured.
     isAssistantEnabled() {
       return this.currentSelection.AssistantEnabled;
@@ -1051,15 +1010,6 @@ export default {
     // This function returns the selected article sort order.
     selectedSort() {
       return this.currentSelection.sort;
-    },
-    // This function disables presentation controls whose values are owned by Briefing settings.
-    briefingPresentationControlsDisabled() {
-      return this.currentSelection.status === 'briefing' || this.currentSelection.smartFolderId != null;
-    },
-    // This function explains why Briefing presentation controls cannot be changed here.
-    briefingPresentationDisabledTitle() {
-      if (this.currentSelection.smartFolderId != null) return 'Sorting and grouping are managed by this Smart Folder.';
-      return 'Briefing sorting and grouping are managed in Briefing settings.';
     },
     // This function builds the configured view, show, and sort dropdowns.
     toolbarDropdowns() {
@@ -1113,10 +1063,6 @@ export default {
       }
 
       return dropdowns;
-    },
-    // This function capitalizes a dropdown value for display.
-    capitalize() {
-      return (value)=> value.charAt(0).toUpperCase() + value.slice(1)
     },
     // This function reports whether the current search query is invalid.
     isSearchQueryInvalid() {

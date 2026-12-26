@@ -31,13 +31,14 @@ export const syncArticleActions = (actions, token) => api.post('/articles/sync-a
  * Fetch article IDs based on current selection
  */
 export const fetchArticleIds = async params =>
-  overlayResponse(await api.get('/articles', { params: { ...normalizeArticleParams(params), includeFirstPage: true } }));
+  overlayResponse(await api.get('/articles', { params: { ...normalizeArticleParams(params), persistSettings: false, includeFirstPage: true } }));
 
 // Fetches one bounded page from a stable database-native article snapshot.
 export const fetchArticlePage = async (params, { pageSize, cursor = null } = {}) =>
   overlayResponse(await api.get('/articles', {
     params: {
       ...normalizeArticleParams(params),
+      persistSettings: false,
       pagination: 'cursor',
       pageSize,
       ...(cursor ? { cursor } : {})

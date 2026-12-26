@@ -351,6 +351,7 @@
 <script>
 import { mapStores } from 'pinia';
 import { useSelectionStore } from '../../store/selection.js';
+import { useAuthStore } from '../../store/auth.js';
 import { useUiStore } from '../../store/ui.js';
 import {
   fetchBriefingPreferences,
@@ -372,7 +373,7 @@ const BRIEFING_RESET_DEFAULTS = Object.freeze({
 
 export default {
   computed: {
-    ...mapStores(useSelectionStore, useUiStore)
+    ...mapStores(useSelectionStore, useUiStore, useAuthStore)
   },
   name: 'BriefingPreferencesModal',
   components: {
@@ -466,11 +467,14 @@ export default {
 
       const preferences = { ...this.form };
 
+      const requestId = ++this.activeRequestId;
+      const sessionId = this.authStore.sessionRequestId;
       this.isSaving = true;
       this.saveError = false;
 
       try {
         const { data } = await saveBriefingPreferences(preferences);
+        if (requestId !== this.activeRequestId || sessionId !== this.authStore.sessionRequestId) return;
         this.form = {
           ...this.form,
           ...data.preferences
@@ -487,6 +491,7 @@ export default {
         void this.selectionStore.refreshOverviewCounts();
         this.closeModal();
       } catch (error) {
+        if (requestId !== this.activeRequestId || sessionId !== this.authStore.sessionRequestId) return;
         console.error('Error saving Briefing Preferences:', error);
         this.saveError = true;
       } finally {

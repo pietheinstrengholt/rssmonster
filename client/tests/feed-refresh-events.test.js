@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import api, { API_BASE_URL, setAuthToken } from '../src/api/client.js';
-import { openFeedRefreshEvents } from '../src/services/feedRefreshStream.js';
+import { openFeedRefreshEvents } from '../src/api/feedRefreshStream.js';
 
 // This function creates a one-chunk response body for deterministic SSE parsing.
 const createEventResponse = eventText => {
@@ -173,4 +173,17 @@ describe('feed refresh event stream', () => {
     expect(fetchMock).toHaveBeenCalledOnce();
     eventStream.close();
   });
+});
+
+it('stops delivering buffered events immediately when a refresh listener closes the stream', async () => {
+  const events = 'event: progress\r\ndata: {"processedFeeds":1}\r\n\r\nevent: done\r\ndata: {}\r\n\r\n';
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(createEventResponse(events)));
+  const stream = openFeedRefreshEvents('refresh');
+  const done = vi.fn();
+  stream.addEventListener('done', done);
+  await new Promise(resolve => stream.addEventListener('progress', () => {
+    stream.close();
+    resolve();
+  }));
+  expect(done).not.toHaveBeenCalled();
 });

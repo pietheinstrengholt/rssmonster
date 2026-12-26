@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { triggerCrawl } from '../src/api/crawl.js';
 import { startFeedRefresh } from '../src/api/feeds.js';
-import { openFeedRefreshEvents } from '../src/services/feedRefreshStream.js';
+import { openFeedRefreshEvents } from '../src/api/feedRefreshStream.js';
 import { ACTION_ERROR_EVENT } from '../src/services/actionNotifications.js';
 import { useFeedRefreshStore } from '../src/store/feedRefresh.js';
 
@@ -15,7 +15,7 @@ vi.mock('../src/api/feeds.js', () => ({
   startFeedRefresh: vi.fn()
 }));
 
-vi.mock('../src/services/feedRefreshStream.js', async importOriginal => ({
+vi.mock('../src/api/feedRefreshStream.js', async importOriginal => ({
   ...await importOriginal(),
   openFeedRefreshEvents: vi.fn()
 }));

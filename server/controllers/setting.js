@@ -1,4 +1,5 @@
-import { ARTICLE_VIEW_MODES } from '../utils/articleStateContract.js';
+import { normalizeArticleSort } from '../services/articleSearch/articleQueryParser.service.js';
+import { ARTICLE_STATUSES, ARTICLE_VIEW_MODES } from '../utils/articleStateContract.js';
 import { getInferenceEnvironment } from '../services/inference/runtimeConfiguration.js';
 import { isActiveIsland, islandExpiresAt } from '../services/islands/islandDeadline.js';
 import { loadSidebarSettings } from '../services/sidebarSettings.js';
@@ -478,6 +479,24 @@ export const setIncludeDevelopingEvents = async (req, res, _next) => {
   } catch (err) {
     console.error('Error in setIncludeDevelopingEvents:', err);
     return res.status(500).json({ error: err.message });
+  }
+};
+
+export const setReadingSelection = async (req, res, next) => {
+  const { userId } = req.userData;
+  const { categoryId, feedId, status, sort, grouping } = req.body || {};
+  const validId = id => id === '%' || (typeof id === 'string' && /^[1-9][0-9]*$/.test(id) && Number.isSafeInteger(Number(id)));
+  if (!validId(categoryId) || !validId(feedId) || !ARTICLE_STATUSES.includes(status)
+    || typeof sort !== 'string' || normalizeArticleSort(sort) !== sort || !['none', 'event'].includes(grouping)) {
+    return res.status(400).json({ error: 'Invalid reading selection' });
+  }
+
+  try {
+    // Limit the upsert to navigation fields so independent preference saves cannot be undone.
+    await Setting.upsert({ userId, categoryId, feedId, status, sort, grouping });
+    return res.status(200).json({ success: true });
+  } catch (error) {
+    next(error);
   }
 };
 
@@ -1043,6 +1062,7 @@ export default {
   setSettings,
   setIncludeDevelopingEvents,
   setThemeMode,
+  setReadingSelection,
   setViewMode,
   setStartupViewMode,
   setMarkAsReadOnScroll,

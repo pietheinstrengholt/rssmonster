@@ -253,3 +253,49 @@ describe('keyboard access and focus', () => {
     wrapper.unmount();
   });
 });
+
+it('contains focus in mobile Options and returns it to the opener after Escape', async () => {
+  const { default: Options } = await import('../src/components/shell/MobileMenuOverlay.vue');
+  const stores = createFocusedStores();
+  const opener = document.body.appendChild(document.createElement('button'));
+  opener.focus();
+  const menu = mount(Options, { attachTo: document.body, props: { mobile: true }, global: { plugins: [stores.pinia] } });
+  try {
+    await flushPromises();
+    const close = menu.get('[aria-label="Close mobile menu"]');
+    expect(document.activeElement).toBe(close.element);
+    expect(menu.findAll('button').some(button => button.text() === 'Show all categories')).toBe(true);
+    await close.trigger('keydown', { key: 'Tab', shiftKey: true });
+    expect(document.activeElement.textContent).toBe('Add new feed');
+    await menu.get('[role="dialog"]').trigger('keydown', { key: 'Tab' });
+    expect(document.activeElement).toBe(close.element);
+    await close.trigger('keydown', { key: 'Escape' });
+    expect(menu.emitted('mobile')).toEqual([[null]]);
+    await menu.setProps({ mobile: false });
+    expect(document.activeElement).toBe(opener);
+  } finally {
+    menu.unmount();
+    opener.remove();
+  }
+});
+
+it('targets only selectable Reader rows after moving past related Articles and recommendations', async () => {
+  const wrapper = mountReaderLayout([
+    { id: 1, status: 'unread', title: 'First', tags: [] },
+    { id: 2, status: 'unread', title: 'Related', tags: [], clusterParentId: 1 },
+    { id: 3, status: 'unread', title: 'Recommendation', tags: [], readerRecommendationInd: true },
+    { id: 4, status: 'read', title: 'Last', tags: [] }
+  ]);
+  try {
+    for (const key of ['j', 'j', 'm', 's', 'k', 'm']) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }));
+      await flushPromises();
+    }
+    expect(wrapper.emitted('shortcut-toggle-read')).toEqual([
+      [{ id: 4, status: 'read' }], [{ id: 1, status: 'unread' }]
+    ]);
+    expect(wrapper.emitted('shortcut-toggle-saved')).toEqual([[{ id: 4 }]]);
+  } finally {
+    wrapper.unmount();
+  }
+});

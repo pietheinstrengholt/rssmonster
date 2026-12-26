@@ -5,7 +5,7 @@ import { triggerCrawl } from '../src/api/crawl';
 import {
   startFeedRefresh
 } from '../src/api/feeds';
-import { openFeedRefreshEvents } from '../src/services/feedRefreshStream.js';
+import { openFeedRefreshEvents } from '../src/api/feedRefreshStream.js';
 import { ACTION_ERROR_EVENT } from '../src/services/actionNotifications.js';
 import { createFocusedStores } from './helpers/focusedStores.js';
 
@@ -21,7 +21,7 @@ vi.mock('../src/api/feeds', () => ({
   startFeedRefresh: vi.fn()
 }));
 
-vi.mock('../src/services/feedRefreshStream.js', async importOriginal => ({
+vi.mock('../src/api/feedRefreshStream.js', async importOriginal => ({
   ...await importOriginal(),
   openFeedRefreshEvents: vi.fn()
 }));

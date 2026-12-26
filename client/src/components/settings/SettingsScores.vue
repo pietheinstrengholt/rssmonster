@@ -52,7 +52,7 @@
           <h3 id="scores-threshold-title">Score Thresholds</h3>
           <p>Choose the minimum score an article must have to remain in your feed.</p>
         </div>
-        <button type="button" class="scores-reset-button app-button app-button--outline-secondary app-button--compact settings-control settings-control--compact" @click="resetToDefaults">
+        <button type="button" class="scores-reset-button app-button app-button--outline-secondary app-button--compact settings-control settings-control--compact" :disabled="saving" @click="resetToDefaults">
           <BootstrapIcon icon="arrow-counterclockwise" aria-hidden="true" />
           Reset to Defaults
         </button>
@@ -71,6 +71,7 @@
             <p>{{ score.thresholdDescription }}</p>
           </div>
           <input
+            :disabled="saving"
             :id="score.inputId"
             class="scores-range-input"
             type="range"
@@ -81,6 +82,7 @@
             @input="setScoreValue(score.key, $event.target.value)"
           />
           <input
+            :disabled="saving"
             class="scores-value-input settings-control"
             type="number"
             min="0"
@@ -449,6 +451,7 @@ export default {
     },
     async save() {
       if (this.saving) return;
+      const sessionId = this.selectionStore.selectionSessionId;
       this.saving = true;
       try {
         await saveSettings({
@@ -457,6 +460,7 @@ export default {
             minOverallQualityScore: this.overallQualityScore,
             minQualityScore: this.qualityScore
         });
+        if (sessionId !== this.selectionStore.selectionSessionId) return;
         // Update store currentSelection before closing
         this.selectionStore.setMinAdvertisementScore(this.advertisementScore);
         this.selectionStore.setMinToneScore(this.toneScore);

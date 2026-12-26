@@ -635,6 +635,7 @@
 </style>
 
 <script>
+import { toolbarSelectionComputed, toolbarSelectionMethods } from './toolbarSelection.js';
 import { mapStores } from 'pinia';
 import { useSelectionStore } from '../../store/selection.js';
 import { useOverviewStore } from '../../store/overview.js';
@@ -676,6 +677,7 @@ export default {
     this.uiStore.setMobileSearchOpen(false);
   },
   methods: {
+    ...toolbarSelectionMethods,
     // This function emits a toolbar selection event.
     emitClickEvent(eventType, value) {
       this.$emit(eventType, value);
@@ -709,34 +711,11 @@ export default {
         this.$refs.searchInput?.focus();
       });
     },
-    // This function changes the grouping only when the value differs.
-    setGrouping: function(value) {
-      if (this.briefingPresentationControlsDisabled) return;
-      // Don't trigger if already at the selected value
-      if (this.selectionStore.currentSelection.grouping === value) {
-        return;
-      }
-      this.selectionStore.setGrouping(value);
-    },
     // This function applies a non-empty mobile search query.
     performSearch() {
       if (this.uiStore.searchQuery.trim()) {
         this.selectionStore.setSelectedSearch(this.uiStore.searchQuery);
         this.toggleSearch();
-      }
-    },
-    // This function updates the active article sort order.
-    sortOpenedOriginal: function(sort) {
-      if (this.briefingPresentationControlsDisabled) return;
-      this.selectionStore.setSelectedSort(sort);
-    },
-    // This function updates the selected status, clearing smart folders before reloading.
-    statusOpenedOriginal: function(status) {
-      const currentSelection = this.selectionStore.currentSelection;
-      if (status === currentSelection.status && currentSelection.smartFolderId === null) {
-        this.$emit('forceReload');
-      } else {
-        this.selectionStore.setSelectedStatus(status);
       }
     },
     // This function returns the count for the active article status.
@@ -751,24 +730,8 @@ export default {
     }
   },
   computed: {
+    ...toolbarSelectionComputed,
     ...mapStores(useSelectionStore, useOverviewStore, useUiStore),
-    // This computed field routes shared search changes through the store action contract.
-    searchQuery: {
-      get() {
-        return this.uiStore.searchQuery;
-      },
-      set(value) {
-        this.uiStore.setSearchQuery(value);
-      }
-    },
-    currentSelection() {
-      return this.selectionStore.currentSelection;
-    },
-    // This function closes open mobile menus when the active article view changes.
-    selectionCloseKey() {
-      const selection = this.currentSelection;
-      return [selection.status, selection.viewMode, selection.sort, selection.grouping, selection.smartFolderId, selection.categoryId].join(':');
-    },
     smartFolders() {
       return this.overviewStore.smartFolders;
     },
@@ -777,15 +740,6 @@ export default {
     },
     currentStatus() {
       return this.currentSelection.status;
-    },
-    // This function disables presentation controls whose values are owned by Briefing settings.
-    briefingPresentationControlsDisabled() {
-      return this.currentStatus === 'briefing' || this.currentSelection.smartFolderId != null;
-    },
-    // This function explains why Briefing presentation controls cannot be changed here.
-    briefingPresentationDisabledTitle() {
-      if (this.currentSelection.smartFolderId != null) return 'Sorting and grouping are managed by this Smart Folder.';
-      return 'Briefing sorting and grouping are managed in Briefing settings.';
     },
     // This function returns the configured status label with a fallback for unknown values.
     currentStatusLabel() {
@@ -826,15 +780,6 @@ export default {
       }
 
       return null;
-    },
-    isAIEnabled() {
-      return this.currentSelection.AIEnabled;
-    },
-    capitalize() {
-      return function(s) {
-        if (typeof s !== 'string') return '';
-        return s.charAt(0).toUpperCase() + s.slice(1);
-      };
     }
   }
 };

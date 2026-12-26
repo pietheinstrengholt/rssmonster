@@ -265,14 +265,8 @@ import { useSelectionStore } from '../../store/selection.js';
 import { useOverviewStore } from '../../store/overview.js';
 import { useUiStore } from '../../store/ui.js';
 import { useFeedRefreshStore } from '../../store/feedRefresh.js';
-import {
-  getArticleCollectionTailState,
-  shouldShowDailyBriefingIntro
-} from '../../services/articleCollectionState.js';
-import {
-  ARTICLE_KEYBOARD_COMMAND,
-  getArticleKeyboardCommand
-} from '../../services/articleKeyboardCommands.js';
+import { collectionProps, collectionComputed, collectionTail, runArticleCommand } from './articleLayout.js';
+import { getArticleKeyboardCommand } from '../../services/articleKeyboardCommands.js';
 import ArticleItem from "./Article.vue";
 import ArticleDevelopingStoryPopover from './ArticleDevelopingStoryPopover.vue';
 import ArticleRecommendations from './ArticleRecommendations.vue';
@@ -345,22 +339,7 @@ export default {
     'select-recommendation'
   ],
   props: {
-    articles: {
-      type: Array,
-      required: true
-    },
-    container: {
-      type: Array,
-      required: true
-    },
-    collectionSummary: {
-      type: Object,
-      required: true
-    },
-    collectionProgress: {
-      type: Object,
-      required: true
-    }
+    ...collectionProps
   },
   data() {
     return {
@@ -390,56 +369,10 @@ export default {
       if (this.selectionStore.currentSelection.smartFolderId !== null) return [];
       return parseSearchHighlightTerms(this.selectionStore.currentSelection.search);
     },
-    // Exposes the active status from the explicit collection presentation contract.
-    currentSelection() {
-      return this.collectionSummary.status;
-    },
-    // Exposes the active tag from the explicit collection presentation contract.
-    selectedTag() {
-      return this.collectionSummary.selectedTag;
-    },
-    // Exposes the current unread count from the collection presentation contract.
-    currentViewUnreadCount() {
-      return this.collectionSummary.unreadCount;
-    },
-    // Exposes the current source count from the collection presentation contract.
-    currentViewSourceCount() {
-      return this.collectionSummary.sourceCount;
-    },
-    totalCount() {
-      return this.collectionSummary.totalCount ?? this.container.length;
-    },
-    loadedCount() {
-      return this.collectionProgress.loadedCount ?? this.container.length;
-    },
-    isCollectionEmpty() {
-      return this.collectionProgress.isCollectionEmpty ?? this.loadedCount === 0;
-    },
-    // Exposes whether the initial collection request has completed.
-    hasLoadedContent() {
-      return this.collectionProgress.hasLoadedContent;
-    },
-    // Exposes whether the current unread collection was explicitly flushed.
-    isFlushed() {
-      return this.collectionProgress.isFlushed;
-    },
-    // Exposes whether feed refresh feedback belongs in the empty state.
-    showFeedRefreshProgress() {
-      return this.collectionProgress.showFeedRefreshProgress;
-    },
+    ...collectionComputed,
     // Keeps temporarily expanded related articles out of the reader's middle-pane list.
     readerListArticles() {
       return this.getReaderListArticles();
-    },
-    // Shows the briefing introduction only for the unfiltered all-sources briefing.
-    showDailyBriefingIntro() {
-      const selection = this.selectionStore.currentSelection;
-      return shouldShowDailyBriefingIntro({
-        status: this.currentSelection,
-        categoryId: selection.categoryId,
-        feedId: selection.feedId,
-        tag: selection.tag
-      });
     },
     // Returns the article currently shown in the reader panel.
     selectedArticle() {
@@ -530,27 +463,11 @@ export default {
         .slice(0, 4)
         .map(([tag]) => tag);
     },
-    // Returns the number of unread articles received since the last update.
-    unreadsSinceLastUpdate() {
-      return this.collectionProgress.newerArticleCount ?? 0;
-    },
-    // Returns whether the reader list has loaded every article in the current scope.
-    hasReachedArticleListEnd() {
-      return this.collectionProgress.hasReachedEnd;
-    },
     // Returns the shared end, action, dismissal, and refresh presentation state.
     collectionTailState() {
-      return getArticleCollectionTailState({
-        hasReachedEnd: this.hasReachedArticleListEnd,
-        isDismissed: this.isReaderEndStateDismissed,
-        status: this.currentSelection,
-        isFlushed: this.isFlushed,
-        unreadCount: this.currentViewUnreadCount,
+      return collectionTail(this, {
         articles: this.articles.filter(article => !article.readerRecommendationInd),
-        markAsReadOnScroll: this.selectionStore.effectiveMarkAsReadOnScroll,
-        unreadsSinceLastUpdate: this.unreadsSinceLastUpdate,
-        articleCount: this.totalCount,
-        newerArticlesAvailable: this.collectionProgress.newerArticlesAvailable === true
+        isDismissed: this.isReaderEndStateDismissed
       });
     }
   },
@@ -732,22 +649,7 @@ export default {
       const currentIndex = readerListArticles.findIndex(article => article.id === this.selectedArticleId);
       if (currentIndex === -1) return;
 
-      if (command === ARTICLE_KEYBOARD_COMMAND.NEXT) {
-        event.preventDefault();
-        this.selectArticleByIndex(Math.min(currentIndex + 1, readerListArticles.length - 1));
-      } else if (command === ARTICLE_KEYBOARD_COMMAND.PREVIOUS) {
-        event.preventDefault();
-        this.selectArticleByIndex(Math.max(currentIndex - 1, 0));
-      } else if (command === ARTICLE_KEYBOARD_COMMAND.OPEN) {
-        event.preventDefault();
-        this.openSelectedArticle();
-      } else if (command === ARTICLE_KEYBOARD_COMMAND.TOGGLE_READ) {
-        event.preventDefault();
-        this.toggleSelectedReadStatus();
-      } else {
-        event.preventDefault();
-        this.toggleSelectedSaved();
-      }
+      runArticleCommand(this, event, command, readerListArticles.length, currentIndex);
     },
     // Opens the selected article through the existing article link behavior.
     openSelectedArticle() {

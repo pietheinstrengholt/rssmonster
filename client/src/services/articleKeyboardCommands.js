@@ -30,10 +30,13 @@ export function isArticleKeyboardEventEligible(event, {
     || target?.isContentEditable
     || (checkEditableAncestors
       && Boolean(target?.closest?.('[contenteditable="true"], [contenteditable=""]')));
-  const isInteractiveTarget = ['a', 'button'].includes(tagName);
+  const isInteractiveTarget = ['a', 'button'].includes(tagName) || target?.closest?.('button, a[href], [role="button"], [role="menuitem"]');
 
   return !(
-    event?.altKey
+    event?.defaultPrevented
+    || event?.isComposing
+    || document.querySelector('[aria-modal="true"][role="dialog"]')
+    || event?.altKey
     || event?.ctrlKey
     || event?.metaKey
     || (!allowShiftKey && event?.shiftKey)

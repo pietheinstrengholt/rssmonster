@@ -1,7 +1,9 @@
 <template>
   <div id="mobile-container" v-if="mobile" class="overlay">
     <div
+      ref="dialog"
       class="options-sheet"
+      @keydown="handleDialogKeydown"
       role="dialog"
       aria-modal="true"
       aria-labelledby="options-title"
@@ -19,6 +21,7 @@
         </div>
         <button
           type="button"
+          ref="closeButton"
           class="mobile-close-button"
           aria-label="Close mobile menu"
           @click="emitClickEvent('mobile', null)"
@@ -31,8 +34,8 @@
             <span class="options-section-number" aria-hidden="true"><BootstrapIcon icon="folder-fill" /></span>
             <h3 id="category-options-heading">Choose a category</h3>
           </div>
-          <ul class="options-list categories">
-            <li
+          <div class="options-list categories">
+            <button type="button"
               class="options-row category"
               @click="selectCategory('%')"
               v-bind:class="{'selected': selectionStore.currentSelection.categoryId == '%'}"
@@ -41,8 +44,8 @@
                 <BootstrapIcon icon="folder-fill" />
               </span>
               <span class="options-row-label">Show all categories</span>
-            </li>
-            <li
+            </button>
+            <button type="button"
               v-for="category in overviewStore.categories"
               :key="category.id"
               v-bind:id="category.id"
@@ -54,8 +57,8 @@
                 <BootstrapIcon icon="folder-fill" />
               </span>
               <span class="options-row-label">{{ category.name }}</span>
-            </li>
-          </ul>
+            </button>
+          </div>
         </section>
 
         <section class="options-section" aria-labelledby="view-options-heading">
@@ -286,6 +289,10 @@
 }
 
 .options-row {
+  background: none;
+  border: 0;
+  width: 100%;
+  text-align: left;
   align-items: center;
   border-bottom: 1px solid var(--border-subtle);
   box-sizing: border-box;
@@ -493,6 +500,7 @@
 </style>
 
 <script>
+import { trapDialogTab } from '../../services/dialogFocus.js';
 import { mapStores } from 'pinia';
 import { useSelectionStore } from '../../store/selection.js';
 import { useOverviewStore } from '../../store/overview.js';
@@ -517,6 +525,7 @@ export default {
       notificationSubscribed: false,
       notificationPublicKey: null,
       notificationRequestPending: false,
+      opener: null,
       mobileCloseTimer: null
     };
   },
@@ -551,19 +560,34 @@ export default {
       handler(isOpen) {
         document.body.classList.toggle('mobile-options-open', isOpen);
         if (isOpen) {
+          this.opener = document.activeElement;
+          this.$nextTick(() => this.$refs.closeButton?.focus());
           void this.syncNotificationPermission();
+        } else {
+          this.restoreFocus();
         }
       }
     }
   },
   unmounted() {
-    if (this.mobileCloseTimer) {
-      clearTimeout(this.mobileCloseTimer);
-      this.mobileCloseTimer = null;
-    }
+    this.restoreFocus();
     document.body.classList.remove('mobile-options-open');
   },
   methods: {
+    restoreFocus() {
+      clearTimeout(this.mobileCloseTimer);
+      this.mobileCloseTimer = null;
+      if (this.opener?.isConnected) this.opener.focus();
+      this.opener = null;
+    },
+    handleDialogKeydown(event) {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.key === 'Tab') trapDialogTab(event, this.$refs.dialog);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        this.emitClickEvent('mobile', null);
+      }
+    },
     emitClickEvent(eventType, value) {
       this.$emit(eventType, value);
     },

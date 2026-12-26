@@ -100,14 +100,7 @@ import SettingsWelcome from './SettingsWelcome.vue';
 import SettingsSectionError from './SettingsSectionError.vue';
 import SettingsSectionLoading from './SettingsSectionLoading.vue';
 
-const FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not([disabled])',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])'
-].join(',');
+import { dialogControls, trapDialogTab } from '../../services/dialogFocus.js';
 
 // This function creates a lazy settings section with shared loading and error behavior.
 const createAsyncSettingsSection = loader => defineAsyncComponent({
@@ -309,51 +302,20 @@ export default {
     },
     // This function returns currently usable focus targets inside the dialog.
     getFocusableElements() {
-      const dialog = this.$refs.settingsDialog;
-      if (!dialog) return [];
-
-      return [...dialog.querySelectorAll(FOCUSABLE_SELECTOR)]
-        .filter(element => {
-          for (let ancestor = element.parentElement; ancestor; ancestor = ancestor.parentElement) {
-            if (window.getComputedStyle(ancestor).display === 'none') return false;
-          }
-          const style = window.getComputedStyle(element);
-          return !element.hidden &&
-            !element.closest('[hidden], [aria-hidden="true"]') &&
-            element.tabIndex >= 0 &&
-            style.display !== 'none' &&
-            style.visibility !== 'hidden';
-        });
+      return dialogControls(this.$refs.settingsDialog);
     },
     // This function keeps Tab navigation inside Settings and preserves Escape closing.
     handleDialogKeydown(event) {
+      if (event.defaultPrevented || event.isComposing) return;
+      const owner = event.target?.closest?.('[aria-modal="true"]');
+      if (owner && owner !== this.$refs.settingsDialog) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         if (this.confirmDiscard) this.keepEditing();
         else this.requestClose();
         return;
       }
-      if (event.key !== 'Tab') return;
-
-      const focusableElements = this.getFocusableElements();
-      if (focusableElements.length === 0) {
-        event.preventDefault();
-        this.$refs.settingsDialog?.focus();
-        return;
-      }
-
-      const firstElement = focusableElements[0];
-      const lastElement = focusableElements[focusableElements.length - 1];
-      const activeElement = document.activeElement;
-      const focusIsOutsideDialog = !this.$refs.settingsDialog?.contains(activeElement);
-
-      if (event.shiftKey && (activeElement === firstElement || focusIsOutsideDialog)) {
-        event.preventDefault();
-        lastElement.focus();
-      } else if (!event.shiftKey && (activeElement === lastElement || focusIsOutsideDialog)) {
-        event.preventDefault();
-        firstElement.focus();
-      }
+      if (event.key === 'Tab') trapDialogTab(event, this.$refs.settingsDialog, this.getFocusableElements());
     },
     // This function changes sections while retaining focus on the persistent navigation control.
     selectSection(sectionKey, event) {

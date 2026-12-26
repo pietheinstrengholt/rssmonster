@@ -5,7 +5,7 @@
     form-id="unread-preferences-form"
     :close-label="`Close ${selectionStatus} preferences`"
     :saving="isSaving"
-    :submit-disabled="isLoading"
+    :submit-disabled="isLoading || loadError"
     @close="closeModal"
   >
       <form
@@ -19,7 +19,8 @@
             class="unread-preferences-status unread-preferences-status-error"
             role="alert"
           >
-            {{ selectionLabel }} preferences could not be loaded. The default value is shown.
+            {{ selectionLabel }} preferences could not be loaded.
+            <button type="button" class="app-button" @click="loadPreferences">Retry</button>
           </p>
 
           <p
@@ -27,7 +28,7 @@
             class="unread-preferences-status unread-preferences-status-error"
             role="alert"
           >
-            {{ selectionLabel }} preferences could not be saved. Please try again.
+            Some preferences could not be saved. Please try again.
           </p>
 
           <label v-if="selectionStatus === 'unread'" class="unread-preferences-option">
@@ -50,7 +51,7 @@
                 name="includeDevelopingEvents"
                 type="checkbox"
                 role="switch"
-                :disabled="isLoading || isSaving"
+                :disabled="isLoading || isSaving || loadError"
               />
               <span class="unread-switch-control" aria-hidden="true"></span>
             </span>
@@ -76,7 +77,7 @@
                 name="prioritizeHighTrust"
                 type="checkbox"
                 role="switch"
-                :disabled="isLoading || isSaving"
+                :disabled="isLoading || isSaving || loadError"
               />
               <span class="unread-switch-control" aria-hidden="true"></span>
             </span>
@@ -102,7 +103,7 @@
                 name="markAsReadOnScroll"
                 type="checkbox"
                 role="switch"
-                :disabled="isLoading || isSaving"
+                :disabled="isLoading || isSaving || loadError"
               />
               <span class="unread-switch-control" aria-hidden="true"></span>
             </span>
@@ -128,7 +129,7 @@
                 name="useDefaultStartupView"
                 type="checkbox"
                 role="switch"
-                :disabled="isLoading || isSaving"
+                :disabled="isLoading || isSaving || loadError"
               />
               <span class="unread-switch-control" aria-hidden="true"></span>
             </span>
@@ -149,7 +150,7 @@
                 name="openArticleLinksInNewTab"
                 type="checkbox"
                 role="switch"
-                :disabled="isLoading || isSaving"
+                :disabled="isLoading || isSaving || loadError"
               />
               <span class="unread-switch-control" aria-hidden="true"></span>
             </span>
@@ -163,6 +164,7 @@
 <script>
 import { mapStores } from 'pinia';
 import { useSelectionStore } from '../../store/selection.js';
+import { useAuthStore } from '../../store/auth.js';
 import { useUiStore } from '../../store/ui.js';
 import {
   fetchSettings as fetchSettingsAPI,
@@ -176,7 +178,7 @@ import PreferencesDialogShell from './PreferencesDialogShell.vue';
 
 export default {
   computed: {
-    ...mapStores(useSelectionStore, useUiStore),
+    ...mapStores(useSelectionStore, useUiStore, useAuthStore),
     selectionStatus() {
       return this.selectionStore.currentSelection.status;
     },
@@ -241,31 +243,35 @@ export default {
     },
     // This function persists only the preferences offered for the active selection.
     async savePreferences() {
-      if (this.isLoading || this.isSaving) return;
+      if (this.isLoading || this.isSaving || this.loadError) return;
 
+      const requestId = ++this.activeRequestId;
+      const sessionId = this.authStore.sessionRequestId;
       this.isSaving = true;
       this.saveError = false;
 
       try {
         const startupViewMode = this.form.useDefaultStartupView ? 'default' : 'last-used';
-        const [
-          unreadResult,
-          scrollingResult,
-          { data: linkData }
-        ] = await Promise.all([
+        const results = await Promise.allSettled([
           this.selectionStatus === 'unread' ? saveIncludeDevelopingEventsAPI(this.form.includeDevelopingEvents) : null,
           this.selectionStatus !== 'read' ? saveMarkAsReadOnScrollAPI(this.form.markAsReadOnScroll) : null,
           saveOpenArticleLinksInNewTabAPI(this.form.openArticleLinksInNewTab),
           savePrioritizeHighTrustAPI(this.form.prioritizeHighTrust),
           this.selectionStatus === 'unread' ? saveStartupViewModeAPI(startupViewMode) : null
         ]);
-        this.uiStore.setOpenArticleLinksInNewTab(linkData.openArticleLinksInNewTab);
+        if (requestId !== this.activeRequestId || sessionId !== this.authStore.sessionRequestId) return;
+        // A failed preference does not roll back sibling writes on the server.
+        const [unreadResult, scrollingResult, linkResult] = results.map(result => result.value);
+        if (linkResult) this.uiStore.setOpenArticleLinksInNewTab(linkResult.data.openArticleLinksInNewTab);
         const selection = {};
         if (unreadResult) selection.includeDevelopingEvents = Boolean(unreadResult.data.includeDevelopingEvents);
         if (scrollingResult) selection.markAsReadOnScroll = Boolean(scrollingResult.data.markAsReadOnScroll);
         this.selectionStore.setCurrentSelection(selection);
+        const failed = results.find(result => result.status === 'rejected');
+        if (failed) throw failed.reason;
         this.closeModal();
       } catch (error) {
+        if (requestId !== this.activeRequestId || sessionId !== this.authStore.sessionRequestId) return;
         console.error('Error saving Selection Preferences:', error);
         this.saveError = true;
       } finally {

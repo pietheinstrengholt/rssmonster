@@ -27,6 +27,9 @@ export const saveSettings = (settingsData) =>
 export const saveIncludeDevelopingEvents = includeDevelopingEvents =>
   api.patch('/setting/developing-events', { includeDevelopingEvents });
 
+export const saveReadingSelection = selection =>
+  api.patch('/setting/selection', selection, { suppressGlobalError: true });
+
 export const saveViewMode = viewMode =>
   api.patch('/setting/view-mode', { viewMode });
 

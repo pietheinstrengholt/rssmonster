@@ -1,3 +1,4 @@
+import { readServerEvents } from './serverEvents.js';
 import api from './client';
 
 const AGENT_TIMEOUT_MS = 60000;
@@ -21,23 +22,11 @@ export const compactAgentMessages = messages => messages
   }))
   .filter(message => message.content);
 
-const parseSseBlock = block => {
-  let event = 'message';
-  const data = [];
-
-  block.split('\n').forEach(line => {
-    if (line.startsWith('event:')) event = line.slice(6).trim();
-    if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
-  });
-
-  if (data.length === 0) return null;
-  return { event, data: JSON.parse(data.join('\n')) };
-};
-
 /**
  * Streams a chat response and resolves with the authoritative final output.
  */
 export const sendChatMessages = async (messages, { onEvent, signal } = {}) => {
+  signal?.throwIfAborted();
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), AGENT_TIMEOUT_MS);
   const abort = () => controller.abort();
@@ -58,30 +47,22 @@ export const sendChatMessages = async (messages, { onEvent, signal } = {}) => {
 
     if (!response.data) throw new Error('Agent response stream is unavailable');
 
-    const reader = response.data.getReader();
-    const decoder = new TextDecoder();
-    let buffer = '';
-    let finalOutput = '';
-
-    while (true) {
-      const { done, value } = await reader.read();
-      buffer += decoder.decode(value, { stream: !done }).replace(/\r\n/g, '\n');
-      const blocks = buffer.split('\n\n');
-      buffer = blocks.pop() ?? '';
-
-      for (const block of blocks) {
-        const parsed = parseSseBlock(block);
-        if (!parsed) continue;
-        if (parsed.event === 'error') throw new Error(parsed.data.error || 'Agent stream failed');
-        if (parsed.event === 'complete') finalOutput = parsed.data.output ?? '';
-        onEvent?.(parsed);
+    let finalOutput;
+    await readServerEvents(response.data, {
+      signal: controller.signal,
+      onEvent({ event, data }) {
+        const payload = JSON.parse(data);
+        if (event === 'error') throw new Error(payload.error || 'Agent stream failed');
+        if (event === 'complete') finalOutput = payload.output ?? '';
+        onEvent?.({ event, data: payload });
       }
+    });
+    controller.signal.throwIfAborted();
 
-      if (done) break;
-    }
-
+    if (!finalOutput?.trim()) throw new Error('Incomplete Assistant response');
     return { data: { output: finalOutput } };
   } finally {
+    controller.abort();
     window.clearTimeout(timeout);
     signal?.removeEventListener('abort', abort);
   }

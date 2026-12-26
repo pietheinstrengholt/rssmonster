@@ -207,3 +207,22 @@ describe('toolbar intelligent sort options', () => {
     expect(store.selectionStore.setSelectedSort).toHaveBeenCalledWith('topStories');
   });
 });
+
+it.each([
+  ['desktop', DesktopToolbar, 'statusDropdown-menu'],
+  ['mobile', MobileToolbar, 'readModeDropdown-menu']
+])('closes the %s status menu when switching Feeds in the same Category', async (_, component, menu) => {
+  const { selectionStore } = createStore(true);
+  selectionStore.selectFeed(1, 7);
+  const wrapper = mount(component);
+  try {
+    const trigger = wrapper.get('button[aria-controls="' + menu + '"]');
+    await trigger.trigger('click');
+    expect(trigger.attributes('aria-expanded')).toBe('true');
+    selectionStore.selectFeed(2, 7);
+    await wrapper.vm.$nextTick();
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+  } finally {
+    wrapper.unmount();
+  }
+});

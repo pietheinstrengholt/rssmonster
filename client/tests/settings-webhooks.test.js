@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import SettingsWebhooks from '../src/components/settings/SettingsWebhooks.vue';
 import ConfirmDialog from '../src/components/dialogs/ConfirmDialog.vue';
 import { createFocusedStores } from './helpers/focusedStores.js';
-import { createWebhook, deleteWebhook, fetchWebhooks, updateWebhook } from '../src/services/webhooks.js';
+import { createWebhook, deleteWebhook, fetchWebhooks, updateWebhook } from '../src/api/webhooks.js';
 import { generateWebhookSecret, summarizeWebhookConditions } from '../src/services/webhookConditions.js';
 
-vi.mock('../src/services/webhooks.js', () => ({
+vi.mock('../src/api/webhooks.js', () => ({
   createWebhook: vi.fn(),
   deleteWebhook: vi.fn(),
   fetchWebhooks: vi.fn(),

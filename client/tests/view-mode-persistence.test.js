@@ -109,3 +109,36 @@ it('saves the queued choice when the previous preference fails', async () => {
   await saving;
   expect(api.patch).toHaveBeenLastCalledWith('/setting/view-mode', { viewMode: 'headlines' });
 });
+
+it('orders selection saves, ignores folder navigation and protects a choice during settings reload', async () => {
+  const { useOfflineReadingStore } = await import('../src/store/offlineReading.js');
+  useOfflineReadingStore().account = { userId: 1, apiOrigin: 'https://reader.example' };
+  const selection = useSelectionStore();
+  let release;
+  api.patch.mockReset().mockImplementationOnce(() => new Promise(resolve => { release = resolve; })).mockResolvedValue({});
+  api.get.mockResolvedValue({ data: { categoryId: '5', feedId: '%', sort: 'desc' } });
+  selection.selectCategory(5);
+  selection.selectFeed(7, 5);
+  selection.setSelectedSort('asc');
+  await selection.fetchSettings();
+  expect(selection.currentSelection).toMatchObject({ feedId: '7', sort: 'asc' });
+  expect(api.patch).toHaveBeenCalledTimes(1);
+  selection.setSmartFolder({ id: 8, query: 'sort:desc', name: 'Latest' });
+  release({});
+  await vi.waitFor(() => expect(api.patch).toHaveBeenCalledTimes(2));
+  expect(api.patch.mock.calls[1].slice(0, 2)).toEqual(['/setting/selection', {
+    categoryId: '5', feedId: '7', status: 'unread', sort: 'asc', grouping: 'none'
+  }]);
+});
+
+it.each(['select', 'reset'])('saves All Categories on leaving a Smart Folder through %s', async action => {
+  const { useOfflineReadingStore } = await import('../src/store/offlineReading.js');
+  useOfflineReadingStore().account = { userId: 1, apiOrigin: 'https://reader.example' };
+  const selection = useSelectionStore();
+  selection.setCurrentSelection({ categoryId: '4' });
+  selection.setSmartFolder({ id: 8, query: 'unread:true', name: 'Latest' });
+  expect(api.patch).not.toHaveBeenCalled();
+  if (action === 'reset') selection.resetArticleFilters();
+  else selection.selectCategory('%');
+  expect(api.patch).toHaveBeenCalledWith('/setting/selection', expect.objectContaining({ categoryId: '%' }), expect.anything());
+});

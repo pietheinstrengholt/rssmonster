@@ -6,7 +6,7 @@ import {
   FEED_REFRESH_EVENT_TYPES,
   openFeedRefreshEvents,
   parseFeedRefreshEvent
-} from '../services/feedRefreshStream.js';
+} from '../api/feedRefreshStream.js';
 
 const refreshRuntimeByStore = new WeakMap();
 

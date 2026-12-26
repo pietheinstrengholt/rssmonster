@@ -11,6 +11,20 @@ The experience is designed for two related activities:
 
 The interface should feel calm, dense, and content-first. Titles and article content have priority over controls. Status, relevance, and organization are communicated with compact icons, labels, and subtle selection states rather than decorative cards or large interface elements.
 
+## Shared collection behavior
+
+[Article layout](articleLayout.js) defines the collection inputs for Reader and
+the stream. Both use the same loading, count, Briefing and end-state rules and
+dispatch the same keyboard commands. Each layout supplies its own selectable
+rows, dismissal state and focus behavior.
+
+Reader navigation skips related Articles and recommendations displayed in the
+detail pane. Reader excludes recommendations from end-of-list unread checks.
+The stream uses the active Headlines row or the Article nearest the viewport
+when needed. With no selection, moving forward starts at the first row and
+moving backward starts at the last. The shared code leaves scrolling and
+virtual row mounting to the layout.
+
 ## Experience model
 
 Expanded and Reader-detail metadata show publisher-declared “Original source”

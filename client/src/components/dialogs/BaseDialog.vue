@@ -54,14 +54,7 @@
 </template>
 
 <script>
-const FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not([disabled])',
-  'input:not([disabled]):not([type="hidden"])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])'
-].join(',');
+import { dialogControls, trapDialogTab } from '../../services/dialogFocus.js';
 
 export default {
   name: 'BaseDialog',
@@ -153,18 +146,7 @@ export default {
     },
     // This function returns currently usable focus targets inside the dialog.
     getFocusableElements() {
-      const dialog = this.$refs.dialog;
-      if (!dialog) return [];
-
-      return [...dialog.querySelectorAll(FOCUSABLE_SELECTOR)]
-        .filter((element) => {
-          const style = window.getComputedStyle(element);
-          return !element.hidden &&
-            !element.closest('[hidden], [aria-hidden="true"]') &&
-            element.tabIndex >= 0 &&
-            style.display !== 'none' &&
-            style.visibility !== 'hidden';
-        });
+      return dialogControls(this.$refs.dialog);
     },
     // This function moves initial focus to an explicit target, the first control, or the panel.
     focusInitialElement() {
@@ -177,33 +159,15 @@ export default {
     },
     // This function closes on Escape and keeps Tab navigation within the active dialog.
     handleDocumentKeydown(event) {
+      if (event.defaultPrevented || event.isComposing) return;
+      const dialogs = document.querySelectorAll('[aria-modal="true"]');
+      if (dialogs.length && dialogs[dialogs.length - 1] !== this.$refs.dialog) return;
       if (event.key === 'Escape') {
         event.preventDefault();
         this.requestClose();
         return;
       }
-      if (event.key !== 'Tab') return;
-
-      const dialog = this.$refs.dialog;
-      const focusableElements = this.getFocusableElements();
-      if (!dialog || focusableElements.length === 0) {
-        event.preventDefault();
-        dialog?.focus();
-        return;
-      }
-
-      const firstElement = focusableElements[0];
-      const lastElement = focusableElements[focusableElements.length - 1];
-      const activeElement = document.activeElement;
-      const focusIsOutsideDialog = !dialog.contains(activeElement);
-
-      if (event.shiftKey && (activeElement === firstElement || focusIsOutsideDialog)) {
-        event.preventDefault();
-        lastElement.focus();
-      } else if (!event.shiftKey && (activeElement === lastElement || focusIsOutsideDialog)) {
-        event.preventDefault();
-        firstElement.focus();
-      }
+      if (event.key === 'Tab') trapDialogTab(event, this.$refs.dialog, this.getFocusableElements());
     }
   }
 };

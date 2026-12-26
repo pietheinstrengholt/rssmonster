@@ -153,6 +153,12 @@ describe('ChatAssistant', () => {
     expect(wrapper.get('.assistant-message-content').text())
       .toBe('Sorry, there was an error processing your request.');
 
+    sendChatMessages.mockResolvedValueOnce({ data: { output: 'Recovered' } });
+    await wrapper.get('textarea').setValue('Try again');
+    await wrapper.get('textarea').trigger('keydown', { key: 'Enter' });
+    await flushPromises();
+    expect(wrapper.text()).toContain('Recovered');
+    expect(sendChatMessages.mock.calls.at(-1)[0].find(message => message.role === 'assistant').historyContent).toBe('');
     consoleError.mockRestore();
   });
 

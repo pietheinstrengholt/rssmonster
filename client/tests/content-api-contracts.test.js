@@ -53,6 +53,7 @@ describe('article content API contracts', () => {
       params: {
         status: 'unread',
         categoryId: 4,
+        persistSettings: false,
         includeFirstPage: true
       }
     });
@@ -82,6 +83,7 @@ describe('article content API contracts', () => {
       params: {
         sort: 'trust',
         search: 'unread:true sort:trust',
+        persistSettings: false,
         includeFirstPage: true
       }
     });

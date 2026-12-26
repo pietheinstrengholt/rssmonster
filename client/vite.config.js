@@ -130,7 +130,7 @@ export default defineConfig(({ mode }) => ({
               // Share small reading controls without hoisting their dependencies into the login page.
               {
                 name: 'shell-shared',
-                test: /\/src\/(components\/shared\/FeedRefreshProgress\.vue|config\/articleSelectionOptions\.js|composables\/useMediaQuery\.js|services\/articleCollectionState\.js|utils\/tags\.js)/,
+                test: /\/src\/(components\/shared\/FeedRefreshProgress\.vue|components\/shell\/toolbarSelection\.js|config\/articleSelectionOptions\.js|composables\/useMediaQuery\.js|services\/(articleCollectionState|dialogFocus)\.js|utils\/tags\.js)/,
                 includeDependenciesRecursively: false
               },
               { name: 'reading-session', test: /\/src\/store\/readingSession\.js$/ }

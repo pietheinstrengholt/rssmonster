@@ -161,14 +161,8 @@ import { useUiStore } from '../../store/ui.js';
 import { useOverviewStore } from '../../store/overview.js';
 import { useSelectionStore } from '../../store/selection.js';
 import { useFeedRefreshStore } from '../../store/feedRefresh.js';
-import {
-  getArticleCollectionTailState,
-  shouldShowDailyBriefingIntro
-} from '../../services/articleCollectionState.js';
-import {
-  ARTICLE_KEYBOARD_COMMAND,
-  getArticleKeyboardCommand
-} from '../../services/articleKeyboardCommands.js';
+import { collectionProps, collectionComputed, collectionTail, runArticleCommand } from './articleLayout.js';
+import { getArticleKeyboardCommand } from '../../services/articleKeyboardCommands.js';
 import ArticleItem from "./Article.vue";
 import ArticleEmptyState from "./ArticleEmptyState.vue";
 import ArticleEndState from "./ArticleEndState.vue";
@@ -233,22 +227,7 @@ export default {
       type: Object,
       default: null
     },
-    articles: {
-      type: Array,
-      required: true
-    },
-    container: {
-      type: Array,
-      required: true
-    },
-    collectionSummary: {
-      type: Object,
-      required: true
-    },
-    collectionProgress: {
-      type: Object,
-      required: true
-    },
+    ...collectionProps,
     viewMode: {
       type: String,
       required: true
@@ -290,79 +269,17 @@ export default {
     useRefinedTopbars() {
       return ['headlines', 'expanded', 'summarized', 'summaryBullets'].includes(this.viewMode);
     },
-    // Exposes the active status from the explicit collection presentation contract.
-    currentSelection() {
-      return this.collectionSummary.status;
-    },
-    // Exposes the active tag from the explicit collection presentation contract.
-    selectedTag() {
-      return this.collectionSummary.selectedTag;
-    },
-    // Exposes the current unread count from the collection presentation contract.
-    currentViewUnreadCount() {
-      return this.collectionSummary.unreadCount;
-    },
-    // Exposes the current source count from the collection presentation contract.
-    currentViewSourceCount() {
-      return this.collectionSummary.sourceCount;
-    },
-    totalCount() {
-      return this.collectionSummary.totalCount ?? this.container.length;
-    },
-    loadedCount() {
-      return this.collectionProgress.loadedCount ?? this.container.length;
-    },
-    isCollectionEmpty() {
-      return this.collectionProgress.isCollectionEmpty ?? this.loadedCount === 0;
-    },
-    // Exposes whether the initial collection request has completed.
-    hasLoadedContent() {
-      return this.collectionProgress.hasLoadedContent;
-    },
-    // Exposes whether the current unread collection was explicitly flushed.
-    isFlushed() {
-      return this.collectionProgress.isFlushed;
-    },
-    // Exposes whether feed refresh feedback belongs in the empty state.
-    showFeedRefreshProgress() {
-      return this.collectionProgress.showFeedRefreshProgress;
-    },
-    // Shows the briefing introduction only for the unfiltered all-sources briefing.
-    showDailyBriefingIntro() {
-      const selection = this.selectionStore.currentSelection;
-      return shouldShowDailyBriefingIntro({
-        status: this.currentSelection,
-        categoryId: selection.categoryId,
-        feedId: selection.feedId,
-        tag: selection.tag
-      });
-    },
-    // Returns the number of unread articles received since the last update.
-    unreadsSinceLastUpdate() {
-      return this.collectionProgress.newerArticleCount ?? 0;
-    },
-    // Returns whether loading or unread-review progress has reached the collection boundary.
-    hasReachedArticleListEnd() {
-      return this.collectionProgress.hasReachedEnd;
-    },
+    ...collectionComputed,
     // Returns whether this stream supports the end state, including mobile Reader fallback.
     supportsArticleEndState() {
       return ['expanded', 'reader', 'summarized'].includes(this.viewMode);
     },
     // Returns the shared end, action, dismissal, and refresh presentation state.
     collectionTailState() {
-      return getArticleCollectionTailState({
-        supportsEndState: this.supportsArticleEndState,
-        hasReachedEnd: this.hasReachedArticleListEnd,
-        isDismissed: this.isArticleEndStateDismissed,
-        status: this.currentSelection,
-        isFlushed: this.isFlushed,
-        unreadCount: this.currentViewUnreadCount,
+      return collectionTail(this, {
         articles: this.articles,
-        markAsReadOnScroll: this.selectionStore.effectiveMarkAsReadOnScroll,
-        unreadsSinceLastUpdate: this.unreadsSinceLastUpdate,
-        articleCount: this.totalCount,
-        newerArticlesAvailable: this.collectionProgress.newerArticlesAvailable === true
+        supportsEndState: this.supportsArticleEndState,
+        isDismissed: this.isArticleEndStateDismissed
       });
     }
   },
@@ -477,35 +394,7 @@ export default {
       if (!command) return;
       if (!this.articles.length) return;
 
-      if (command === ARTICLE_KEYBOARD_COMMAND.OPEN) {
-        event.preventDefault();
-        this.openSelectedArticle();
-        return;
-      }
-
-      if (command === ARTICLE_KEYBOARD_COMMAND.TOGGLE_READ) {
-        event.preventDefault();
-        this.toggleSelectedReadStatus();
-        return;
-      }
-
-      if (command === ARTICLE_KEYBOARD_COMMAND.TOGGLE_SAVED) {
-        event.preventDefault();
-        this.toggleSelectedSaved();
-        return;
-      }
-
-      const currentIndex = this.selectedArticleIndex();
-      const isNextCommand = command === ARTICLE_KEYBOARD_COMMAND.NEXT;
-      const fallbackIndex = isNextCommand ? 0 : this.articles.length - 1;
-      const nextIndex = currentIndex === -1
-        ? fallbackIndex
-        : isNextCommand
-          ? Math.min(currentIndex + 1, this.articles.length - 1)
-          : Math.max(currentIndex - 1, 0);
-
-      event.preventDefault();
-      this.selectArticleByIndex(nextIndex);
+      runArticleCommand(this, event, command, this.articles.length);
     },
     // Returns the selected article index for the active list mode.
     selectedArticleIndex() {
@@ -572,11 +461,7 @@ export default {
     },
     // Returns the currently selected article for shortcut actions.
     selectedArticle() {
-      const selectedId = this.viewMode === 'headlines'
-        ? this.activeHeadlinesArticleId
-        : this.selectedArticleId ?? this.closestArticleIdToViewport();
-
-      return this.articles.find(article => String(article.id) === String(selectedId)) || null;
+      return this.articles[this.selectedArticleIndex()] ?? null;
     },
     // Opens the selected article through the existing article link behavior.
     openSelectedArticle() {

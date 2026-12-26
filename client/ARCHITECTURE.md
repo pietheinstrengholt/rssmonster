@@ -23,6 +23,23 @@ switches, an old page can temporarily block the new collection. On release,
 pagination retries only for the current collection if its sentinel is still
 visible and armed.
 
+## Interaction and asynchronous results
+
+Article shortcuts respect handled events, input composition and open modals.
+Settings, mobile Options and shared dialogs use `services/dialogFocus.js` to
+wrap keyboard focus among enabled, visible controls. Mobile Category choices
+are buttons and Escape returns focus to the opener.
+
+The Assistant requires a nonempty `complete` event. Partial text is provisional.
+An interrupted stream releases the input and shows a local error. That error
+is excluded from subsequent conversation history.
+
+Selection preferences cannot save fallback values after a failed load. Retry
+loads the account values. Independent writes settle before the form unlocks.
+Successful link and scrolling preferences take effect even if another save
+fails. Score controls stay locked during submission, and late saves cannot
+apply score thresholds to a replacement session.
+
 ## Where to make a change
 
 Paths below are relative to [src](src/). The [glossary](../GLOSSARY.md)
@@ -39,6 +56,22 @@ defines Article, Feed, Category, Smart Folder and Event.
 | Change polling, retry, pull or reconnect | [AppShell](src/AppShell.vue), [overview](src/store/overview.js) | Choose a refresh path below. Only [Feed refresh](src/store/feedRefresh.js) starts a crawl from the shell. | `app-shell-recovery`, `mobile-pull-to-refresh`, `feed-refresh-store` |
 | Change login, logout or account recovery | [App](src/App.vue), [auth](src/store/auth.js), [reading session](src/store/readingSession.js), [API client](src/api/client.js) | Fence late responses by the session that started them. | `auth-session-lifecycle`, `session-store-reset`, `offline-startup` |
 | Change offline replay or cross-tab updates | [Synchronization](src/services/articleSynchronization.js), [offline database](src/services/offlineDatabase.js), [coordination](src/services/offlineCoordination.js), [reconciliation](src/components/articles/feed/reconciliation.js) | Separate durable action order, notification order and background count sharing. | `article-synchronization`, `offline-coordination`, `offline-rendering` |
+
+## Shared presentation and transport
+
+- [Toolbar selection](src/components/shell/toolbarSelection.js) keeps desktop
+  and compact selection actions aligned. Layouts own their controls and labels.
+- [Article layout](src/components/articles/articleLayout.js) shares collection
+  inputs, progress, end-state inputs and command dispatch. Reader and the stream
+  retain their different row sets and scroll behavior.
+- [Webhooks](src/api/webhooks.js) unwraps the server's `webhooks` list and
+  `webhook` detail responses. [Feed refresh](src/api/feedRefreshStream.js)
+  sends bearer credentials in the request header and owns reconnect timing.
+- [Server events](src/api/serverEvents.js) reads complete event blocks for
+  Feed refresh and the [Assistant](src/api/agent.js). A new response starts
+  with a fresh decoder. Closing a stream stops delivery even within a buffered
+  chunk. Only Feed refresh uses server retry delays. The Assistant requires a
+  final answer and never automatically replays a prompt.
 
 ## State ownership
 

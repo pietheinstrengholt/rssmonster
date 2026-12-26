@@ -175,7 +175,7 @@ import {
   createWebhook,
   updateWebhook,
   deleteWebhook
-} from '../../services/webhooks.js';
+} from '../../api/webhooks.js';
 import {
   WEBHOOK_FIELDS,
   webhookOperatorsFor,

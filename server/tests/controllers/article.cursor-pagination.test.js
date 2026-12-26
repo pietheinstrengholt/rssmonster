@@ -69,6 +69,19 @@ describe('article cursor pagination', () => {
     await sequelize.authenticate();
   }, 50_000);
 
+  it('restores explicit reading choices after stale page and ID requests', async () => {
+    const { user, category, feed } = await createUserFeed('selection');
+    const auth = authHeaderFor(user);
+    const selection = { categoryId: String(category.id), feedId: String(feed.id), status: 'read', sort: 'asc', grouping: 'event' };
+    const save = body => request(app).patch('/api/setting/selection').set('Authorization', auth).send(body);
+    await save({ ...selection, themeMode: 'dark', minToneScore: 80 }).expect(200);
+    for (const field of Object.keys(selection)) await save({ ...selection, [field]: 'invalid' }).expect(400);
+    await getPage(user, { persistSettings: false }).expect(200);
+    await request(app).get('/api/articles?status=unread&persistSettings=false').set('Authorization', auth).expect(200);
+    const restored = await request(app).get('/api/setting').set('Authorization', auth).expect(200);
+    expect(restored.body).toMatchObject({ ...selection, themeMode: 'system', minToneScore: 0 });
+  });
+
   it('uses canonical Tone threshold names in pagination identity', () => {
     expect(fingerprintArticleSearch({ userId: 1, minToneScore: 80, sort: 'desc' }))
       .not.toBe(fingerprintArticleSearch({ userId: 1, minSentimentScore: 80, sort: 'desc' }));
