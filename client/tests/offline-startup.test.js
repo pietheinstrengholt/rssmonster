@@ -8,6 +8,8 @@ import api, { setOfflineReadOnly } from '../src/api/client.js';
 import { initializeReading } from '../src/store/readingSession.js';
 import { useAuthStore } from '../src/store/auth.js';
 import { useOfflineReadingStore } from '../src/store/offlineReading.js';
+import { offlineDatabase } from '../src/services/offlineDatabase.js';
+import { articleSynchronization } from '../src/services/articleSynchronization.js';
 import { offlineReading, offlineAccount } from '../src/services/offlineReading.js';
 import { rememberOfflineIdentity, loadOfflineIdentity } from '../src/services/offlineIdentity.js';
 
@@ -119,6 +121,29 @@ describe('offline authentication', () => {
 });
 
 describe('offline lifecycle', () => {
+  it.each([
+    [[], false, 0],
+    [[{ state: 'failed' }], false, 0],
+    [[{ state: 'pending' }], false, 1],
+    [[], true, 1]
+  ])('initializes the epoch and replay from one status read (%j, reconcile %s)', async (actions, needsReconciliation, requests) => {
+    vi.stubGlobal('indexedDB', {});
+    const auth = useAuthStore();
+    auth.setSession({ token: 'validated-token', userId: 1, accountKey: 'first', role: 'user', offline: true });
+    const offline = useOfflineReadingStore();
+    const status = vi.spyOn(offlineDatabase, 'getSynchronizationStatus').mockResolvedValue({
+      profile, actions, state: { epoch: 17, needsReconciliation, lastSync: null }
+    });
+    const epoch = vi.spyOn(offlineDatabase, 'getSyncState').mockResolvedValue({ epoch: 1 });
+    vi.spyOn(articleSynchronization, 'start').mockImplementation(() => {});
+    const replay = vi.spyOn(offline, 'synchronize').mockResolvedValue(true);
+    await initializeReading(auth);
+    expect(offline.sessionEpoch).toBe(17);
+    expect(status).toHaveBeenCalledOnce();
+    expect(epoch).not.toHaveBeenCalled();
+    expect(replay).toHaveBeenCalledTimes(requests);
+  });
+
   it('validates recovery and coalesces it into one refresh', async () => {
     const authStore = useAuthStore();
     authStore.setSession({ token: 'validated-token', userId: 1, accountKey: 'first', role: 'user', offline: true });

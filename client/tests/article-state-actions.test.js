@@ -56,7 +56,6 @@ it('keeps durable controls usable after an explicit discard transaction fails', 
   const { createPinia, setActivePinia } = await import('pinia');
   const { useOfflineReadingStore } = await import('../src/store/offlineReading.js');
   const { offlineDatabase } = await import('../src/services/offlineDatabase.js');
-  const { offlineReading } = await import('../src/services/offlineReading.js');
   const { articleStateActions } = await import('../src/services/articleStateActions.js');
   setActivePinia(createPinia());
   vi.stubGlobal('indexedDB', {});
@@ -66,9 +65,9 @@ it('keeps durable controls usable after an explicit discard transaction fails', 
   store.readOnly = true;
   const enqueue = vi.spyOn(offlineDatabase, 'enqueueActions').mockResolvedValue([]);
   vi.spyOn(offlineDatabase, 'discardActions').mockRejectedValue(new Error('Storage transaction failed'));
-  vi.spyOn(offlineDatabase, 'getSyncState').mockResolvedValue({ epoch: 0 });
-  vi.spyOn(offlineDatabase, 'getActions').mockResolvedValue([]);
-  vi.spyOn(offlineReading, 'getProfile').mockResolvedValue(null);
+  vi.spyOn(offlineDatabase, 'getSynchronizationStatus').mockResolvedValue({
+    actions: [], state: { epoch: 0, lastSync: null }, profile: null
+  });
   try {
     await expect(discardPendingChanges()).rejects.toThrow('Storage transaction failed');
     expect((await articleStateActions.assign([article], 'set-status', 'read')).data.status).toBe('read');

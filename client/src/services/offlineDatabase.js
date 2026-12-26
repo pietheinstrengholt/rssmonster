@@ -304,7 +304,7 @@ export const offlineDatabase = {
     const state = accountState(tx, account);
     const profile = tx.objectStore('profiles').get(accountKey(account));
     profile.onsuccess = () => done({
-      actions: actions.result, state: state.result || { lastSync: null }, profile: profile.result || null
+      actions: actions.result, state: state.result || { epoch: 0, lastSync: null }, profile: profile.result || null
     });
   }, 'getSynchronizationStatus'),
   getSyncState: account => transaction('readonly', (tx, done) => {

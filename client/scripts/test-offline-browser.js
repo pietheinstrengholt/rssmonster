@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { preview } from 'vite';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 // Reuse an installed Playwright and browser; this script never downloads dependencies.
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || process.argv[2] || 'playwright');
@@ -85,18 +87,37 @@ try {
   await secondTab.close();
   console.log('PASS: live two-tab lease contention, shared queue, BroadcastChannel notification and session fencing');
   let pwaBaseUrl = process.env.OFFLINE_PWA_BASE_URL || process.argv[4];
-  let revision = 1;
+  let replacementBuild;
+  let deployed = false;
   if (process.env.OFFLINE_WORKER_UPDATE === '1') {
-    // Serve two distinct worker revisions without modifying the production build.
+    // Change the real entry URL and HTML revision together, keeping dist untouched.
     const worker = await readFile('dist/sw.js', 'utf8');
+    const html = await readFile('dist/index.html', 'utf8');
+    const entry = html.match(/href="\/(assets\/index-[^"]+\.css)"/)?.[1];
+    assert.ok(entry && worker.includes(entry), 'the entry must be precached');
+    const hash = text => createHash('sha256').update(text).digest('hex').slice(0, 16);
+    const style = await readFile(`dist/${entry}`, 'utf8') + '\n:root { --fixture-update: yes; }';
+    const nextEntry = `assets/index-${hash(style)}.css`;
+    const nextHtml = html.replaceAll(entry, nextEntry);
+    const nextWorker = worker.replaceAll(entry, nextEntry)
+      .replace(/url:"index.html",revision:"[^"]+"/, `url:"index.html",revision:"${hash(nextHtml)}"`);
+    assert.ok(nextWorker.includes(hash(nextHtml)), 'the updated shell must have a new revision');
+    replacementBuild = { entry, nextEntry };
     previewServer = await preview({
       preview: { host: '127.0.0.1', port: 0, open: false },
       plugins: [{
         name: 'offline-update-fixture',
         configurePreviewServer(server) {
-          server.middlewares.use('/sw.js', (_request, response) => {
-            response.setHeader('Content-Type', 'text/javascript');
-            response.end(`${worker}\nself.addEventListener('message', e => e.ports[0]?.postMessage(${revision}));`);
+          server.middlewares.use((request, response, next) => {
+            if (!deployed) return next();
+            const path = new URL(request.url, 'http://localhost').pathname;
+            if (path === '/' || path === '/index.html') {
+              response.setHeader('Content-Type', 'text/html');
+              return response.end(nextHtml);
+            }
+            if (path !== '/sw.js' && path !== '/' + nextEntry) return next();
+            response.setHeader('Content-Type', path === '/sw.js' ? 'text/javascript' : 'text/css');
+            response.end(path === '/sw.js' ? nextWorker : style);
           });
         }
       }]
@@ -181,12 +202,13 @@ try {
     });
     assert.equal(typeof initialGeneration, 'string');
     if (previewServer) {
-      revision++;
+      deployed = true;
       await appPage.evaluate(async () => {
         const registration = await navigator.serviceWorker.ready;
         await registration.update();
       });
-      await appPage.waitForFunction(async () => Boolean((await navigator.serviceWorker.ready).waiting));
+      await appPage.waitForFunction(async nextEntry =>
+        Boolean((await navigator.serviceWorker.ready).waiting && await caches.match('/' + nextEntry)), replacementBuild.nextEntry);
     }
     articleQueries.length = 0;
     offline = true;
@@ -196,6 +218,9 @@ try {
     await appPage.getByText(/Downloaded articles · Offline reading/).waitFor();
     await appPage.getByText('Full article body available after an offline cold reload.', { exact: true }).waitFor();
     const offlineBody = performance.now() - cold;
+    if (previewServer) {
+      assert.equal(await appPage.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--fixture-update')), '', 'waiting worker preserves the active shell');
+    }
     await appPage.setViewportSize({ width: 820, height: 1024 });
     await appPage.getByText(dto.contentText, { exact: true }).waitFor();
     await appPage.getByRole('button', { name: 'Article actions', exact: true }).first().tap();
@@ -262,6 +287,14 @@ try {
       assert.equal(query.get('persistSettings'), 'false');
       assert.equal(query.get('status'), '%');
     }
+    // The device stays online through a backend outage. Foregrounding must recover an idle queue.
+    offline = true;
+    await appPage.reload();
+    await appPage.getByText(/Downloaded articles · Offline reading/).waitFor();
+    offline = false;
+    await appPage.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await appPage.getByText(/Downloaded articles · Offline reading/).waitFor({ state: 'hidden' });
+    await appPage.getByText(dto.title, { exact: true }).first().waitFor();
     await appPage.getByRole('button', { name: 'Open settings', exact: true }).click();
     await appPage.getByLabel('Settings navigation').getByRole('button', { name: 'Offline reading', exact: true }).click();
     await appPage.getByText('Pending changes', { exact: true }).waitFor();
@@ -311,21 +344,32 @@ try {
     assert.equal(dto.status, 'unread', 'same-account reauthentication resumes saved intent');
     assert.equal(receipts.size, 3, 'reauthentication applies the new UUID once');
     assert.deepEqual(appErrors, []);
-    console.log('PASS: service-worker-controlled offline cold startup, desktop/mobile article body rendering, durable offline controls across reload, receipt-backed authenticated recovery, one snapshot refresh, synchronization settings, invalid-session pause and same-account resumption');
+    console.log('PASS: service-worker-controlled offline cold startup, desktop/mobile article body rendering, durable offline controls across reload, receipt-backed authenticated recovery, one snapshot refresh, foreground recovery after a server outage, synchronization settings, invalid-session pause and same-account resumption');
     if (previewServer) {
-      const probe = await context.newPage();
       await appPage.close();
+      // A navigation during activation can still be handled by the old controller.
+      const activationDeadline = Date.now() + 15000;
+      while (true) {
+        const active = await Promise.all(context.serviceWorkers().map(worker =>
+          worker.evaluate(async ({ entry, nextEntry }) =>
+            self.registration.active?.state === 'activated' && !self.registration.waiting &&
+            !await caches.match('/' + entry) && Boolean(await caches.match('/' + nextEntry)), replacementBuild
+          ).catch(() => false)));
+        if (active.some(Boolean)) break;
+        assert.ok(Date.now() < activationDeadline, 'replacement worker activates and prunes the previous stylesheet');
+        await sleep(50);
+      }
+      const probe = await context.newPage();
+      probe.on('pageerror', error => appErrors.push(error.message));
       await probe.goto(pwaBaseUrl);
-      await probe.waitForFunction(async () => {
-        await navigator.serviceWorker.ready;
-        const channel = new MessageChannel();
-        return new Promise(resolve => {
-          channel.port1.onmessage = event => resolve(event.data === 2);
-          navigator.serviceWorker.controller?.postMessage('version', [channel.port2]);
-          setTimeout(() => resolve(false), 500);
-        });
-      });
-      console.log('PASS: update waits through offline reload and replay, then activates after closing the old tabs');
+      await probe.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--fixture-update').trim() === 'yes');
+      offline = true;
+      await context.setOffline(true);
+      await probe.reload();
+      await probe.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--fixture-update').trim() === 'yes');
+      await probe.locator('.auth-logo').evaluate(image => image.decode());
+      assert.deepEqual(appErrors, []);
+      console.log('PASS: changed asset waits through offline reload and replay, replaces the old cache and starts offline');
       await probe.close();
     } else await appPage.close();
   }

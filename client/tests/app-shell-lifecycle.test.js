@@ -198,6 +198,22 @@ describe('AppShell lifecycle', () => {
     context.removeGlobalListeners();
   });
 
+  it('revalidates a disconnected session on return without waiting for an online event', () => {
+    const context = createLifecycleContext();
+    context.authStore = { token: 'saved' };
+    context.offlineReadingStore = { synchronize: vi.fn() };
+    context.connectivityStatus = 'backend-unreachable';
+    context.recoverConnectivity = vi.fn();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    context.handleOverviewVisibilityChange();
+    expect(context.recoverConnectivity).not.toHaveBeenCalled();
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+    context.handleOverviewVisibilityChange();
+    expect(context.recoverConnectivity).toHaveBeenCalledOnce();
+    expect(context.offlineReadingStore.synchronize).not.toHaveBeenCalled();
+    expect(context.overviewIntervalId).toBeNull();
+  });
+
   it('does not resume stopped polling when visibility changes', () => {
     const context = createLifecycleContext();
     AppShell.methods.registerGlobalListeners.call(context);

@@ -35,12 +35,10 @@ export async function initializeReading(auth, readOnly = false) {
       if (offline.sessionId === sessionId) offline.profile = profile;
       return;
     }
-    const state = await offlineDatabase.getSyncState(account);
-    if (offline.sessionId !== sessionId) return;
+    const state = await offline.refreshSynchronizationState();
+    if (!isCurrent()) return;
     offline.sessionEpoch = state.epoch;
     articleStateActions.setSession(account, state.epoch, () => offline.readOnly);
-    await offline.refreshSynchronizationState();
-    if (!isCurrent()) return;
     const overview = useOverviewStore();
     articleSynchronization.start({
       account, token, isCurrent,
@@ -64,7 +62,9 @@ export async function initializeReading(auth, readOnly = false) {
         }
       }
     });
-    if (token && navigator.onLine !== false) void offline.synchronize();
+    if (token && navigator.onLine !== false && (offline.pendingCount || state.needsReconciliation)) {
+      void offline.synchronize();
+    }
   } catch (error) {
     if (offline.sessionId === sessionId) offline.error = error.message;
   }

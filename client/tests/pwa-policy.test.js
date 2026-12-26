@@ -47,6 +47,8 @@ describe('PWA cache policy', () => {
     expect(PRECACHE_GLOB_PATTERNS).toEqual(expect.arrayContaining([
       'index.html',
       'assets/index-*.js',
+      'assets/monster-ui-64-*.webp',
+      'assets/monster-ui-128-*.webp',
       'assets/AppShell-*.js',
       'assets/shell-shared-*.css',
       'assets/reading-session-*.js',

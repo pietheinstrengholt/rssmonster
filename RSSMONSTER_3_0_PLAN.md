@@ -143,7 +143,7 @@ Build on [offline reading](client/src/services/offlineReading.js), offlineDataba
 
 ### Phase 7 browser evidence
 
-The [Chromium checks](client/PWA_TESTING.md#phase-7-browser-comparison) exercise an isolated browser profile, same-origin replacement, offline reload, partial acknowledgement, recovery and a waiting service worker. PostgreSQL tests separately cover signed account identity, legacy replay rejection and receipt handling. The candidate script verified distinct UUIDs for existing users on upgrade and stable UUIDs on restart. The browser API is intercepted. Real-device installation, OS notification delivery and the effect of slower startup samples still need review before release.
+The [Chromium checks](client/PWA_TESTING.md#phase-7-browser-comparison) exercise an isolated browser profile, same-origin replacement, offline reload, partial acknowledgement, recovery and a waiting service worker. PostgreSQL tests separately cover signed account identity, legacy replay rejection and receipt handling. The candidate script verified distinct UUIDs for existing users on upgrade and stable UUIDs on restart. The browser API is intercepted. The [follow-up](client/PWA_TESTING.md#phase-7-follow-up) covers a standalone desktop Chrome installation, foreground recovery without an online event and activation with a changed stylesheet hash. Physical mobile installation, storage pressure, OS notification delivery and the effect of slower online startup samples still need review before release.
 
 ## 8. Review, test and clean up
 

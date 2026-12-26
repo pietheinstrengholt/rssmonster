@@ -661,8 +661,12 @@ export default {
         }
       }, (document.hidden ? 300 : 60) * 1000);
     },
-    // Reschedule active polling without restarting a paused or disconnected shell.
+    // A suspended tab can miss the online event, or only the server may have gone away.
     handleOverviewVisibilityChange() {
+      if (!document.hidden && this.connectivityStatus) {
+        if (this.authStore?.token && !this.isUnmounting && navigator.onLine !== false) void this.recoverConnectivity();
+        return;
+      }
       if (!document.hidden) void this.offlineReadingStore?.synchronize();
       if (this.overviewIntervalId === null) return;
       this.stopOverviewPolling();

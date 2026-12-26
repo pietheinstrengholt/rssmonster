@@ -4,6 +4,8 @@ export const PRECACHE_GLOB_PATTERNS = Object.freeze([
   'registerSW.js',
   'manifest.webmanifest',
   'assets/index-*.js',
+  'assets/monster-ui-64-*.webp',
+  'assets/monster-ui-128-*.webp',
   'assets/index-*.css',
   'assets/rolldown-runtime-*.js',
   'assets/vue-vendor-*.js',

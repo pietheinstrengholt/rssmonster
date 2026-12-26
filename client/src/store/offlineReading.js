@@ -19,6 +19,7 @@ export const useOfflineReadingStore = defineStore('offlineReading', {
       this.lastSync = state.lastSync;
       this.profile = profile;
       if (!['synchronizing', 'paused'].includes(this.syncStatus)) this.syncStatus = this.failedCount ? 'failed' : this.pendingCount || state.needsReconciliation ? 'pending' : 'idle';
+      return state;
     },
     synchronize(force = false) { return articleSynchronization.request(force); },
     handleSessionChange(event) {

@@ -91,6 +91,9 @@ alongside the overview. Briefing waits for overview filters. Unconfirmed
 onboarding waits for Category data.
 
 The shell owns browser listeners, polling and visible recovery state.
+When a disconnected tab becomes visible with a session and network access,
+the shell retries recovery even if no offline changes are queued. This also
+covers a server returning while the browser stays online.
 Recovery validates the active identity before synchronizing and loading
 the overview. A notification from another account cannot initiate recovery.
 The initial overview waits for settings and structure before applying them.
@@ -504,6 +507,8 @@ flag keeps the count refresh eligible for retry even with an empty queue.
 Each tab reads pending actions, reconciliation state and the download
 profile in a single IndexedDB transaction when refreshing synchronization
 status. Counts and the last sync time therefore refer to one queue snapshot.
+Startup uses that same transaction for the session epoch. Pending changes
+or an outstanding count reconciliation trigger initial replay.
 
 The identity marker binds the validated account to the existing cookie's SHA-256
 fingerprint. Network failure can unlock a prepared snapshot; invalid authentication

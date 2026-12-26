@@ -66,8 +66,10 @@ The first worker claims open pages. Updates wait for existing tabs to close.
 Deferred registration does not force a reload or present a refresh prompt.
 After `npm run verify:build`, run `OFFLINE_WORKER_UPDATE=1 OFFLINE_BENCHMARK=1 npm run test:offline-browser`
 with the [browser test prerequisites](src/store/README.md#offline-reading-and-synchronization).
-This serves two revisions of the built worker, tests an offline reload with
-pending edits and verifies activation after the old windows close.
+This serves a revised stylesheet, HTML and worker manifest from memory. It
+checks that the first stylesheet remains active through offline reading and
+replay, waits for activation and removal of the old stylesheet after all
+windows close, then checks the new style and sign-in image offline.
 
 1. Keep the production page open after the first build.
 2. Make a temporary, identifiable change to a precached asset and run
@@ -138,9 +140,26 @@ Startup and recovery medians increased in this sample. Online startup ranged fro
 
 After both suites finished, a second run alternated the preview builds in five pairs of fresh browser contexts using the same offline fixture through recovery. Median online startup went from 237 to 270 ms, offline startup from 137 to 151 ms and recovery from 141 to 154 ms. All three ranges overlapped. Recheck these increases on representative devices before release.
 
-The offline fixture exercises 1100×800 desktop, 820×1024 tablet and 390×844 mobile viewports, keyboard dismissal, touch input and light and dark settings. It checks expiry, a replacement account with reused IDs, the old tab clearing its content, and resumption by the original account only. The update fixture serves two revisions of the built worker with a test-only message responder. It checks waiting and subsequent activation, without changing assets on disk.
+The offline fixture exercises 1100×800 desktop, 820×1024 tablet and 390×844 mobile viewports, keyboard dismissal, touch input and light and dark settings. It checks expiry, a replacement account with reused IDs, the old tab clearing its content, and resumption by the original account only. It also simulates a backend outage while the browser remains online. A visibility event must restore the live collection with no pending edits or browser reconnect event.
 
-Still open for candidate review are real installed windows, physical Android Chrome and iOS/iPadOS Safari, storage pressure on devices, actual notification delivery and clicks after logout, and a deployment with changed asset hashes. Browser emulation and unit tests cannot establish those results.
+### Phase 7 follow-up
+
+Five additional pairs alternated `332c5d7d` and the follow-up build in fresh Chromium contexts on the same host after coverage finished. The fixture used the same two queued changes and a 501-byte Article page. The startup path now reads the session epoch with the queue and profile, and skips initial replay when no work remains.
+
+| Median | `332c5d7d` | Follow-up |
+| --- | ---: | ---: |
+| Navigation to readable body | 233 ms | 245 ms |
+| Offline reload to body | 158 ms | 138 ms |
+| Reconnect to refreshed snapshot | 167 ms | 154 ms |
+| Origin storage estimate | 2,689,391 B | 2,710,538 B |
+
+All timing ranges overlapped. These runs do not establish an online speedup. The shell now includes both WebP sizes used by the sign-in and reading UI. The precache is 35 entries and 1,338.31 KiB, within the original limits.
+
+Desktop Chrome 159.0.8154.6 on Linux ran in a virtual display with temporary profiles and intercepted API responses. The manifest reported no installability errors. To repeat the installed-window check, prepare a download online, install the app, select standalone window mode and close the original tab. Disconnect, launch `/?source=pwa` from the installed app and confirm standalone display mode, offline status and the downloaded body. Mark the Article as read, wait until the menu offers **Mark as unread**, reload offline and check again. Reconnect and verify one receipt.
+
+Three consecutive fresh profiles passed that sequence. An earlier installed launch timed out waiting for the body and another probe reloaded before checking the saved state. The initial timeout was not reproduced in the final runs. Offline Chrome also requested uncached 16 px and 32 px favicons. The shell and Article body remained usable.
+
+Still open for candidate review are physical Android Chrome and iOS/iPadOS Safari, storage pressure on devices, actual notification delivery and clicks after logout, and a real deployment replacing multiple chunks. The automated update test changes a hashed stylesheet on a local preview.
 
 ## Historical pre-3.0 browser record
 
