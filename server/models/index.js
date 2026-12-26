@@ -1,7 +1,7 @@
 'use strict';
 
 import Sequelize from 'sequelize';
-import { installDatabaseConnectionPolicy } from '../config/databaseRuntime.js';
+import pg from 'pg';
 
 // ---- Load DB config (CommonJS via .cjs) ----
 import dbConfig from '../config/config.cjs';
@@ -13,28 +13,15 @@ if (!config) {
   throw new Error(`No database configuration found for environment: ${env}`);
 }
 
-// ---- Sequelize init (SINGLE instance) ----
-const sequelize = config.dialect === 'sqlite'
-  ? new Sequelize({
-    dialect: config.dialect,
-    storage: config.storage,
-    pool: { max: 1, min: 0, idle: 10_000 },
-    logging: config.logging ?? false
-  })
-  : new Sequelize(
-    config.database,
-    config.username,
-    config.password,
-    {
-      host: config.host,
-      port: config.port,
-      dialectOptions: config.dialectOptions,
-      dialect: config.dialect,
-      logging: config.logging ?? false
-    }
-  );
+const sequelize = new Sequelize(config);
 
-installDatabaseConnectionPolicy(sequelize);
+// Preserve numeric API values for counts, dimensions and IDs without rounding large receipts.
+sequelize.afterConnect(connection => {
+  connection.setTypeParser(pg.types.builtins.INT8, value => {
+    const number = Number(value);
+    return Number.isSafeInteger(number) ? number : value;
+  });
+});
 
 // ---- Import model factories ----
 import UserModel from './user.js';

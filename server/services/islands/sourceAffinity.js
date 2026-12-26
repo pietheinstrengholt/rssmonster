@@ -19,12 +19,12 @@ export async function refreshSourceAffinityForUser(userId, { assertLease } = {})
     const feedIds = feeds.map(feed => feed.id);
     // One ranked read caps each source independently, including articles without vectors.
     const recent = islands.length ? await sequelize.query(`
-      SELECT id, feedId FROM (
-        SELECT id, feedId, ROW_NUMBER() OVER (PARTITION BY feedId ORDER BY createdAt DESC, id DESC) AS rankInFeed
+      SELECT id, "feedId" FROM (
+        SELECT id, "feedId", ROW_NUMBER() OVER (PARTITION BY "feedId" ORDER BY "createdAt" DESC, id DESC) AS "rankInFeed"
         FROM articles
-        WHERE userId = :userId AND feedId IN (:feedIds)
-          AND filteredInd = 0 AND duplicateOfArticleId IS NULL
-      ) ranked WHERE rankInFeed <= :limit`, {
+        WHERE "userId" = :userId AND "feedId" IN (:feedIds)
+          AND "filteredInd" = false AND "duplicateOfArticleId" IS NULL
+      ) ranked WHERE "rankInFeed" <= :limit`, {
       replacements: { userId, feedIds, limit: EVIDENCE_LIMIT }, type: QueryTypes.SELECT
     }) : [];
     const articles = recent.length ? await Article.findAll({ where: { userId, id: recent.map(row => row.id) },

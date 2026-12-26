@@ -38,7 +38,7 @@ export const hashArticleUrl = value => value
   ? createHash('sha256').update(value).digest('hex')
   : null;
 
-// This function matches article timestamps to MySQL DATETIME whole-second precision.
+// Compare publisher timestamps at the same whole-second precision across revisions.
 export const normalizeArticleDate = value => {
   // Returns no result when value is value or value is undefined or value is value.
   if (value === null || value === undefined || value === '') return null;
@@ -93,9 +93,9 @@ export default function buildArticlePersistenceValues(feed, data = {}) {
     filteredInd: Boolean(data.filteredInd),
     savedAt: data.savedAt,
     lastOpenedOriginalAt: data.lastOpenedOriginalAt,
-    savedInd: data.savedInd,
+    savedInd: Number(data.savedInd ?? 0),
     openedOriginalCount: data.openedOriginalCount,
-    hotInd: data.hotInd ?? data.hotlinkInd,
+    hotInd: Number(data.hotInd ?? data.hotlinkInd ?? 0),
     hotlinks: data.hotlinks ?? data.hotlinkCount,
     url,
     urlHash: hashArticleUrl(url),

@@ -87,8 +87,6 @@ export default sequelize => sequelize.define(
         name: 'feed_url_aliases_user_type_idx',
         fields: ['userId', 'aliasType']
       }
-    ],
-    charset: 'utf8mb4',
-    collate: 'utf8mb4_unicode_ci'
+    ]
   }
 );

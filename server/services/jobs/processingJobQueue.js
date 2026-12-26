@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import db from '../../models/index.js';
+import { isRetryableTransactionConflict } from '../../utils/databaseRetry.js';
 
 const { Article, ProcessingJob, Sequelize, sequelize } = db;
 const { Op } = Sequelize;
@@ -44,21 +45,12 @@ const normalizedDate = (value, field) => {
   return date;
 };
 
-const isClaimDeadlock = error => [
-  error?.original?.code,
-  error?.parent?.code,
-  error?.code
-].includes('ER_LOCK_DEADLOCK') || /deadlock/i.test(error?.message || '');
-
-const claimLimit = limit => {
-  const bounded = Math.min(positiveInteger(limit, 10), MAX_CLAIM_LIMIT);
-  return sequelize.getDialect() === 'sqlite' ? 1 : bounded;
-};
+const claimLimit = limit => Math.min(positiveInteger(limit, 10), MAX_CLAIM_LIMIT);
 
 const lockOptions = transaction => ({
   transaction,
   lock: transaction.LOCK.UPDATE,
-  ...(sequelize.getDialect() === 'mysql' ? { skipLocked: true } : {})
+  skipLocked: true
 });
 
 const leaseEligibility = now => ({
@@ -224,7 +216,7 @@ export const claimProcessingJobs = async ({
         return jobs;
       });
     } catch (error) {
-      if (attempt === CLAIM_DEADLOCK_ATTEMPTS || !isClaimDeadlock(error)) throw error;
+      if (attempt === CLAIM_DEADLOCK_ATTEMPTS || !isRetryableTransactionConflict(error)) throw error;
     }
   }
 
@@ -249,20 +241,7 @@ export const renewProcessingJobLease = async ({ jobId, userId, leaseOwner }, {
       leaseUntil: { [Op.gt]: normalizedNow }
     }
   });
-  if (updatedCount === 1) return true;
-
-  // MySQL may report zero changed rows when two renewals land in the same DATETIME tick.
-  const stillOwned = await ProcessingJob.findOne({
-    attributes: ['id'],
-    where: {
-      id: requiredString(jobId, 'jobId', 36),
-      userId: requiredId(userId, 'userId'),
-      leaseOwner: requiredString(leaseOwner, 'leaseOwner', 64),
-      status: 'running',
-      leaseUntil: { [Op.gt]: normalizedNow }
-    }
-  });
-  return Boolean(stillOwned);
+  return updatedCount === 1;
 };
 
 // Marks one live, owned job successful and releases its lease.

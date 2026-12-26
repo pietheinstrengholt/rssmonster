@@ -22,7 +22,5 @@ export default sequelize => sequelize.define('WebhookCondition', {
   value: { type: DataTypes.TEXT, allowNull: false }
 }, {
   tableName: 'webhook_conditions',
-  indexes: [{ name: 'webhook_conditions_webhookId_idx', fields: ['webhookId'] }],
-  charset: 'utf8mb4',
-  collate: 'utf8mb4_unicode_ci'
+  indexes: [{ name: 'webhook_conditions_webhookId_idx', fields: ['webhookId'] }]
 });

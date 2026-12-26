@@ -61,7 +61,7 @@ async function logIslandRunSummary(userId, result, startedAt) {
 export async function persistIslandProfilesForUser(userId, profiles, options = {}) {
   // Derives the islands through transaction while performing persist island profiles for user.
   const islands = await sequelize.transaction(
-    sequelize.getDialect() === 'sqlite' ? { type: Transaction.TYPES.IMMEDIATE } : {}, async transaction => {
+    {}, async transaction => {
       // Serialize the read/selection/write sequence, including concurrent manual and worker calibrations.
       const user = await User.findByPk(userId, { transaction, lock: Transaction.LOCK.UPDATE });
       if (!user) throw new Error('Island user no longer exists');

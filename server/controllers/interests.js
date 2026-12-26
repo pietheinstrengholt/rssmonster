@@ -4,7 +4,7 @@ import { isActiveIsland } from '../services/islands/islandDeadline.js';
 import { islandSupportArticleIds } from '../services/islands/islandSupport.js';
 
 const attributes = ['id', 'label', 'generatedLabel', 'weight', 'positiveSignals', 'lastBehaviorAt', 'archivedInd', 'mutedInd'];
-const validInterestId = id => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 18446744073709551615n;
+const validInterestId = id => /^[1-9]\d{0,19}$/.test(id) && BigInt(id) <= 9223372036854775807n;
 
 function presentInterest(island, now) {
   const weight = Number(island.weight);

@@ -106,7 +106,7 @@ export async function handlePersonalizationRefresh(job, { assertLease }) {
 // Compare and release under one lock so an action racing completion is never lost.
 export async function completePersonalizationRefresh(job, leaseOwner, result = {}) {
   return sequelize.transaction(
-    sequelize.getDialect() === 'sqlite' ? { type: db.Sequelize.Transaction.TYPES.IMMEDIATE } : {}, async transaction => {
+    {}, async transaction => {
     const current = await ProcessingJob.findOne({ where: {
       id: job.id, userId: job.userId, type: job.type,
       status: 'running', leaseOwner, leaseUntil: { [Op.gt]: new Date() }

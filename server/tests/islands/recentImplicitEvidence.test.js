@@ -96,6 +96,9 @@ describe('recent implicit evidence', () => {
   it('bounds recent sources independently of old evidence and excludes foreign, filtered, duplicate and explicit rows', async () => {
     const user = await db.User.create({ username: `implicit-sql-${randomUUID()}` });
     const foreign = await db.User.create({ username: `implicit-foreign-${randomUUID()}` });
+    const foreignCategory = await db.Category.create({ userId: foreign.id, name: 'Other' });
+    const foreignFeed = await db.Feed.create({ userId: foreign.id, categoryId: foreignCategory.id,
+      feedName: 'Other', url: 'https://other.example/rss' });
     const category = await db.Category.create({ userId: user.id, name: 'Implicit' });
     const feed = await db.Feed.create({ userId: user.id, categoryId: category.id, feedName: 'Implicit', url: `https://${user.id}.example/rss` });
     const values = { userId: user.id, feedId: feed.id, title: target.title, embedding_model: 'test-model', articleVector: [1, 0],
@@ -103,7 +106,7 @@ describe('recent implicit evidence', () => {
     const older = await db.Article.bulkCreate(Array.from({ length: IMPLICIT_EVIDENCE_LIMIT + 1 }, () => values));
     const fresh = await db.Article.create({ ...values, attentionBucket: 3, lastMeaningfulReadAt: new Date(now), publishedAt: new Date('2020-01-01') });
     const excluded = await db.Article.bulkCreate([
-      { ...values, userId: foreign.id }, { ...values, filteredInd: true }, { ...values, duplicateOfArticleId: fresh.id },
+      { ...values, userId: foreign.id, feedId: foreignFeed.id }, { ...values, filteredInd: true }, { ...values, duplicateOfArticleId: fresh.id },
       { ...values, negativeInd: 1 }, { ...values, savedInd: 1 }, { ...values, positiveInd: 1 },
       { ...values, lastOpenedOriginalAt: null }, { ...values, lastOpenedOriginalAt: new Date(now + day) },
       { ...values, lastOpenedOriginalAt: new Date(now - 8 * day) }

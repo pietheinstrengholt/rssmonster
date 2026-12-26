@@ -8,7 +8,7 @@ export const ISLAND_SUPPORT_LIMIT = 64;
 export function islandSupportArticleIds(value) {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.filter(id => typeof id === 'string' || Number.isSafeInteger(id))
-    .map(String).filter(id => /^[1-9]\d{0,19}$/.test(id)))].slice(0, ISLAND_SUPPORT_LIMIT);
+    .map(String).filter(id => /^[1-9]\d{0,9}$/.test(id) && Number(id) <= 2147483647))].slice(0, ISLAND_SUPPORT_LIMIT);
 }
 
 export function isCurrentIslandSupport(article, island, now = Date.now()) {

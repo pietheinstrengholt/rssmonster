@@ -19,18 +19,14 @@ dotenv.config();
 // ---- Runtime bootstrap ----
 import db from '../models/index.js';
 import crawlController from '../controllers/crawl.js';
-import {
-  getSequelizeRuntimeCapabilities,
-  resolveEffectiveSequelizeCrawlConfiguration
-} from '../config/databaseRuntime.js';
+import { resolveEffectiveCrawlConfiguration } from '../config/databaseRuntime.js';
 import { runPostCrawlSemanticPipeline } from '../services/crawl/index.js';
 import { withCrawlPriorityLease } from '../services/jobs/crawlPriorityLease.js';
 import { formatCrawlCompletionLine } from '../services/feeds/crawlResult.js';
 
 const { User, sequelize } = db;
-const databaseRuntimeCapabilities = getSequelizeRuntimeCapabilities(sequelize);
 const effectiveCrawlConfiguration =
-  resolveEffectiveSequelizeCrawlConfiguration(sequelize);
+  resolveEffectiveCrawlConfiguration();
 const DEFAULT_USER_BATCH_SIZE = effectiveCrawlConfiguration.userBatchSize;
 
 // This function combines per-user crawl results for the existing semantic pipeline.
@@ -104,7 +100,7 @@ async function runSemanticPipelineOperation({
   userBatchSize = DEFAULT_USER_BATCH_SIZE
 } = {}) {
   const resolvedBatchSize = Number.isInteger(userBatchSize) && userBatchSize > 0
-    ? Math.min(userBatchSize, databaseRuntimeCapabilities.maxConcurrentUserCrawls)
+    ? userBatchSize
     : DEFAULT_USER_BATCH_SIZE;
 
   await sequelize.authenticate();

@@ -28,9 +28,7 @@ export default sequelize => {
         name: 'email_verification_tokens_user_expiry_idx',
         fields: ['userId', 'expiresAt']
       }
-    ],
-    charset: 'utf8mb4',
-    collate: 'utf8mb4_unicode_ci'
+    ]
   });
 
   // Prevents even hashed verification credentials from entering API responses.

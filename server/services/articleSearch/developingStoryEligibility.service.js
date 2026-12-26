@@ -10,11 +10,11 @@ export const DEVELOPING_STORY_ELIGIBILITY_SQL = `(
   AND EXISTS (
     SELECT 1
     FROM events developing_story_event
-    WHERE developing_story_event.id = articles.eventId
-      AND developing_story_event.userId = articles.userId
-      AND developing_story_event.developingArticleId IS NOT NULL
-      AND developing_story_event.developingArticleId <> developing_story_event.representativeArticleId
-      AND developing_story_event.developingArticleId = articles.id
+    WHERE developing_story_event.id = articles."eventId"
+      AND developing_story_event."userId" = articles."userId"
+      AND developing_story_event."developingArticleId" IS NOT NULL
+      AND developing_story_event."developingArticleId" <> developing_story_event."representativeArticleId"
+      AND developing_story_event."developingArticleId" = articles.id
   )
 )`;
 

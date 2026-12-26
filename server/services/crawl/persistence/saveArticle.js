@@ -27,7 +27,7 @@ const ARTICLE_UNIQUE_CONFLICTS = [
   }
 ];
 
-// This function returns strings that may identify the violated MySQL unique index.
+// This function returns strings that may identify the violated unique index.
 const uniqueErrorMetadata = error => [
   error?.constraint,
   error?.index,
@@ -37,9 +37,7 @@ const uniqueErrorMetadata = error => [
   error?.original?.index,
   error?.message,
   error?.parent?.message,
-  error?.parent?.sqlMessage,
   error?.original?.message,
-  error?.original?.sqlMessage,
   ...Object.keys(error?.fields || {}),
   ...(error?.errors || []).flatMap(item => [item?.path, item?.message])
 ].filter(value => typeof value === 'string' && value.trim());
@@ -54,9 +52,8 @@ const metadataContainsConstraint = (metadata, constraint) => metadata.some(value
 
 // This function identifies an article unique index from explicit field metadata.
 const conflictFromFields = error => {
-  // Sequelize returns column names as an array on SQLite and a field-value map on MySQL.
   const fieldNames = new Set([
-    ...(Array.isArray(error?.fields) ? error.fields : Object.keys(error?.fields || {})),
+    ...Object.keys(error?.fields || {}),
     ...(error?.errors || []).map(item => item?.path)
   ].filter(Boolean));
   // Keeps the matches entries eligible while performing conflict from fields.

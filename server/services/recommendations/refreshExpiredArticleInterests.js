@@ -1,4 +1,4 @@
-import { Op, Transaction } from 'sequelize';
+import { Op } from 'sequelize';
 import db from '../../models/index.js';
 import { articleScoreUpdateIds } from '../score/articleScoreUpdateIds.js';
 import { unfilteredCanonicalArticleWhere } from '../duplicates/articleDuplicates.js';
@@ -13,13 +13,11 @@ export async function refreshExpiredArticleInterests(userId, articles, now = Dat
   personalization.assertUser(userId);
   now = personalization.now;
   if (!articles.length) return;
-  const mysql = db.sequelize.getDialect() === 'mysql';
-  const transactionOptions = db.sequelize.getDialect() === 'sqlite' ? { type: Transaction.TYPES.IMMEDIATE } : {};
-  const evaluatedAt = new Date(mysql ? Math.floor(now / 1000) * 1000 : now);
+  const evaluatedAt = new Date(now);
   const evaluationTime = article => islandBehaviorTime(article.interestScoredAt, now) ?? 0;
   const evaluationValues = result => ({
-    interestScore: mysql ? Math.fround(result.score) : result.score,
-    semanticAffinityScore: mysql ? Math.fround(result.semanticAffinityScore) : result.semanticAffinityScore,
+    interestScore: result.score,
+    semanticAffinityScore: result.semanticAffinityScore,
     interestScoredAt: evaluatedAt
   });
   const applyValues = (article, values) => {
@@ -68,7 +66,7 @@ export async function refreshExpiredArticleInterests(userId, articles, now = Dat
 
   for (let start = 0; start < stale.length; start += BATCH_SIZE) {
     const batch = stale.slice(start, start + BATCH_SIZE);
-    const valuesById = await db.sequelize.transaction(transactionOptions, async transaction => {
+    const valuesById = await db.sequelize.transaction({}, async transaction => {
       const rows = await db.Article.findAll({
         where: { userId, id: batch.map(article => article.id), ...unfilteredCanonicalArticleWhere(), filteredInd: false },
         attributes: ['id', 'title', 'description', 'articleVector', 'embedding_model',

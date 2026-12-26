@@ -404,7 +404,7 @@ async function seedOfficialSourceRow({ userId, entity, domain, transaction }) {
   const existingRows = await db.sequelize.query(
     `SELECT id, entity, enabled
      FROM official_sources
-     WHERE userId = :userId AND domain = :domain
+     WHERE "userId" = :userId AND domain = :domain
      LIMIT 1`,
     {
       replacements: { userId, domain },
@@ -416,7 +416,7 @@ async function seedOfficialSourceRow({ userId, entity, domain, transaction }) {
   const existing = existingRows[0];
   if (!existing) {
     await db.sequelize.query(
-      `INSERT INTO official_sources (userId, entity, domain, enabled, createdAt, updatedAt)
+      `INSERT INTO official_sources ("userId", entity, domain, enabled, "createdAt", "updatedAt")
        VALUES (:userId, :entity, :domain, true, NOW(), NOW())`,
       {
         replacements: { userId, entity, domain },
@@ -429,7 +429,7 @@ async function seedOfficialSourceRow({ userId, entity, domain, transaction }) {
   if (existing.entity !== entity || !existing.enabled) {
     await db.sequelize.query(
       `UPDATE official_sources
-       SET entity = :entity, enabled = true, updatedAt = NOW()
+       SET entity = :entity, enabled = true, "updatedAt" = NOW()
        WHERE id = :id`,
       {
         replacements: { id: existing.id, entity },

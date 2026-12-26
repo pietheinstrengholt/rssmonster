@@ -1,5 +1,4 @@
 import { DataTypes } from 'sequelize';
-import { publisherTextType } from './databaseTypes.js';
 
 export default (sequelize) => {
   const Hotlink = sequelize.define(
@@ -23,7 +22,7 @@ export default (sequelize) => {
       },
       // Stores an outbound URL discovered in the source article.
       url: {
-        type: publisherTextType(sequelize),
+        type: DataTypes.TEXT,
         allowNull: false
       },
       // Records when the outbound URL was collected; null when legacy data lacks a timestamp.
@@ -33,9 +32,7 @@ export default (sequelize) => {
       }
     },
     {
-      updatedAt: false,
-      charset: 'utf8mb4',
-      collate: 'utf8mb4_unicode_ci'
+      updatedAt: false
     }
   );
 

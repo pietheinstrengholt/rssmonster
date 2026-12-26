@@ -103,13 +103,17 @@ describe('recommendation evaluation and recalculation', () => {
   it('does not use another user’s Event or rule tags through indirect associations', async () => {
     const { user, values } = await fixture();
     const other = await fixture();
+    await db.Feed.update({ feedTrust: 0.1 }, { where: { id: other.values.feedId } });
     const article = await db.Article.create(values);
     const foreign = await db.Event.create({ userId: other.user.id, representativeArticleId: article.id, articleCount: 64, sourceCount: 8 });
-    await article.update({ eventId: foreign.id, feedId: other.values.feedId });
+    await expect(article.update({ feedId: other.values.feedId }))
+      .rejects.toMatchObject({ name: 'SequelizeForeignKeyConstraintError' });
+    await article.reload();
+    await article.update({ eventId: foreign.id });
     await db.Tag.create({ userId: other.user.id, articleId: article.id, name: 'Foreign rule', tagType: 'rule' });
     const { rows } = await run(user.id);
     expect(rows[0].breakdown).toMatchObject({ corroboration: 0, ruleBoost: 0 });
-    expect(rows[0].breakdown.quality).toBeCloseTo(0.8 * 0.7 + 0.75 * 0.3);
+    expect(rows[0].breakdown.quality).toBeCloseTo(0.8 * 0.7 + 0.8 * 0.3);
   });
 
   it('preserves newer evaluations and returns an empty report for a user with no articles', async () => {

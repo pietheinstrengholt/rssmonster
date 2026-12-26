@@ -19,7 +19,6 @@ const loadWebhookDependencies = async () => {
   }
   return {
     closeDatabase: () => db.sequelize.close(),
-    dialect: db.sequelize.getDialect(),
     claim: delivery.claimWebhookDeliveries,
     expireFinalAttempts: delivery.expireFinalWebhookAttempts,
     process: delivery.processWebhookDelivery,
@@ -78,7 +77,7 @@ export const createWebhookWorker = ({
     }
     try {
       dependencies = await loadDependencies();
-      const concurrency = dependencies.dialect === 'sqlite' ? 1 : dependencies.policy.concurrency;
+      const concurrency = dependencies.policy.concurrency;
       logger.log(`[WebhookWorker] Starting concurrency=${concurrency}`);
       while (!stopping) {
         try {

@@ -1,10 +1,10 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import db from '../../models/index.js';
 import actionController from '../../controllers/action.js';
 import { resolveArticleActions } from '../../services/crawl/enrichment/articleActions.js';
 import applyActions from '../../services/crawl/enrichment/applyActions.js';
 
-const { Action, User, sequelize } = db;
+const { Action, User } = db;
 const userIds = [];
 
 const createUser = async username => {
@@ -18,10 +18,6 @@ const createUser = async username => {
 };
 
 describe('action replacement persistence', () => {
-  beforeAll(async () => {
-    if (sequelize.getDialect() === 'sqlite') await sequelize.sync();
-  });
-
   afterEach(async () => {
     Action.removeHook('afterBulkCreate', 'fail-action-replacement');
     await User.destroy({ where: { id: userIds.splice(0) } });

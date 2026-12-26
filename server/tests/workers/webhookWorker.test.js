@@ -4,7 +4,6 @@ import { createWebhookWorker, isWebhookWorkerEntryPoint } from '../../src/worker
 const dependenciesFor = overrides => ({
   claim: vi.fn().mockResolvedValue([]),
   closeDatabase: vi.fn().mockResolvedValue(undefined),
-  dialect: 'mysql',
   expireFinalAttempts: vi.fn().mockResolvedValue([0]),
   process: vi.fn().mockResolvedValue({ status: 'success' }),
   policy: { pollIntervalMs: 1, concurrency: 2, requestTimeoutMs: 10 },
@@ -39,13 +38,13 @@ describe('Webhook worker', () => {
     expect(dependencies.closeDatabase).toHaveBeenCalledOnce();
   });
 
-  it('limits SQLite claims to one and stops polling on shutdown', async () => {
-    const dependencies = dependenciesFor({ dialect: 'sqlite' });
+  it('stops polling on shutdown', async () => {
+    const dependencies = dependenciesFor();
     const worker = createWebhookWorker({ loadDependencies: async () => dependencies,
       logger: { log: vi.fn(), error: vi.fn() }, registerProcessHandlers: false });
     dependencies.claim.mockImplementation(async () => { void worker.shutdown(); return []; });
     await worker.start();
-    expect(dependencies.claim).toHaveBeenCalledWith({ limit: 1 });
+    expect(dependencies.claim).toHaveBeenCalledWith({ limit: 2 });
     expect(dependencies.expireFinalAttempts).toHaveBeenCalledOnce();
   });
 });

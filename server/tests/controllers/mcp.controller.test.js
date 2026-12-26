@@ -63,8 +63,7 @@ vi.mock('../../models/index.js', () => ({
     Article: {
       findAll: mocked.articleFindAll,
       sequelize: {
-        escape: value => `'${String(value).replaceAll("'", "''")}'`,
-        getDialect: () => 'sqlite'
+        escape: value => `'${String(value).replaceAll("'", "''")}'`
       }
     },
     Category: {

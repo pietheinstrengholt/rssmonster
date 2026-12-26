@@ -72,16 +72,13 @@ const saveArguments = () => [
   }
 ];
 
-// This function creates MySQL-shaped unique errors for exact conflict-recovery tests.
+// This function creates PostgreSQL-shaped unique errors for exact conflict-recovery tests.
 const uniqueConstraintError = (constraint, fields = {}) => Object.assign(
-  new Error(`Duplicate entry for key '${constraint}'`),
+  new Error('Validation error'),
   {
     name: 'SequelizeUniqueConstraintError',
     fields,
-    parent: {
-      message: `Duplicate entry 'value' for key '${constraint}'`,
-      sqlMessage: `Duplicate entry 'value' for key '${constraint}'`
-    }
+    original: { code: '23505', constraint }
   }
 );
 
@@ -329,9 +326,9 @@ describe('saveArticle feed tags', () => {
       expect.objectContaining({
         status: 'unread',
         filteredInd: true,
-        savedInd: undefined,
+        savedInd: 0,
         openedOriginalCount: undefined,
-        hotInd: undefined,
+        hotInd: 0,
         hotlinks: undefined,
         contentOriginal: '<p>Discarded body</p>',
         contentHtml: '<p>Discarded body</p>',
@@ -471,10 +468,10 @@ describe('saveArticle feed tags', () => {
     expect(mocked.articleFindOne).not.toHaveBeenCalled();
   });
 
-  it('rejects SQLite conflicts with ambiguous or unrelated columns', async () => {
+  it('rejects conflicts with ambiguous or unrelated columns', async () => {
     const { buildConcurrentWinnerLookup } = await import('../../services/crawl/persistence/saveArticle.js');
     const articleValues = { feedId: 7, urlHash: 'raw', normalizedUrlHash: 'normalized' };
-    for (const fields of [['feedId', 'urlHash', 'normalizedUrlHash'], ['feedId', 'externalId']]) {
+    for (const fields of [{ feedId: 7, urlHash: 'raw', normalizedUrlHash: 'normalized' }, { feedId: 7, externalId: 'external' }]) {
       expect(buildConcurrentWinnerLookup({ error: { fields }, articleValues })).toBeNull();
     }
   });

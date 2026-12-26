@@ -2,7 +2,7 @@
 
 import { createHash } from 'node:crypto';
 import db from '../models/index.js';
-import { Transaction, Op, fn, col, literal } from 'sequelize';
+import { Op, fn, col, literal } from 'sequelize';
 import { searchArticles } from "../services/articleSearch/articleSearch.service.js";
 import {
   ArticleExpressionValidationError,
@@ -217,8 +217,7 @@ const postSmartFolder = async (req, res, next) => {
       }
     }
 
-    // SQLite needs the write lock before reading the revision. MySQL locks the owner below.
-    const created = await db.sequelize.transaction({ type: Transaction.TYPES.IMMEDIATE }, async transaction => {
+    const created = await db.sequelize.transaction({}, async transaction => {
       // Lock the owner even when the collection is empty, so two first saves cannot both win.
       const owner = await db.User.findByPk(userId, { attributes: ['id'], transaction, lock: transaction.LOCK.UPDATE });
       if (!owner) return null;
@@ -281,8 +280,8 @@ const collectSmartFolderSignals = async (
         [fn('COUNT', col('id')), 'total'],
         [fn('SUM', literal(`CASE WHEN status = 'unread' THEN 1 ELSE 0 END`)), 'unread'],
         [fn('SUM', literal(`CASE WHEN status = 'read' THEN 1 ELSE 0 END`)), 'read'],
-        [fn('SUM', literal(`CASE WHEN openedOriginalCount > 0 THEN 1 ELSE 0 END`)), 'openedOriginal'],
-        [fn('SUM', literal(`CASE WHEN savedInd = 1 THEN 1 ELSE 0 END`)), 'saved']
+        [fn('SUM', literal(`CASE WHEN "openedOriginalCount" > 0 THEN 1 ELSE 0 END`)), 'openedOriginal'],
+        [fn('SUM', literal(`CASE WHEN "savedInd" = 1 THEN 1 ELSE 0 END`)), 'saved']
       ],
       group: ['feedId'],
       raw: true

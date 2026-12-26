@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import db from '../../models/index.js';
 import { buildInterestIslandProfilesForUser } from '../../services/islands/islandArticleProfiles.js';
 import { persistIslandProfilesForUser, runIslandCalibrationForUser } from '../../services/islands/runIslandCalibration.js';
@@ -23,7 +23,6 @@ async function fixture(behavior = { openedOriginalCount: 1, lastOpenedOriginalAt
 const ownedIsland = userId => db.Island.findOne({ where: { userId } });
 
 describe('behavior-driven Island lifecycle', () => {
-  beforeAll(async () => { if (db.sequelize.getDialect() === 'sqlite') await db.sequelize.sync(); });
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); advance(0); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
@@ -50,7 +49,7 @@ describe('behavior-driven Island lifecycle', () => {
     }
   });
 
-  it.skipIf(db.sequelize.getDialect() === 'sqlite')('reads feedback committed while calibration waits for the user lock', async () => {
+  it('reads feedback committed while calibration waits for the user lock', async () => {
     const { user, source } = await fixture({ positiveInd: 1, positiveFeedbackAt: at(0) });
     await calibrate(user.id);
     advance(1);

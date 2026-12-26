@@ -65,7 +65,5 @@ export default (sequelize) => sequelize.define('processing_failures', {
     { name: 'processing_failures_user_type_occurred_idx', fields: ['userId', 'failureType', 'occurredAt'] },
     { name: 'processing_failures_fingerprint_occurred_idx', fields: ['fingerprint', 'occurredAt'] },
     { name: 'processing_failures_feed_occurred_idx', fields: ['feedId', 'occurredAt'] }
-  ],
-  charset: 'utf8mb4',
-  collate: 'utf8mb4_unicode_ci'
+  ]
 });

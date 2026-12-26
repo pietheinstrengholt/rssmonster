@@ -361,9 +361,9 @@ describe('tag controllers', () => {
       expect.anything()
     ]);
     expect(articleWhere[Op.or][1].val).toContain(
-      'COALESCE(grouped_event.developingArticleId, grouped_event.representativeArticleId)'
+      'COALESCE(grouped_event."developingArticleId", grouped_event."representativeArticleId")'
     );
-    expect(articleWhere[Op.or][1].val).toContain('grouped_event.userId = articles.userId');
+    expect(articleWhere[Op.or][1].val).toContain('grouped_event."userId" = articles."userId"');
   });
 
   it('scopes tags to the configured Daily Briefing population', async () => {
@@ -415,10 +415,10 @@ describe('tag controllers', () => {
       qualityScore: { [Op.gte]: 0.4 }
     });
     expect(mocked.articleLiteral).toHaveBeenCalledWith(expect.stringContaining(
-      'articles.interestScore <> 0'
+      'articles."interestScore" <> 0'
     ));
     expect(mocked.articleLiteral).toHaveBeenCalledWith(expect.stringContaining(
-      'COUNT(DISTINCT briefing_source_article.feedId)'
+      'COUNT(DISTINCT briefing_source_article."feedId")'
     ));
   });
 

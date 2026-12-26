@@ -144,13 +144,13 @@ For behavior changes, add focused regression tests when the area has an establis
 * Run focused tests during implementation. Before declaring code changes complete,
   run the full CI test command for each affected workspace after the final change.
 * Backend changes: run `npm run test:ci` and `npm run lint` from `server/` against
-  the isolated MySQL test database.
+  the isolated PostgreSQL 18 database named `rssmonstertest`. Supply the isolated
+  role, password, host and port through the server DB environment variables.
 * Client changes: run `npm run test:coverage`, `npm run lint`, and `npm run build`
   from `client/`.
-* Model or migration changes: also run `npm run test:sqlite` from `server/` with
-  `DB_DIALECT=sqlite` and an isolated `DB_STORAGE` path, preparing the test schema
-  as CI does. Inspect historical-schema fixtures that use current models and
-  ensure their setup includes the required columns.
+* Model or migration changes: run `bash scripts/test-postgres-candidate.sh --ci`
+  from the repository root. This creates a disposable PostgreSQL 18 instance, runs
+  migration tests, application smoke tests and server coverage, then removes it.
 * Use `.github/workflows/ci.yml` as the source of truth for runtime versions,
   environment settings, setup, and validation commands, including other affected
   workspaces such as `inference/`.
@@ -178,10 +178,6 @@ Never commit secrets, credentials, tokens, or environment-specific private value
 ## Audits
 
 When asked to audit, investigate, review, or analyze, do not modify code unless implementation is also requested. Separate confirmed issues from suggestions and support conclusions with repository evidence.
-
-## MySQL performance
-
-For MySQL/Sequelize query-performance investigations, use the `mysql-performance` skill. You may inspect the local MySQL slow-query and error logs and query the local development Performance Schema without asking the user to paste diagnostic output.
 
 ## Domain vocabulary
 

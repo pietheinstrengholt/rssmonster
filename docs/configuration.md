@@ -7,6 +7,8 @@ nav_order: 2
 
 # Configuration
 
+> RSSMonster 3.0 development requires a fresh PostgreSQL 18 database. The Docker and Desktop instructions below describe 2.x and cannot start this branch. Use the manual configuration for 3.0.
+
 RSSMonster has sensible defaults for a personal installation, but database,
 crawling, security, AI, and recommendation behavior can be configured with
 environment variables.
@@ -116,80 +118,14 @@ procedures and guidance on preserving the root `.env` separately.
 
 ## Database
 
-### SQLite
+Use a new PostgreSQL 18 database with an empty public schema. Set
+`DB_DIALECT=postgres`, `DB_HOSTNAME`, `DB_DATABASE`, `DB_USERNAME` and
+`DB_PASSWORD`. The default `DB_PORT` is 5432. The application role must be
+able to create and own objects in the public schema.
 
-```env
-DB_DIALECT=sqlite
-DB_STORAGE=./data/rssmonster.sqlite
-```
-
-`DB_STORAGE` is resolved relative to the `server` directory for a manual
-installation. Use an absolute path in production when that makes persistence
-clearer. The default Docker deployment sets it to
-`/app/data/rssmonster.sqlite` and mounts a persistent volume at `/app/data`.
-
-RSSMonster enables WAL mode, foreign-key enforcement, and a five-second busy
-timeout for SQLite. It also forces sequential crawling: parallel feed
-processing is disabled, concurrent user crawls are limited to one, and the
-user batch size is limited to one. Settings that request more concurrency are
-therefore ignored or capped when SQLite is active.
-
-SQLite is intended for lightweight local experimentation, not
-database-intensive processing such as background AI jobs. Optional-processing
-concurrency is therefore always limited to one on SQLite, and the default
-SQLite Compose profile intentionally does not start `rssmonster-ai-worker`.
-Use the MySQL Compose profile when background article analysis or semantic
-labeling is required. This is a deliberate product and deployment boundary,
-not a missing Compose service.
-
-### MySQL or MariaDB
-
-```env
-DB_DIALECT=mysql
-DB_HOSTNAME=localhost
-DB_PORT=3306
-DB_DATABASE=rssmonster
-DB_USERNAME=rssmonster
-DB_PASSWORD=replace-with-a-strong-password
-```
-
-Use MySQL for higher write concurrency, multiple active users, background AI
-processing, or other demanding workloads. Set `DB_DIALECT=mysql` for MySQL 8.4
-using the five connection values above; the default port is `3306`. The bundled
-Compose profile runs MySQL 8.4.
-
-`DB_MAX_PREPARED_STATEMENTS` optionally limits the number of prepared statements
-mysql2 caches **per connection**. It defaults to `256` and must be a positive
-safe integer. MySQL and MariaDB use this setting. SQLite ignores it.
-Multiply the limit by the peak number of connections across all application
-instances and workers. Leave room under the server-wide `max_prepared_stmt_count`
-for other clients and transient prepares during eviction. A smaller cache can
-increase the frequency of prepares. Changes take effect on new connections
-after restarting the application and workers.
-
-The configuration still accepts `DB_DIALECT=mariadb` through the MySQL/`mysql2`
-connector, but the 2.4 migration runner rejects MariaDB before changing schema
-or history. Its native schema representation has no validated migration
-checkpoints. Historical MariaDB adapters do not establish safe baseline adoption;
-do not use this setting for a new 2.4 installation or upgrade. See
-[migration compatibility limits](database-migration-execution.md#maintenance-and-limitations).
-
-After changing databases or creating a new database, apply the canonical
-migrations from the `server` directory with `npm run db`. Docker images apply
-pending migrations automatically at startup.
-
-### MySQL sort memory
-
-For large article collections with observed sort-memory bottlenecks, consider
-this MySQL server setting in `my.cnf`:
-
-```ini
-[mysqld]
-sort_buffer_size = 4M
-```
-
-This is an optional tuning example, not a prerequisite or a supplied Compose
-setting. Evaluate query behavior and memory use before changing it.
+From `server/` run `npm run db` before starting the API and workers.
+Use `npm run db:status -- --json` to check the ledger and schema without writing.
+There is no migration from an existing 2.x database.
 
 ## Application and Authentication
 
@@ -393,7 +329,7 @@ responses, and timeouts.
 | Variable | Default | Unit | Effect |
 | --- | ---: | --- | --- |
 | `FEED_MAX_COUNT` | `100` | feeds | Maximum feeds claimed by one crawl invocation. |
-| `FEED_PARALLEL_CONCURRENCY` | `3` | feeds | Process-wide simultaneous feed workers. SQLite caps this at 1. |
+| `FEED_PARALLEL_CONCURRENCY` | `3` | feeds | Process-wide simultaneous feed workers. |
 | `FEED_TIMEOUT_MS` | `60000` | ms | Overall processing deadline for one feed. |
 | `FEED_LEASE_MS` | `120000` | ms | Duration of a feed claim. The effective value is never less than twice `FEED_TIMEOUT_MS`. |
 | `CRAWL_TIMEOUT_MS` | `600000` | ms | Overall deadline for a crawl invocation. |
@@ -406,7 +342,7 @@ responses, and timeouts.
 | `CRAWL_PARALLELPROCESSFLAG` | `0` | boolean integer | Set to `1` to allow parallel feed processing on MySQL. SQLite always forces `0`. |
 | `CRAWL_WORKER_INTERVAL_MS` | `60000` | ms | Delay between dedicated worker polls. Must be a positive integer. |
 | `PROCESSING_JOB_POLL_INTERVAL_MS` | `1000` | ms | Delay when no optional processing work is available. |
-| `PROCESSING_JOB_CONCURRENCY` | `1` | jobs | Maximum optional jobs executed concurrently. A manually started AI worker on SQLite always forces this to `1`. |
+| `PROCESSING_JOB_CONCURRENCY` | `1` | jobs | Maximum optional jobs executed concurrently. |
 | `PROCESSING_JOB_SHUTDOWN_TIMEOUT_MS` | `30000` | ms | Grace period for in-flight optional jobs before their abort signal is triggered. |
 | `PROCESSING_JOB_REPORT_INTERVAL_MS` | `60000` | ms | Interval for durable queue depth, retry, terminal outcome, and latency snapshots in AI-worker health state. |
 | `CRAWL_PRIORITY_LEASE_MS` | `90000` | ms | Duration of the renewable database gate that gives the crawl semantic pipeline priority over new optional claims. |
@@ -419,18 +355,15 @@ responses, and timeouts.
 | `AI_WORKER_HEALTH_FILE` | `/tmp/rssmonster-ai-worker-health.json` | path | AI-worker heartbeat file read by the status API and health check. Compose overrides this with its shared health volume. |
 | `CRAWL_VERBOSE_LOGGING` | `false` | boolean | Emits candidate, retry, and feed-discovery diagnostics in addition to final results. |
 
-`FEED_PARALLEL_CONCURRENCY` is the main MySQL throughput control. Raising it
+`FEED_PARALLEL_CONCURRENCY` is the main Feed throughput control. Raising it
 increases simultaneous network, parser, AI, and database work. Keep
 `FEED_LEASE_MS` comfortably above realistic feed-processing time so another
 worker does not reclaim active work.
 
-PM2 and the MySQL Compose profile run scheduled crawling in `rssmonster-worker`
+PM2 runs scheduled crawling in `rssmonster-worker`
 and optional jobs in `rssmonster-ai-worker`. A renewable database lease pauses
 new optional claims while the crawl, embedding, event and island-scoring
 pipeline is active; crawling never waits for the optional queue to drain.
-The lightweight SQLite Compose profile runs `rssmonster-worker` and
-`rssmonster-webhook-worker`, with no optional AI-job consumer by default. Remote
-inference connectivity is configured independently.
 
 ### HTTP Fetch Behavior
 
@@ -666,24 +599,13 @@ Development-only client behavior is derived automatically from Vite's active mod
 
 ## Example Manual Configurations
 
-Minimal SQLite `server/.env`:
+PostgreSQL 18 with modest parallel crawling in `server/.env`
 
 ```env
 NODE_ENV=production
-DB_DIALECT=sqlite
-DB_STORAGE=/var/lib/rssmonster/rssmonster.sqlite
-JWT_SECRET=replace-with-a-long-random-secret
-FEVER_CREDENTIAL_SECRET=replace-with-a-different-long-random-secret
-TRUST_PROXY=false
-```
-
-MySQL with modest parallel crawling:
-
-```env
-NODE_ENV=production
-DB_DIALECT=mysql
+DB_DIALECT=postgres
 DB_HOSTNAME=127.0.0.1
-DB_PORT=3306
+DB_PORT=5432
 DB_DATABASE=rssmonster
 DB_USERNAME=rssmonster
 DB_PASSWORD=replace-with-a-strong-password
@@ -713,8 +635,7 @@ variables to each responsible process and recreate containers after changes.
 
 See [inference authentication]({% link inference.md %}#optional-shared-secret-authentication) for key generation, HTTPS, protected endpoints and canonical connection settings.
 
-Inference connections can also be saved by an administrator in Settings → AI / Inference
-on MySQL, SQLite, or Desktop. A nonempty environment URL always takes precedence and
+Inference connections can also be saved by an administrator in Settings → AI / Inference. A nonempty environment URL always takes precedence and
 hides editing controls; capability status remains visible. See the inference guide
 for encrypted key storage, keep/replace/remove semantics, and worker limitations.
 
@@ -851,7 +772,7 @@ override or environment value is present.
 New crawls read a saved snapshot, and active crawls retain their existing settings.
 Parser threads receive the same limits. The worker refreshes its polling interval
 between iterations; an existing sleep is not interrupted by a settings save.
-SQLite remains sequential. A feed lease is always at least twice the feed deadline,
+A feed lease is always at least twice the feed deadline,
 so a requested 120-second lease with a 300-second deadline becomes 600 seconds.
 
 `CRAWL_RUN_MAX_RUNNING_MINUTES` controls how long a run can go without a heartbeat

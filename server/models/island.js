@@ -1,5 +1,4 @@
 import { DataTypes } from 'sequelize';
-import { unsignedBigIntType } from './databaseTypes.js';
 
 export default (sequelize) => {
   const Island = sequelize.define(
@@ -7,7 +6,7 @@ export default (sequelize) => {
     {
       // Provides the stable identifier for this user interest island.
       id: {
-        type: unsignedBigIntType(sequelize),
+        type: DataTypes.BIGINT,
         autoIncrement: true,
         allowNull: false,
         primaryKey: true
@@ -96,9 +95,7 @@ export default (sequelize) => {
         { fields: ['userId', 'weight'] },
         { fields: ['userId', 'archivedInd'] },
         { name: 'islands_user_active_behavior_idx', fields: ['userId', 'archivedInd', 'lastBehaviorAt'] }
-      ],
-      charset: 'utf8mb4',
-      collate: 'utf8mb4_unicode_ci'
+      ]
     }
   );
 

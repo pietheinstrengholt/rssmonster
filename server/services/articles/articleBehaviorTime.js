@@ -37,9 +37,7 @@ export const behaviorTimestampExpression = (sequelize, fields = BEHAVIOR_TIMESTA
   const cutoff = sequelize.escape(new Date(now));
   const usable = field => {
     const column = quote(field);
-    const valid = sequelize.getDialect() === 'sqlite'
-      ? `julianday(${column}) IS NOT NULL AND julianday(${column}) <= julianday(${cutoff})`
-      : `MONTH(${column}) > 0 AND DAYOFMONTH(${column}) > 0 AND ${column} <= ${cutoff}`;
+    const valid = `isfinite(${column}) AND ${column} <= ${cutoff}`;
     return `CASE WHEN ${valid} THEN ${column} END`;
   };
   const expressions = fields.map(field => {
@@ -48,8 +46,6 @@ export const behaviorTimestampExpression = (sequelize, fields = BEHAVIOR_TIMESTA
     return `CASE WHEN ${quote(flag)} ${condition}${positiveGuard} THEN COALESCE(${usable(field)}, ${usable('publishedAt')}) END`;
   });
   if (expressions.length === 1) return sequelize.literal(expressions[0]);
-  // GREATEST/MAX propagate NULL; use a sentinel only for aggregation, never as activity.
-  const sentinel = "'1000-01-01 00:00:00'";
-  const greatest = sequelize.getDialect() === 'sqlite' ? 'MAX' : 'GREATEST';
-  return sequelize.literal(`NULLIF(${greatest}(${expressions.map(expression => `COALESCE(${expression}, ${sentinel})`).join(', ')}), ${sentinel})`);
+  // PostgreSQL ignores NULL inputs and returns NULL when all clocks are missing.
+  return sequelize.literal(`GREATEST(${expressions.join(', ')})`);
 };

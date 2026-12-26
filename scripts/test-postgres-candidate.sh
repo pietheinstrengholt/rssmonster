@@ -28,8 +28,22 @@ export DB_DATABASE=rssmonstertest DB_USERNAME=rssmonster DB_PASSWORD="$RSSMONSTE
 address=$("${compose[@]}" port postgres 5432)
 export DB_PORT="${address##*:}"
 cd server
-npm test -- tests/migrations/postgres.test.js
+
+# The application role has CONNECT but no CREATE permission in the admin-owned database.
+if denied=$(DB_DATABASE=rssmonster_candidate npm run db 2>&1) ||
+    ! grep -q 'permission denied for schema public' <<< "$denied"; then
+  echo 'Expected migration to fail without CREATE permission on the public schema.' >&2
+  exit 1
+fi
+DB_DATABASE=rssmonster_candidate npm run db:status -- --json | grep -F '"applied":0,"pending":3'
+
+RSSMONSTER_TEST_MIGRATIONS=1 npm test -- tests/migrations/postgres.test.js
+npm run db
 npm run db
 npm run db:status -- --json
+RSSMONSTER_TEST_MIGRATIONS=1 npm test -- tests/app/postgres.smoke.test.js
+if [[ ${1:-} == --ci ]]; then
+  npm run test:ci
+fi
 npm run seed:island-taxonomy
 npm run db

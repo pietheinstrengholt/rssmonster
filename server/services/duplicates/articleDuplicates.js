@@ -232,14 +232,10 @@ export async function repairDuplicateCounts(options = {}) {
   const [result, metadata] = await sequelize.query(
     `
     UPDATE articles a
-    LEFT JOIN (
-      SELECT duplicateOfArticleId, COUNT(*) AS duplicateCount
-      FROM articles
-      WHERE duplicateOfArticleId IS NOT NULL
-      GROUP BY duplicateOfArticleId
-    ) d ON d.duplicateOfArticleId = a.id
-    SET a.duplicateCount = COALESCE(d.duplicateCount, 0)
-    WHERE a.duplicateOfArticleId IS NULL
+    SET "duplicateCount" = (
+      SELECT COUNT(*) FROM articles d WHERE d."duplicateOfArticleId" = a.id
+    )
+    WHERE a."duplicateOfArticleId" IS NULL
     `,
     {
       type: db.Sequelize.QueryTypes.UPDATE,

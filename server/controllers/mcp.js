@@ -211,10 +211,10 @@ function articleTagsWhere(tags, userId) {
   return {
     id: {
       [Op.in]: literal(`(
-        SELECT articleId
+        SELECT "articleId"
         FROM tags
-        WHERE userId = ${escapedUserId} AND name IN (${escapedTags})
-        GROUP BY articleId
+        WHERE "userId" = ${escapedUserId} AND name IN (${escapedTags})
+        GROUP BY "articleId"
         HAVING COUNT(DISTINCT name) = ${uniqueTags.length}
       )`)
     }
@@ -404,8 +404,8 @@ export const registerRssMonsterTools = (server, userId) => {
             }],
             where: {
               [Op.or]: [
-                { feedName: { [Op.like]: `%${feedName}%` } },
-                { feedDesc: { [Op.like]: `%${feedName}%` } }
+                { feedName: { [Op.iLike]: `%${feedName}%` } },
+                { feedDesc: { [Op.iLike]: `%${feedName}%` } }
               ],
               userId: userId
             },
@@ -498,9 +498,7 @@ export const registerRssMonsterTools = (server, userId) => {
           };
           if (query) {
             Object.assign(whereClause, buildArticleKeywordWhereClause({
-              search: query,
-              dialect: Article.sequelize.getDialect(),
-              escapeValue: value => Article.sequelize.escape(value)
+              search: query
             }));
           }
           applyArticleDateRange(whereClause, { from, to, dateBasis });
@@ -583,9 +581,7 @@ export const registerRssMonsterTools = (server, userId) => {
         try {
           const page = articlePageOptions({ cursor, detail, limit });
           const textSearchWhere = buildArticleKeywordWhereClause({
-            search,
-            dialect: Article.sequelize.getDialect(),
-            escapeValue: value => Article.sequelize.escape(value)
+            search
           });
           const articles = await Article.findAll({
             attributes: articleAttributesForDetail(page.detail),
@@ -1091,7 +1087,7 @@ export const registerRssMonsterTools = (server, userId) => {
         try {
           const pattern = `%${keyword}%`;
           const matches = await Tag.findAll({
-            where: { userId: userId, name: { [Op.like]: pattern } },
+            where: { userId: userId, name: { [Op.iLike]: pattern } },
             attributes: [
               'name',
               [fn('COUNT', col('name')), 'count']
@@ -1254,7 +1250,7 @@ export const registerRssMonsterTools = (server, userId) => {
           if (categoryId) {
             whereClause.id = categoryId;
           } else {
-            whereClause.name = { [Op.like]: `%${categoryName}%` };
+            whereClause.name = { [Op.iLike]: `%${categoryName}%` };
           }
 
           // Fetch category with associated feeds

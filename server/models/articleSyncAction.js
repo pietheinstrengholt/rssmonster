@@ -11,6 +11,5 @@ export default sequelize => sequelize.define('article_sync_actions', {
   outcome: { type: DataTypes.STRING(16), allowNull: false },
   errorCode: { type: DataTypes.STRING(128), allowNull: true }
 }, {
-  indexes: [{ name: 'article_sync_actions_user_action_unique', unique: true, fields: ['userId', 'actionId'] }],
-  charset: 'utf8mb4', collate: 'utf8mb4_unicode_ci'
+  indexes: [{ name: 'article_sync_actions_user_action_unique', unique: true, fields: ['userId', 'actionId'] }]
 });

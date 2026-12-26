@@ -49,9 +49,7 @@ export default sequelize => {
   }, {
     tableName: 'webhooks',
     defaultScope: { attributes: { exclude: ['secret'] } },
-    indexes: [{ name: 'webhooks_userId_idx', fields: ['userId'] }],
-    charset: 'utf8mb4',
-    collate: 'utf8mb4_unicode_ci'
+    indexes: [{ name: 'webhooks_userId_idx', fields: ['userId'] }]
   });
 
   // Keep the signing secret out of serialized webhook records.

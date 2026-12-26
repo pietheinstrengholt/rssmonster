@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import db from '../../models/index.js';
 import { computeArticleSignals, buildInterestIslandProfilesForUser } from '../../services/islands/islandArticleProfiles.js';
@@ -15,7 +15,6 @@ const source = overrides => ({ id: 1, title: 'Database release', publishedAt: ol
 const evaluate = article => evaluateArticleInterest(candidate, { ...prepareIslandEvidence([], [article]), now });
 
 describe('interaction-based Island recency', () => {
-  beforeAll(async () => { if (db.sequelize.getDialect() === 'sqlite') await db.sequelize.sync(); });
   afterEach(() => vi.restoreAllMocks());
 
   it.each([null, undefined, '', 'invalid', new Date('invalid'), new Date(now + 86400000)])('uses only usable publication fallback for clock %s', clock => {

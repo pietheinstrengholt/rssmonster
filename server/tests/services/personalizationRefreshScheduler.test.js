@@ -36,7 +36,6 @@ async function fixture() {
 
 describe('elapsed-time personalization refresh', () => {
   beforeAll(async () => {
-    if (db.sequelize.getDialect() === 'sqlite') await db.sequelize.sync();
     // Other suites retain fixtures; isolate this global scheduler's due population and restore it.
     previousUsers = await db.User.findAll({ attributes: ['id', 'personalizationRefreshedAt'], raw: true });
     await db.User.update({ personalizationRefreshedAt: at(10000) }, { where: {}, silent: true });

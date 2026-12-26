@@ -45,10 +45,6 @@ export default (sequelize) => {
         type: DataTypes.INTEGER,
         defaultValue: 0
       }
-    },
-    {
-      charset: 'utf8mb4',
-      collate: 'utf8mb4_unicode_ci'
     }
   );
 

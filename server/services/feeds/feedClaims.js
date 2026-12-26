@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import db from '../../models/index.js';
+import { isRetryableTransactionConflict } from '../../utils/databaseRetry.js';
 
 const { Feed, Sequelize, sequelize } = db;
 const { Op } = Sequelize;
@@ -15,13 +16,6 @@ const positiveInteger = (value, fallback) => {
   const parsed = Number.parseInt(value, 10);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 };
-
-// Detects a rolled-back MySQL deadlock that is safe to retry as a whole claim.
-const isClaimDeadlock = error => [
-  error?.original?.code,
-  error?.parent?.code,
-  error?.code
-].includes('ER_LOCK_DEADLOCK') || /deadlock/i.test(error?.message || '');
 
 // Builds the indexed eligibility predicate shared by all crawl triggers.
 export const buildDueFeedWhere = ({ userId = null, now, excludeIds = [] }) => ({
@@ -82,7 +76,7 @@ export const claimDueFeeds = async ({
         return feeds;
       });
     } catch (error) {
-      if (attempt === CLAIM_DEADLOCK_ATTEMPTS || !isClaimDeadlock(error)) {
+      if (attempt === CLAIM_DEADLOCK_ATTEMPTS || !isRetryableTransactionConflict(error)) {
         throw error;
       }
     }

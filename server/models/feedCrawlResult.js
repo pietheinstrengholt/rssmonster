@@ -65,7 +65,5 @@ export default (sequelize) => sequelize.define('feed_crawl_results', {
     { name: 'feed_crawl_results_user_created_idx', fields: ['userId', 'createdAt'] },
     { name: 'feed_crawl_results_run_status_idx', fields: ['crawlRunId', 'status'] },
     { name: 'feed_crawl_results_category_created_idx', fields: ['errorCategory', 'createdAt'] }
-  ],
-  charset: 'utf8mb4',
-  collate: 'utf8mb4_unicode_ci'
+  ]
 });

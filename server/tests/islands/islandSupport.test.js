@@ -62,7 +62,7 @@ describe('retained Island support', () => {
     const [island] = await calibrate(user.id);
     await distract(values);
     await sources[0].destroy();
-    await sources[1].update({ userId: foreign.user.id });
+    await sources[1].update({ userId: foreign.user.id, feedId: foreign.values.feedId });
     await sources[2].update({ filteredInd: true });
     await sources[3].update({ duplicateOfArticleId: sources[8].id });
     await sources[4].update({ savedInd: 0 });
@@ -113,9 +113,9 @@ describe('retained Island support', () => {
     expect(evaluateArticleInterest(candidate, context).score).toBeLessThan(0);
   });
 
-  it('bounds and deduplicates stored IDs without losing large integer identifiers', () => {
-    expect(islandSupportArticleIds([1, '1', '18446744073709551615', null, {}, -1, 1.5, 'bad', '01']))
-      .toEqual(['1', '18446744073709551615']);
+  it('bounds and deduplicates stored IDs within the Article integer range', () => {
+    expect(islandSupportArticleIds([1, '1', '2147483647', '2147483648', '18446744073709551615', null, {}, -1, 1.5, 'bad', '01']))
+      .toEqual(['1', '2147483647']);
     expect(islandSupportArticleIds(null)).toEqual([]);
     expect(islandSupportArticleIds(Array.from({ length: 100 }, (_, index) => index + 1))).toHaveLength(ISLAND_SUPPORT_LIMIT);
   });

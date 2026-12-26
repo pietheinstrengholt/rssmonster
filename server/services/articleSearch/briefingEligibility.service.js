@@ -7,19 +7,19 @@ const { Article } = db;
 
 // Defines the briefing eligibility sql enforced by this service.
 export const BRIEFING_ELIGIBILITY_SQL = `(
-  articles.hotInd = 1
-  OR articles.interestScore <> 0
+  articles."hotInd" = 1
+  OR articles."interestScore" <> 0
   OR EXISTS (
     SELECT 1
     FROM events briefing_event
-    WHERE briefing_event.id = articles.eventId
-      AND briefing_event.userId = articles.userId
-      AND briefing_event.articleCount > 1
+    WHERE briefing_event.id = articles."eventId"
+      AND briefing_event."userId" = articles."userId"
+      AND briefing_event."articleCount" > 1
   )
 )`;
 
 // Defines the interest matched eligibility sql enforced by this service.
-const INTEREST_MATCHED_ELIGIBILITY_SQL = 'articles.interestScore <> 0';
+const INTEREST_MATCHED_ELIGIBILITY_SQL = 'articles."interestScore" <> 0';
 // This function normalizes the configured distinct-source threshold.
 const normalizeMinimumDistinctSources = value => {
   // Coerces the numeric value into the representation required while normalizing minimum distinct sources.
@@ -47,17 +47,17 @@ export function briefingEligibilitySql({
       : BRIEFING_ELIGIBILITY_SQL);
   // Collects the conditions while performing briefing eligibility sql.
   const conditions = [baseEligibilitySql];
-  if (!includeHotArticles) conditions.push('COALESCE(articles.hotInd, 0) = 0');
+  if (!includeHotArticles) conditions.push('COALESCE(articles."hotInd", 0) = 0');
 
   // Handles the case where minimum sources exceeds 1.
   if (minimumSources > 1) {
     conditions.push(`(
-      SELECT COUNT(DISTINCT briefing_source_article.feedId)
+      SELECT COUNT(DISTINCT briefing_source_article."feedId")
       FROM articles briefing_source_article
-      WHERE briefing_source_article.eventId = articles.eventId
-        AND briefing_source_article.userId = articles.userId
-        AND briefing_source_article.filteredInd = 0
-        AND briefing_source_article.duplicateOfArticleId IS NULL
+      WHERE briefing_source_article."eventId" = articles."eventId"
+        AND briefing_source_article."userId" = articles."userId"
+        AND briefing_source_article."filteredInd" = false
+        AND briefing_source_article."duplicateOfArticleId" IS NULL
     ) >= ${minimumSources}`);
   }
 

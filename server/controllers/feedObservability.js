@@ -8,17 +8,9 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const RECENT_CRAWL_LIMIT = 20;
 
 // Builds the database-native rolling article-count aggregate.
-const recentArticleCountLiteral = () => {
-  if (Article.sequelize.getDialect() === 'sqlite') {
-    return Sequelize.literal(
-      "SUM(CASE WHEN `publishedAt` >= datetime('now', '-30 days') THEN 1 ELSE 0 END)"
-    );
-  }
-
-  return Sequelize.literal(
-    "SUM(CASE WHEN `publishedAt` >= DATE_SUB(NOW(), INTERVAL 30 DAY) THEN 1 ELSE 0 END)"
-  );
-};
+const recentArticleCountLiteral = () => Sequelize.literal(
+  `COUNT(*) FILTER (WHERE "publishedAt" >= NOW() - INTERVAL '30 days')`
+);
 
 // Rounds one percentage to a stable single decimal place.
 const percentage = (count, total) => total > 0
@@ -105,10 +97,10 @@ export const getFeedObservability = async (req, res, _next) => {
         FeedCrawlResult.findOne({
           attributes: [
             [Sequelize.fn('COUNT', Sequelize.col('id')), 'totalCrawls'],
-            [Sequelize.literal("SUM(CASE WHEN `status` = 'SUCCESS' THEN 1 ELSE 0 END)"), 'successful'],
-            [Sequelize.literal("SUM(CASE WHEN `status` = 'RECOVERED' THEN 1 ELSE 0 END)"), 'recovered'],
-            [Sequelize.literal("SUM(CASE WHEN `status` = 'FAILED' THEN 1 ELSE 0 END)"), 'failed'],
-            [Sequelize.literal('AVG(CASE WHEN `durationMs` >= 0 THEN `durationMs` ELSE NULL END)'), 'averageDurationMs']
+            [Sequelize.literal(`SUM(CASE WHEN status = 'SUCCESS' THEN 1 ELSE 0 END)`), 'successful'],
+            [Sequelize.literal(`SUM(CASE WHEN status = 'RECOVERED' THEN 1 ELSE 0 END)`), 'recovered'],
+            [Sequelize.literal(`SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END)`), 'failed'],
+            [Sequelize.literal('AVG(CASE WHEN "durationMs" >= 0 THEN "durationMs" ELSE NULL END)'), 'averageDurationMs']
           ],
           where: crawlWhere,
           raw: true
@@ -125,9 +117,9 @@ export const getFeedObservability = async (req, res, _next) => {
         FeedCrawlResult.findAll({
           attributes: [
             [Sequelize.fn('DATE', Sequelize.col('completedAt')), 'date'],
-            [Sequelize.literal("SUM(CASE WHEN `status` = 'SUCCESS' THEN 1 ELSE 0 END)"), 'success'],
-            [Sequelize.literal("SUM(CASE WHEN `status` = 'RECOVERED' THEN 1 ELSE 0 END)"), 'recovered'],
-            [Sequelize.literal("SUM(CASE WHEN `status` = 'FAILED' THEN 1 ELSE 0 END)"), 'failed']
+            [Sequelize.literal(`SUM(CASE WHEN status = 'SUCCESS' THEN 1 ELSE 0 END)`), 'success'],
+            [Sequelize.literal(`SUM(CASE WHEN status = 'RECOVERED' THEN 1 ELSE 0 END)`), 'recovered'],
+            [Sequelize.literal(`SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END)`), 'failed']
           ],
           where: crawlWhere,
           group: [Sequelize.fn('DATE', Sequelize.col('completedAt'))],

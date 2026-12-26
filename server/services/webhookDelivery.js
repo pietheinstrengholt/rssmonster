@@ -50,7 +50,7 @@ export const claimWebhookDeliveries = async ({
     limit: Math.max(1, Math.min(WEBHOOK_DELIVERY_POLICY.concurrency, limit)),
     transaction,
     lock: transaction.LOCK.UPDATE,
-    ...(sequelize.getDialect() !== 'sqlite' ? { skipLocked: true } : {})
+    skipLocked: true
   });
   const leaseUntil = new Date(claimTime.getTime() + WEBHOOK_DELIVERY_POLICY.leaseMs);
   for (const delivery of deliveries) {

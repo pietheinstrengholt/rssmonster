@@ -26,10 +26,8 @@ const mocked = vi.hoisted(() => {
     readFile: vi.fn(),
     runIslandCalibrationForUser: vi.fn(),
     sequelize: {
-      connectionManager: {
-        getConnection: vi.fn(),
-        releaseConnection: vi.fn()
-      },
+      models: { User: { getTableName: () => 'users' } },
+      query: vi.fn(),
       getDialect: vi.fn(),
       getDatabaseName: vi.fn(),
       getQueryInterface: vi.fn(),
@@ -112,9 +110,7 @@ function resetMocks() {
   mocked.mkdir.mockResolvedValue(undefined);
   mocked.writeFile.mockResolvedValue(undefined);
   mocked.cosineSimilarity.mockReturnValue(0.9);
-  mocked.sequelize.connectionManager.getConnection.mockReset();
-  mocked.sequelize.connectionManager.releaseConnection.mockReset();
-  mocked.sequelize.getDialect.mockReset().mockReturnValue('mysql');
+  mocked.sequelize.getDialect.mockReset().mockReturnValue('postgres');
   mocked.sequelize.getDatabaseName.mockReset();
   mocked.sequelize.getQueryInterface.mockReset();
   mocked.sequelize.sync.mockReset();
@@ -400,81 +396,17 @@ describe('semantic regression report helpers', () => {
 });
 
 describe('database reset helper', () => {
-  it('does not inspect or reset the database outside MySQL', async () => {
-    mocked.sequelize.getDialect.mockReturnValue('sqlite');
-
-    await expect(resetDatabase()).resolves.toBeUndefined();
-
-    expect(mocked.sequelize.getDatabaseName).not.toHaveBeenCalled();
-    expect(mocked.sequelize.connectionManager.getConnection).not.toHaveBeenCalled();
-    expect(mocked.sequelize.sync).not.toHaveBeenCalled();
-  });
-
   it('refuses to reset any database except the dedicated test database', async () => {
     mocked.sequelize.getDatabaseName.mockReturnValue('rssmonster');
-
-    await expect(resetDatabase()).rejects.toThrow(
-      'Tests must use "rssmonstertest"'
-    );
-    expect(mocked.sequelize.connectionManager.getConnection).not.toHaveBeenCalled();
+    await expect(resetDatabase()).rejects.toThrow('Tests must use "rssmonstertest"');
+    expect(mocked.sequelize.query).not.toHaveBeenCalled();
   });
 
-  it('drops test tables with foreign keys disabled and always releases the connection', async () => {
-    const connection = {
-      query: vi.fn((sql, _values, callback) => {
-        callback(null, sql.includes('INFORMATION_SCHEMA')
-          ? [{ tableName: 'Articles' }, { tableName: 'Feeds' }]
-          : []);
-      })
-    };
+  it('resets model tables and sequences without rebuilding the migrated schema', async () => {
     mocked.sequelize.getDatabaseName.mockReturnValue('rssmonstertest');
-    mocked.sequelize.getQueryInterface.mockReturnValue({
-      quoteIdentifier: vi.fn(name => `\`${name}\``)
-    });
-    mocked.sequelize.connectionManager.getConnection.mockResolvedValue(connection);
-    mocked.sequelize.connectionManager.releaseConnection.mockResolvedValue(undefined);
-    mocked.sequelize.sync.mockResolvedValue(undefined);
-
+    mocked.sequelize.getQueryInterface.mockReturnValue({ quoteIdentifier: name => '"' + name + '"' });
     await resetDatabase();
-
-    expect(connection.query).toHaveBeenCalledWith(
-      'DROP TABLE IF EXISTS `Articles`, `Feeds`;',
-      [],
-      expect.any(Function)
-    );
-    expect(mocked.sequelize.connectionManager.releaseConnection).toHaveBeenCalledWith(connection);
-    expect(mocked.sequelize.sync).toHaveBeenCalledOnce();
-  });
-
-  it('restores foreign-key checks and releases the connection after a drop failure', async () => {
-    const dropError = new Error('drop failed');
-    const connection = {
-      query: vi.fn((sql, _values, callback) => {
-        if (sql.includes('INFORMATION_SCHEMA')) {
-          callback(null, [{ tableName: 'Articles' }]);
-          return;
-        }
-        if (sql.startsWith('DROP TABLE')) {
-          callback(dropError);
-          return;
-        }
-        callback(null, []);
-      })
-    };
-    mocked.sequelize.getDatabaseName.mockReturnValue('rssmonstertest');
-    mocked.sequelize.getQueryInterface.mockReturnValue({
-      quoteIdentifier: vi.fn(name => `\`${name}\``)
-    });
-    mocked.sequelize.connectionManager.getConnection.mockResolvedValue(connection);
-
-    await expect(resetDatabase()).rejects.toThrow('drop failed');
-
-    expect(connection.query).toHaveBeenCalledWith(
-      'SET FOREIGN_KEY_CHECKS = 1;',
-      [],
-      expect.any(Function)
-    );
-    expect(mocked.sequelize.connectionManager.releaseConnection).toHaveBeenCalledWith(connection);
+    expect(mocked.sequelize.query).toHaveBeenCalledWith('TRUNCATE TABLE "users" RESTART IDENTITY');
     expect(mocked.sequelize.sync).not.toHaveBeenCalled();
   });
 });

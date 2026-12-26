@@ -48,10 +48,10 @@ export async function scoreArticlesFromIslandsForUser(userId, options = {}) {
   // One owned aggregate explains rows outside the scan without loading their vectors.
   // These mutually exclusive reasons follow the updater's deterministic eligibility order.
   const eligibilityReason = literal(`CASE
-    WHEN filteredInd = 1 THEN 'filtered'
-    WHEN duplicateOfArticleId IS NOT NULL THEN 'duplicate'
+    WHEN "filteredInd" = true THEN 'filtered'
+    WHEN "duplicateOfArticleId" IS NOT NULL THEN 'duplicate'
     WHEN status <> 'unread' THEN 'not_unread'
-    ${createdAtFrom ? `WHEN createdAt < ${db.sequelize.escape(new Date(createdAtFrom))} THEN 'before_creation_window'` : ''}
+    ${createdAtFrom ? `WHEN "createdAt" < ${db.sequelize.escape(new Date(createdAtFrom))} THEN 'before_creation_window'` : ''}
     ELSE 'eligible' END`);
   const eligibility = await Article.findAll({ where: { userId }, raw: true,
     attributes: [[eligibilityReason, 'reason'], [fn('COUNT', col('id')), 'count']], group: [eligibilityReason], transaction });
@@ -98,11 +98,8 @@ export async function scoreArticlesFromIslandsForUser(userId, options = {}) {
         summary.zeroReasons[reason] = (summary.zeroReasons[reason] || 0) + 1;
       }
       const stored = Number(article.interestScore);
-      // MySQL FLOAT stores single precision; compare at that exact storage precision.
-      const unchanged = stored === result.score || (db.sequelize.getDialect() === 'mysql'
-        && Math.fround(stored) === Math.fround(result.score));
-      const affinityUnchanged = article.semanticAffinityScore != null && (Number(article.semanticAffinityScore) === result.semanticAffinityScore
-        || (db.sequelize.getDialect() === 'mysql' && Math.fround(Number(article.semanticAffinityScore)) === Math.fround(result.semanticAffinityScore)));
+      const unchanged = stored === result.score;
+      const affinityUnchanged = article.semanticAffinityScore != null && Number(article.semanticAffinityScore) === result.semanticAffinityScore;
       if (unchanged) summary.unchangedCount++;
       if (!unchanged) {
         const [changed] = await Article.update({ interestScore: result.score, semanticAffinityScore: result.semanticAffinityScore, interestScoredAt: evaluatedAt }, {

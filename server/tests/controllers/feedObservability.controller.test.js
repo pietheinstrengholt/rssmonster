@@ -4,8 +4,7 @@ const mocked = vi.hoisted(() => ({
   articleFindOne: vi.fn(),
   crawlFindAll: vi.fn(),
   crawlFindOne: vi.fn(),
-  feedFindOne: vi.fn(),
-  getDialect: vi.fn()
+  feedFindOne: vi.fn()
 }));
 
 const ERROR_CATEGORIES = [
@@ -19,8 +18,7 @@ vi.mock('../../models/index.js', async () => {
   return {
     default: {
       Article: {
-        findOne: mocked.articleFindOne,
-        sequelize: { getDialect: mocked.getDialect }
+        findOne: mocked.articleFindOne
       },
       Feed: { findOne: mocked.feedFindOne },
       FeedCrawlResult: {
@@ -114,7 +112,6 @@ const mockObservabilityQueries = ({
 describe('feed observability controller', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocked.getDialect.mockReturnValue('mysql');
     vi.spyOn(console, 'error').mockImplementation(() => {});
     mocked.feedFindOne.mockResolvedValue(ownedFeed());
     mockObservabilityQueries();
@@ -231,18 +228,8 @@ describe('feed observability controller', () => {
     expect(recentQuery.attributes).not.toContain('attemptSummary');
   });
 
-  // Keeps the rolling article aggregate valid without changing the MySQL expression.
-  it.each([
-    [
-      'mysql',
-      "SUM(CASE WHEN `publishedAt` >= DATE_SUB(NOW(), INTERVAL 30 DAY) THEN 1 ELSE 0 END)"
-    ],
-    [
-      'sqlite',
-      "SUM(CASE WHEN `publishedAt` >= datetime('now', '-30 days') THEN 1 ELSE 0 END)"
-    ]
-  ])('uses the %s rolling article-count expression', async (dialect, expectedSql) => {
-    mocked.getDialect.mockReturnValue(dialect);
+  it('uses the rolling article-count expression', async () => {
+    const expectedSql = "COUNT(*) FILTER (WHERE \"publishedAt\" >= NOW() - INTERVAL '30 days')";
     const res = createResponse();
 
     await controller.getFeedObservability(createRequest(), res);

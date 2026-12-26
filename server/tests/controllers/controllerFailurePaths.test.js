@@ -85,11 +85,11 @@ describe('article controller failure paths', () => {
   });
 
   // Verifies a transient article write deadlock remains inside the request retry boundary.
-  it('retries a mark-as-seen write after a MySQL deadlock', async () => {
+  it('retries a mark-as-seen write after a PostgreSQL deadlock', async () => {
     const deadlock = Object.assign(new Error(
       'Deadlock found when trying to get lock; try restarting transaction'
     ), {
-      parent: { code: 'ER_LOCK_DEADLOCK' }
+      parent: { code: '40P01' }
     });
     const updatedArticle = {
       id: 1,

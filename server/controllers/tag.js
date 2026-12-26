@@ -21,16 +21,16 @@ const TOP_TAG_STATUSES = new Set([
 const applyTopTagGrouping = ({ where, grouping, includeDevelopingEvents }) => {
   if (grouping === 'event') {
     const selectedEventArticleColumn = includeDevelopingEvents
-      ? 'COALESCE(grouped_event.developingArticleId, grouped_event.representativeArticleId)'
-      : 'grouped_event.representativeArticleId';
+      ? 'COALESCE(grouped_event."developingArticleId", grouped_event."representativeArticleId")'
+      : 'grouped_event."representativeArticleId"';
 
     where[Sequelize.Op.or] = [
       { eventId: { [Sequelize.Op.is]: null } },
       Sequelize.literal(`EXISTS (
         SELECT 1
         FROM events grouped_event
-        WHERE grouped_event.id = articles.eventId
-          AND grouped_event.userId = articles.userId
+        WHERE grouped_event.id = articles."eventId"
+          AND grouped_event."userId" = articles."userId"
           AND articles.id = ${selectedEventArticleColumn}
       )`)
     ];
@@ -121,7 +121,7 @@ const getTags = async (req, res) => {
           userId,
           // Literal substring matching avoids treating a tag's % or _ as a wildcard.
           ...(search ? { [Sequelize.Op.and]: Sequelize.where(
-            Sequelize.fn('INSTR', Sequelize.col('tags.name'), search), { [Sequelize.Op.gt]: 0 }
+            Sequelize.fn('strpos', Sequelize.col('tags.name'), search), { [Sequelize.Op.gt]: 0 }
           ) } : {})
         },
         attributes: ['name'],
@@ -154,10 +154,6 @@ const getTags = async (req, res) => {
 
     const tags = await Article.findAll({
       where: articleWhere,
-      // Read collections benefit from the covering visibility index instead of fetching every owned Article row.
-      ...(status === 'read' && db.sequelize.getDialect() === 'mysql' ? {
-        indexHints: [{ type: Sequelize.IndexHints.USE, values: ['articles_user_status_visible_event_idx'] }]
-      } : {}),
       attributes: [
         [Sequelize.col('tags.name'), 'name'],
         [

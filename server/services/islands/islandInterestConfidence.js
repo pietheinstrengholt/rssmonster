@@ -1,6 +1,6 @@
 import { activeIslandWhere } from './islandDeadline.js';
 import { behavioralIntent, behavioralIntentCompatibility, behavioralIntentTypeCompatibility } from './behavioralIntent.js';
-import { IndexHints, Op, Transaction } from 'sequelize';
+import { Op, Transaction } from 'sequelize';
 import { BEHAVIOR_TIMESTAMP_FIELDS, activeSignal, signalTimestamp, latestBehaviorTimestamp, behaviorTimestampExpression } from '../articles/articleBehaviorTime.js';
 import db from '../../models/index.js';
 import { unfilteredCanonicalArticleWhere } from '../duplicates/articleDuplicates.js';
@@ -115,19 +115,14 @@ const recentEvidence = (groups, limit) => [...new Map(groups.flat()
 
 async function readIslandEvidence(userId, { now, positiveOnly, confidenceOnly }, transaction) {
   const where = { userId, ...unfilteredCanonicalArticleWhere(), articleVector: { [Op.ne]: null } };
-  // Let Sequelize decode JSON support IDs on SQLite as well as MySQL.
   const islandRows = await db.Island.findAll({ where: { userId, ...activeIslandWhere(now), mutedInd: false,
     ...(positiveOnly ? { weight: { [Op.gt]: 0 } } : {}) }, attributes: ['id', 'userId', 'label', 'generatedLabel', 'weight', 'islandVector', 'embedding_model', 'supportArticleIds'], order: [['id', 'ASC']], transaction });
   const islands = islandRows.map(row => row.get({ plain: true }));
 
-  // MySQL otherwise chooses userId alone and reads every wide Article three
-  // times. This existing index can test all flags except openedOriginalCount.
-  const behaviorIndex = db.sequelize.getDialect() === 'mysql'
-    ? [{ type: IndexHints.FORCE, values: ['articles_behavior_read_idx'] }] : undefined;
-  const query = (extra, limit, fields, indexHints) => {
+  const query = (extra, limit, fields) => {
     const clock = behaviorTimestampExpression(db.sequelize, fields, now);
     return db.Article.findAll({ where: { ...where, ...extra }, attributes: ['id', [clock, 'evidenceAt']],
-      order: [[db.sequelize.col('evidenceAt'), 'DESC'], ['id', 'ASC']], limit, indexHints, raw: true, transaction });
+      order: [[db.sequelize.col('evidenceAt'), 'DESC NULLS LAST'], ['id', 'ASC']], limit, raw: true, transaction });
   };
   const recent = field => db.Sequelize.where(behaviorTimestampExpression(db.sequelize, [field], now), {
     [Op.gte]: new Date(now - EXPLICIT_WINDOW_DAYS * DAY_MS), [Op.lte]: new Date(now)
@@ -141,14 +136,14 @@ async function readIslandEvidence(userId, { now, positiveOnly, confidenceOnly },
   const positiveFlags = [{ positiveInd: 1 }, { savedInd: 1 }];
   const [behavior, clicks, negative, positive, openedOriginal, read] = await Promise.all([
     islands.length ? query({ [Op.or]: [...positiveFlags, { negativeInd: 1 }, meaningful] },
-      EVIDENCE_LIMIT, BEHAVIOR_TIMESTAMP_FIELDS, behaviorIndex) : [],
+      EVIDENCE_LIMIT, BEHAVIOR_TIMESTAMP_FIELDS) : [],
     islands.length ? query(opened, EVIDENCE_LIMIT, BEHAVIOR_TIMESTAMP_FIELDS) : [],
     confidenceOnly ? [] : query({ negativeInd: 1, [Op.and]: [recent('negativeFeedbackAt')] },
-      EXPLICIT_EVIDENCE_LIMIT, ['negativeFeedbackAt'], behaviorIndex),
+      EXPLICIT_EVIDENCE_LIMIT, ['negativeFeedbackAt']),
     // Keep the flag-only predicate available for index condition pushdown.
     confidenceOnly ? [] : query({ negativeInd: 0, [Op.or]: positiveFlags,
       [Op.and]: [{ [Op.or]: [recent('positiveFeedbackAt'), recent('savedAt')] }]
-    }, EXPLICIT_EVIDENCE_LIMIT, ['positiveFeedbackAt', 'savedAt'], behaviorIndex),
+    }, EXPLICIT_EVIDENCE_LIMIT, ['positiveFeedbackAt', 'savedAt']),
     confidenceOnly ? [] : implicitQuery('lastOpenedOriginalAt', opened),
     confidenceOnly ? [] : implicitQuery('lastMeaningfulReadAt', meaningful)
   ]);
@@ -183,7 +178,7 @@ export async function loadIslandEvidence(userId, { transaction, now = Date.now()
   // connection before doing the vector comparisons in prepareIslandEvidence.
   const read = tx => readIslandEvidence(userId, { now, positiveOnly, confidenceOnly }, tx);
   const rows = transaction ? await read(transaction) : await db.sequelize.transaction(
-    db.sequelize.getDialect() === 'sqlite' ? {} : { isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ }, read);
+    { isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ }, read);
   return { ...prepareIslandEvidence(...rows), now };
 }
 

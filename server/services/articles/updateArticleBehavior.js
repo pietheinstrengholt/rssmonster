@@ -33,6 +33,6 @@ export async function updateArticleBehavior(target, values, options = {}) {
     return result;
   };
   return options.transaction ? write(options.transaction) : db.sequelize.transaction(
-    db.sequelize.getDialect() === 'sqlite' ? { type: db.Sequelize.Transaction.TYPES.IMMEDIATE } : {}, write
+    {}, write
   );
 }

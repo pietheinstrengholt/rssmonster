@@ -1,4 +1,3 @@
-import { Op } from 'sequelize';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocked = vi.hoisted(() => ({
@@ -66,13 +65,13 @@ describe('articleSearchDataAccess.service', () => {
   it('returns user feed ids matching the selected category', async () => {
     mocked.feedFindAll.mockResolvedValue([{ id: 5 }]);
 
-    await expect(fetchFeedIds({ userId: 7, categoryId: 'news%', feedId: '%' }))
+    await expect(fetchFeedIds({ userId: 7, categoryId: 7, feedId: '%' }))
       .resolves.toEqual([5]);
     expect(mocked.feedFindAll).toHaveBeenCalledWith({
       attributes: ['id'],
       where: {
         userId: 7,
-        categoryId: { [Op.like]: 'news%' }
+        categoryId: 7
       }
     });
   });

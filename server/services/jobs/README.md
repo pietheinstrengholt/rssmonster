@@ -33,10 +33,8 @@ Payloads, vectors, article bodies and error messages are not exposed in this sta
 This directory owns RSSMonster's database-backed optional-work queue. Producers persist
 identifier-only jobs in the same transaction as their owned target. The dedicated
 `rssmonster-ai-worker` claims bounded batches and dispatches them through
-`processingJobHandlers.js`. The SQLite Compose profile intentionally does not start an AI
-worker; SQLite is the lightweight local-experimentation option, not the database-intensive AI
-processing topology. A manually started SQLite AI worker always forces concurrency one. Use the
-MySQL topology for background AI processing.
+`processingJobHandlers.js`. PostgreSQL claims use row locks with `SKIP LOCKED`
+so workers can lease disjoint batches.
 
 `processingJobQueue.js` owns enqueue, claim, lease, retry, completion, dead-letter, and expired
 lease recovery transitions. `processingJobObservability.js` exposes aggregate operational
@@ -129,8 +127,7 @@ A request identifier changes with each write. Completion checks it under a row l
 activity during execution leaves one pending follow-up; otherwise the job succeeds.
 New activity reactivates terminal jobs. Existing leases, retries, dead-job reporting
 and Settings retry remain in effect. User locks serialize producers, and the job
-lease prevents two workers from claiming the same active refresh. SQLite uses an
-immediate write transaction because it does not support row locks.
+lease prevents two workers from claiming the same active refresh.
 
 The existing AI worker dispatches `runIslandCalibrationForUser`, which recalibrates
 only the job owner and rescores their unread, canonical, unfiltered Articles in
@@ -142,7 +139,7 @@ behavior-driven calibration does not enqueue generated-label inference jobs.
 The worker must be running. Recommended reflects the updated scores on the next
 fetch after the job completes, without requiring a crawl. An immediate fetch during
 the batching window can still see previous scores; no HTTP request waits for
-calibration. The SQLite Compose profile does not start this worker automatically.
+calibration.
 
 ## Elapsed-time refresh
 
@@ -226,8 +223,7 @@ Durable refresh retains complete unread-user scoring because new/removed Islands
 confidence changes and explicit-fallback suppression can affect candidates outside
 the last interacted article's neighborhood. The explicit fast path retains its
 existing source/Island scope. Both paths suppress writes when the evaluated score
-already equals its stored representation, including MySQL's single-precision FLOAT
-round-trip. They do not use an approximate similarity or recommendation tolerance.
+already equals its stored representation, using PostgreSQL double precision. They do not use an approximate similarity or recommendation tolerance.
 
 A calibration checkpoint is committed to the job payload in the same transaction
 as Island persistence. If scoring fails afterwards, retry reuses that calibration

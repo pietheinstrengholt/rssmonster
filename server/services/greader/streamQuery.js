@@ -171,8 +171,8 @@ const resolveCategoryTarget = async (encodedName, userId) => {
           feedId: {
             [Op.in]: sequelize.literal(
               `(SELECT id FROM feeds ` +
-              `WHERE categoryId = ${Number(category.id)} ` +
-              `AND userId = ${Number(userId)})`
+              `WHERE "categoryId" = ${Number(category.id)} ` +
+              `AND "userId" = ${Number(userId)})`
             )
           }
         }

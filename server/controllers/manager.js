@@ -40,8 +40,8 @@ const OVERVIEW_COUNT_FIELDS = [
   'openedOriginalCount'
 ];
 
-// Formats a UTC timestamp consistently for MySQL DATETIME and SQLite text comparison.
-const formatDatabaseTimestamp = date => date.toISOString().replace('T', ' ').replace('Z', '');
+// Keep the UTC offset explicit when binding PostgreSQL timestamps.
+const formatDatabaseTimestamp = date => date.toISOString();
 
 const buildCategoriesStructure = categoriesRaw => categoriesRaw.map(categoryRow => {
   const category = categoryRow.get({ plain: true });
@@ -95,8 +95,8 @@ const loadCategoriesStructure = userId => Category.findAll({
 const applyGroupingFilter = (baseWhere, grouping, includeDevelopingEvents) => {
   if (grouping === 'event') {
     const selectedEventArticleColumn = includeDevelopingEvents
-      ? 'COALESCE(grouped_event.developingArticleId, grouped_event.representativeArticleId)'
-      : 'grouped_event.representativeArticleId';
+      ? 'COALESCE(grouped_event."developingArticleId", grouped_event."representativeArticleId")'
+      : 'grouped_event."representativeArticleId"';
 
     baseWhere[Op.or] = [
       {
@@ -107,8 +107,8 @@ const applyGroupingFilter = (baseWhere, grouping, includeDevelopingEvents) => {
       Sequelize.literal(`EXISTS (
         SELECT 1
         FROM events grouped_event
-        WHERE grouped_event.id = articles.eventId
-          AND grouped_event.userId = articles.userId
+        WHERE grouped_event.id = articles."eventId"
+          AND grouped_event."userId" = articles."userId"
           AND articles.id = ${selectedEventArticleColumn}
       )`)
     ];
@@ -186,8 +186,8 @@ const loadBriefingCountConfig = async userId => {
       briefingPublishedTo: formatDatabaseTimestamp(briefingPublishedTo)
     },
     countSql: `COUNT(CASE WHEN
-      articles.publishedAt >= :briefingPublishedFrom
-      AND articles.publishedAt <= :briefingPublishedTo
+      articles."publishedAt" >= :briefingPublishedFrom
+      AND articles."publishedAt" <= :briefingPublishedTo
       AND ${briefingEligibility}
       ${briefingStatusCondition}
     THEN 1 END)`
@@ -223,11 +223,11 @@ const loadGroupedFeedCounts = (baseWhere, briefingConfig) => Feed.findAll({
     'categoryId',
     ['id', 'feedId'],
     [Sequelize.literal(briefingConfig.countSql), 'briefingCount'],
-    [Sequelize.literal("COUNT(CASE WHEN `articles`.`status` = 'unread' THEN 1 END)"), 'unreadCount'],
-    [Sequelize.literal("COUNT(CASE WHEN `articles`.`status` = 'read' THEN 1 END)"), 'readCount'],
-    [Sequelize.literal("COUNT(CASE WHEN `articles`.`savedInd` = 1 THEN 1 END)"), 'savedCount'],
-    [Sequelize.literal("COUNT(CASE WHEN `articles`.`hotInd` = 1 THEN 1 END)"), 'hotCount'],
-    [Sequelize.literal("SUM(CASE WHEN `articles`.`openedOriginalCount` > 0 THEN 1 ELSE 0 END)"), 'openedOriginalCount']
+    [Sequelize.literal(`COUNT(CASE WHEN articles.status = 'unread' THEN 1 END)`), 'unreadCount'],
+    [Sequelize.literal(`COUNT(CASE WHEN articles.status = 'read' THEN 1 END)`), 'readCount'],
+    [Sequelize.literal(`COUNT(CASE WHEN articles."savedInd" = 1 THEN 1 END)`), 'savedCount'],
+    [Sequelize.literal(`COUNT(CASE WHEN articles."hotInd" = 1 THEN 1 END)`), 'hotCount'],
+    [Sequelize.literal(`SUM(CASE WHEN articles."openedOriginalCount" > 0 THEN 1 ELSE 0 END)`), 'openedOriginalCount']
   ],
   replacements: briefingConfig.replacements,
   group: ['feeds.categoryId', 'feeds.id'],

@@ -385,9 +385,7 @@ export const searchArticles = async ({
       buildTextSearchWhereClause({
         titleFilter,
         quotedPhrase,
-        remainingTokens,
-        dialect: Article.sequelize.getDialect(),
-        escapeValue: value => Article.sequelize.escape(value)
+        remainingTokens
       })
     );
 

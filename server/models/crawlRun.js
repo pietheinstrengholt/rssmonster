@@ -135,13 +135,10 @@ export default (sequelize) => {
         {
           name: 'crawl_runs_active_user_unique',
           unique: true,
-          ...(sequelize.getDialect() === 'postgres'
-            ? { fields: ['userId'], where: { status: 'running' } }
-            : { fields: [sequelize.literal("(CASE WHEN `status` = 'running' THEN `userId` ELSE NULL END)")] })
+          fields: ['userId'],
+          where: { status: 'running' }
         }
-      ],
-      charset: 'utf8mb4',
-      collate: 'utf8mb4_unicode_ci'
+      ]
     }
   );
 

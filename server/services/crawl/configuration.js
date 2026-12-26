@@ -1,11 +1,11 @@
 import db from '../../models/index.js';
 import { getCrawlOverrides, withCrawlConfiguration } from '../../config/crawlSettings.js';
-import { resolveEffectiveSequelizeCrawlConfiguration } from '../../config/databaseRuntime.js';
+import { resolveEffectiveCrawlConfiguration } from '../../config/databaseRuntime.js';
 
 const KEY = 'crawlConfiguration';
 const TIMER_MAX = 2_147_483_647;
 export const CRAWL_FIELDS = Object.freeze([
-  { key: 'CRAWL_PARALLELPROCESSFLAG', label: 'Parallel feed processing', group: 'Scheduling', defaultValue: 0, min: 0, max: 1, help: '0 processes feeds sequentially; 1 enables parallel processing. SQLite always uses sequential processing.' },
+  { key: 'CRAWL_PARALLELPROCESSFLAG', label: 'Parallel feed processing', group: 'Scheduling', defaultValue: 0, min: 0, max: 1, help: '0 processes feeds sequentially; 1 enables parallel processing.' },
   { key: 'CRAWL_WORKER_INTERVAL_MS', label: 'Worker interval', group: 'Scheduling', defaultValue: 60000, unit: 'ms', help: 'Delay between completed crawl-worker iterations. Changes apply after the current sleep or iteration.' },
   { key: 'CRAWL_RUN_MAX_RUNNING_MINUTES', label: 'Stale crawl threshold', group: 'Scheduling', defaultValue: 2, suggestedValue: 60, max: Math.floor(TIMER_MAX / 60000), unit: 'minutes', help: 'Recover runs that have not reported a heartbeat for this long. The minimum is three heartbeat intervals.' },
   { key: 'FEED_MAX_COUNT', label: 'Feeds per crawl', group: 'Scheduling', defaultValue: 100, help: 'Maximum feeds claimed by one crawl invocation.' },
@@ -52,7 +52,7 @@ export const getCrawlSettings = async () => {
   const environment = { ...process.env, ...Object.fromEntries(fields.map(field => [field.key, field.value])) };
   return {
     overridden: Boolean(overrides), fields,
-    effectiveParallel: resolveEffectiveSequelizeCrawlConfiguration(db.sequelize, environment).parallelProcessFlag,
+    effectiveParallel: resolveEffectiveCrawlConfiguration({ environment }).parallelProcessFlag,
     effectiveLeaseMs: Math.max(environment.FEED_LEASE_MS, environment.FEED_TIMEOUT_MS * 2)
   };
 };

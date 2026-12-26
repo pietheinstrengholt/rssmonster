@@ -102,7 +102,7 @@ describe('dailyBriefing.service', () => {
     expect(where[Op.and][0][Op.and][2][Op.or][0]).toEqual({
       qualityScore: { [Op.gte]: 60 }
     });
-    expect(where[Op.and][1].sql).toContain('articles.interestScore <> 0');
+    expect(where[Op.and][1].sql).toContain('articles."interestScore" <> 0');
     expect(where[Op.and][1].sql).toContain('>= 3');
   });
 

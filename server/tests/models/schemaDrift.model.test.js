@@ -30,25 +30,8 @@ describe('model schema declarations', () => {
     );
   });
 
-  it('declares the MySQL article full-text index used by search queries', () => {
-    if (db.sequelize.getDialect() !== 'mysql') {
-      expect(Article.options.indexes).not.toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ name: 'articles_title_contentText_fulltext_idx' })
-        ])
-      );
-      return;
-    }
-
-    expect(Article.options.indexes).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          name: 'articles_title_contentText_fulltext_idx',
-          fields: ['title', 'contentText'],
-          type: 'FULLTEXT'
-        })
-      ])
-    );
+  it('uses deterministic text search without a dialect-specific full-text index', () => {
+    expect(Article.options.indexes.some(index => index.type === 'FULLTEXT')).toBe(false);
   });
 
   it('declares developing-event presentation disabled by default', () => {
@@ -121,9 +104,7 @@ describe('model schema declarations', () => {
   });
 
   it('declares publisher-controlled article fields with expanded storage', () => {
-    const expandedTextType = db.sequelize.getDialect() === 'sqlite'
-      ? 'TEXT'
-      : 'MEDIUMTEXT';
+    const expandedTextType = 'TEXT';
 
     expect(Article.rawAttributes.imageUrl.type.toString()).toBe('TEXT');
     expect(Article.rawAttributes.description.type.toString()).toBe(expandedTextType);

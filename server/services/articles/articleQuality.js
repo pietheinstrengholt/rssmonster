@@ -7,7 +7,7 @@ const QUALITY_WEIGHTS = { qualityScore: 0.5, toneScore: 0.25, advertisementScore
 // SQL filtering uses the same components, fallback, and bounds as the public quality value.
 export const articleQualityPercentExpression = () => {
   const weighted = Object.entries(QUALITY_WEIGHTS)
-    .map(([field, weight]) => `COALESCE(\`${field}\`, ${DEFAULT_ARTICLE_SCORE}) * ${weight}`)
+    .map(([field, weight]) => `COALESCE("${field}", ${DEFAULT_ARTICLE_SCORE}) * ${weight}`)
     .join(' + ');
   return literal(`CASE WHEN (${weighted}) < 0 THEN 0 WHEN (${weighted}) > 100 THEN 100 ELSE (${weighted}) END`);
 };

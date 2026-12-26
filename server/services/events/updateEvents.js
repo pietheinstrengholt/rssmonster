@@ -119,7 +119,7 @@ export async function assignArticleToExistingEvent({
       'createdAt'
     ],
     transaction,
-    lock: transaction.LOCK.UPDATE
+    lock: { level: transaction.LOCK.UPDATE, of: Article }
   });
 
   // Returns no result when locked article is unavailable.

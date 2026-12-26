@@ -12,7 +12,6 @@
   "scripts": {
     "test": "vitest run",
     "test:debug": "RSSMONSTER_TEST_DEBUG=true vitest run",
-    "test:sqlite": "vitest run tests/crawl/concurrentArticleRecovery.integration.test.js tests/config tests/models tests/migrations tests/articleSearch tests/workers tests/app/health.test.js tests/app/express.smoke.test.js tests/controllers/feedObservability.controller.test.js tests/controllers/articleSyncActions.test.js tests/controllers/articleDelete.controller.test.js",
     "test:semantic-report": "vitest run tests/semantic/semanticRegression.batches.test.js",
     "test:semantic-trace": "RSSMONSTER_TEST_DEBUG=true SEMANTIC_REPORT_LEVEL=trace vitest run tests/semantic/semanticRegression.batches.test.js",
     "test:coverage": "vitest run --coverage",
@@ -82,7 +81,6 @@
     "jsonwebtoken": "^9.0.3",
     "morgan": "^1.12.1",
     "multer": "^2.5.0",
-    "mysql2": "3.26.0",
     "nodemailer": "^10.6.2",
     "openid-client": "6.9.1",
     "pg": "8.23.1",
@@ -90,7 +88,6 @@
     "sanitize-html": "^2.18.2",
     "sequelize": "^6.37.8",
     "sequelize-cli": "^6.6.5",
-    "sqlite3": "^6.0.1",
     "undici": "^8.14.0",
     "web-push": "^4.0.0",
     "xml2js": "^0.6.2",

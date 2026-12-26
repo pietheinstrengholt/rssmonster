@@ -7,8 +7,7 @@ export default sequelize => {
     apiKeyEncrypted: { type: DataTypes.TEXT, allowNull: true },
     runtimeOverrides: { type: DataTypes.JSON, allowNull: true }
   }, {
-    defaultScope: { attributes: { exclude: ['apiKeyEncrypted'] } },
-    charset: 'utf8mb4', collate: 'utf8mb4_unicode_ci'
+    defaultScope: { attributes: { exclude: ['apiKeyEncrypted'] } }
   });
   InferenceSetting.prototype.toJSON = function () {
     const metadata = { ...this.get({ plain: true }) };

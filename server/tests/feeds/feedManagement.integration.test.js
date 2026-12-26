@@ -870,7 +870,7 @@ describe('shared feed-management integration', () => {
       lastFetchOutcome: null
     });
     expect(feed.nextFetchAt.getTime()).toBe(
-      Math.floor((now.getTime() + deterministicJitterMs(feed.id)) / 1000) * 1000
+      now.getTime() + deterministicJitterMs(feed.id)
     );
     const aliases = await FeedUrlAlias.findAll({ where: { feedId: feed.id } });
     expect(aliases.map(alias => alias.originalUrl)).toEqual(

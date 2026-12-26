@@ -1,31 +1,12 @@
-import Sequelize from 'sequelize';
-
 const DEFAULT_DEADLOCK_ATTEMPTS = 3;
 const DEFAULT_DEADLOCK_RETRY_BASE_MS = 50;
 const DEFAULT_DEADLOCK_RETRY_MAX_MS = 250;
 
-// Reports whether MySQL selected the current statement as a deadlock victim.
-export const isDatabaseDeadlock = error => [
-  error?.original?.code,
-  error?.parent?.code,
-  error?.code
-].includes('ER_LOCK_DEADLOCK') || /deadlock/i.test(error?.message || '');
-
-// Reports whether SQLite rejected a write because another connection owns the lock.
-export const isSqliteLockConflict = error => [
-  error?.original?.code,
-  error?.parent?.code,
-  error?.code
-].some(code => typeof code === 'string' && (
-  code === 'SQLITE_LOCKED' ||
-  code.startsWith('SQLITE_LOCKED_') ||
-  code === 'SQLITE_BUSY' ||
-  code.startsWith('SQLITE_BUSY_')
-));
-
-// Reports whether replaying a complete database transaction can resolve contention.
+// A serialization failure can only be retried by replaying the complete transaction.
+const sqlState = error => error?.original?.code ?? error?.parent?.code ?? error?.code;
+export const isDatabaseDeadlock = error => sqlState(error) === '40P01';
 export const isRetryableTransactionConflict = error =>
-  isDatabaseDeadlock(error) || isSqliteLockConflict(error);
+  isDatabaseDeadlock(error) || sqlState(error) === '40001';
 
 // Retries one operation using a caller-supplied conflict classifier.
 const retryOperation = async (operation, {
@@ -56,13 +37,8 @@ export const retryDatabaseWrite = (operation, options = {}) =>
   retryOperation(operation, options);
 
 // Retries only a complete, caller-declared replay-safe transaction callback.
-export const retryDatabaseTransaction = (sequelize, operation, options = {}) => {
-  const transactionOptions = sequelize.getDialect() === 'sqlite'
-    ? { type: Sequelize.Transaction.TYPES.IMMEDIATE }
-    : {};
-
-  return retryOperation(
-    () => sequelize.transaction(transactionOptions, operation),
+export const retryDatabaseTransaction = (sequelize, operation, options = {}) =>
+  retryOperation(
+    () => sequelize.transaction({}, operation),
     { ...options, isRetryable: isRetryableTransactionConflict }
   );
-};

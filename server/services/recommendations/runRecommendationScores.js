@@ -75,8 +75,8 @@ export async function runRecommendationScores(options = {}, onRow = async () => 
         include: [
           { model: db.Event, as: 'event', attributes: ['id', 'articleCount', 'sourceCount'], where: { userId }, required: false },
           { model: db.Feed, attributes: ['id', 'feedTrust'], where: { userId }, required: false },
-          { model: db.Tag, attributes: ['id', 'articleId', 'tagType'], where: { userId }, required: false, separate: true }
-        ], transaction, ...(transaction ? { lock: transaction.LOCK.UPDATE } : {})
+          { model: db.Tag, attributes: ['id', 'articleId', 'tagType'], where: { userId }, required: false, separate: true, lock: false }
+        ], transaction, ...(transaction ? { lock: { level: transaction.LOCK.UPDATE, of: db.Article } } : {})
       });
       if (!articles.length) return [];
       const { results } = await explainArticleInterests(userId, articles, { context });
@@ -87,16 +87,12 @@ export async function runRecommendationScores(options = {}, onRow = async () => 
         // Explicit attribute projections omit virtuals from get({ plain: true }).
         const plain = { ...article.get({ plain: true }), freshness: article.freshness };
         const storedInterest = Number(article.interestScore || 0);
-        const changed = db.sequelize.getDialect() === 'mysql'
-          ? Math.fround(storedInterest) !== Math.fround(interest.score) : storedInterest !== interest.score;
+        const changed = storedInterest !== interest.score;
         const storedSemanticAffinityScore = article.semanticAffinityScore == null ? null : Number(article.semanticAffinityScore);
-        const semanticAffinityChanged = storedSemanticAffinityScore == null || (db.sequelize.getDialect() === 'mysql'
-          ? Math.fround(storedSemanticAffinityScore) !== Math.fround(interest.semanticAffinityScore) : storedSemanticAffinityScore !== interest.semanticAffinityScore);
+        const semanticAffinityChanged = storedSemanticAffinityScore !== interest.semanticAffinityScore;
         const skipReason = allHistory ? unsupportedEmbedding(article, interest, context) : null;
         const storedTime = article.interestScoredAt == null ? null : new Date(article.interestScoredAt).getTime();
-        const clockBoundary = db.sequelize.getDialect() === 'mysql' ? Math.floor(now / 1000) * 1000 : now;
-        // Full-history runs conservatively preserve ambiguous same-second evaluations too.
-        const newer = storedTime != null && (allHistory ? storedTime >= clockBoundary : storedTime > now);
+        const newer = storedTime != null && (allHistory ? storedTime >= now : storedTime > now);
         const writeStatus = skipReason ? `skipped_${skipReason}` : mode === 'evaluate' ? 'not_requested' : newer ? 'skipped_newer_evaluation' : 'persisted';
         if (mode === 'recalculate' && !newer && !skipReason) {
           const key = JSON.stringify([interest.score, interest.semanticAffinityScore]);

@@ -15,8 +15,8 @@ on:
       - "docs/**"
 
 jobs:
-  postgres-smoke:
-    name: PostgreSQL candidate database
+  server-postgres:
+    name: Server — PostgreSQL 18
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -27,71 +27,14 @@ jobs:
           cache-dependency-path: server/package-lock.json
       - run: npm ci
         working-directory: server
-      - name: Verify PostgreSQL migrations, models and optional seeding
-        run: bash scripts/test-postgres-candidate.sh
-
-  server-mysql:
-    name: Server — MySQL
-    runs-on: ubuntu-24.04
-
-    services:
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: rssmonstertest
-          MYSQL_USER: rssmonster
-          MYSQL_PASSWORD: rssmonster
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h localhost -u root -proot"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-
-    env:
-      NODE_ENV: test
-      DB_DIALECT: mysql
-      DB_DATABASE: rssmonstertest
-      DB_USERNAME: rssmonster
-      DB_PASSWORD: rssmonster
-      DB_HOSTNAME: 127.0.0.1
-      JWT_SECRET: test-secret-used-for-sign-and-verify
-      FEVER_CREDENTIAL_SECRET: test-fever-credential-secret
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-
-      - name: Install server dependencies
-        working-directory: server
-        run: npm ci
-
       - name: Lint server
         working-directory: server
         run: npm run lint
-
-      - name: Hard reset database
-        run: |
-          mysql -h 127.0.0.1 -u root -proot -e "DROP DATABASE IF EXISTS rssmonstertest;"
-          mysql -h 127.0.0.1 -u root -proot -e "CREATE DATABASE rssmonstertest;"
-
-      # The compatibility suites use isolated model fixtures until Phase 2.
       - name: Enforce no tracked vector artifacts
         working-directory: server
         run: npm run check:vector-artifacts
-
-      - name: Test server
-        working-directory: server
-        run: npm run test:ci
+      - name: Test migrations, application and server coverage on PostgreSQL 18
+        run: bash scripts/test-postgres-candidate.sh --ci
 
       - name: Upload server coverage reports to Codecov
         uses: codecov/codecov-action@v7
@@ -101,39 +44,8 @@ jobs:
           disable_search: true
           plugins: noop
           flags: server
-          name: server-mysql
+          name: server-postgres
           fail_ci_if_error: true
-
-  server-sqlite:
-    name: Server — SQLite
-    runs-on: ubuntu-24.04
-
-    env:
-      NODE_ENV: test
-      DB_DIALECT: sqlite
-      DB_STORAGE: ./data/rssmonster-tests.sqlite
-      JWT_SECRET: test-secret-used-for-sign-and-verify
-      FEVER_CREDENTIAL_SECRET: test-fever-credential-secret
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup Node
-        uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: server/package-lock.json
-
-      - name: Install server dependencies
-        working-directory: server
-        run: npm ci
-
-      # The full suite retains MySQL-specific locking and concurrency contracts.
-      - name: Test SQLite compatibility
-        working-directory: server
-        run: npm run test:sqlite
 
   inference:
     name: Inference

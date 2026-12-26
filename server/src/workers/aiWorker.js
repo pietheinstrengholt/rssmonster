@@ -98,7 +98,6 @@ const loadAiWorkerDependencies = async () => {
     },
     claimProcessingJobs: processingQueue.claimProcessingJobs,
     closeDatabase: () => db.sequelize.close(),
-    databaseDialect: db.sequelize.getDialect(),
     executeProcessingJob: processingHandlers.executeClaimedProcessingJob,
     enqueueDuePersonalizationRefreshes: personalizationScheduler.enqueueDuePersonalizationRefreshes,
     formatProcessingJobLogLine: processingHandlers.formatProcessingJobLogLine,
@@ -127,7 +126,6 @@ export const createAiWorker = ({
   let lastReportAt = 0;
   let lastLeaseRecoveryAt = 0;
   let lastPersonalizationCheckAt = null;
-  let effectiveConcurrency = config.concurrency;
   let healthReportPromise = Promise.resolve();
   const inFlightJobs = new Set();
   const abortController = new AbortController();
@@ -190,7 +188,7 @@ export const createAiWorker = ({
     }
     const excludeTypes = [...pausedUntil.keys(), ...recovering];
     return dependencies.claimProcessingJobs({
-      limit: effectiveConcurrency - inFlightJobs.size,
+      limit: config.concurrency - inFlightJobs.size,
       ...(excludeTypes.length ? { excludeTypes } : {})
     });
   };
@@ -287,7 +285,7 @@ export const createAiWorker = ({
     if (!force && now - lastLeaseRecoveryAt < recoveryIntervalMs) return;
     lastLeaseRecoveryAt = now;
     try {
-      const jobs = await dependencies.recoverExpiredProcessingJobs({ limit: effectiveConcurrency });
+      const jobs = await dependencies.recoverExpiredProcessingJobs({ limit: config.concurrency });
       if (jobs.length) {
         logger.log(`[AiWorker] processing_job.leases_recovered count=${jobs.length}`);
       }
@@ -363,12 +361,10 @@ export const createAiWorker = ({
     try {
       await reportHealth('starting');
       dependencies = await loadDependencies();
-      effectiveConcurrency = dependencies.databaseDialect === 'sqlite' ? 1 : config.concurrency;
-      health.concurrency = effectiveConcurrency;
       await recoverExpiredLeases({ force: true });
 
       while (!stopping) {
-        if (inFlightJobs.size >= effectiveConcurrency) {
+        if (inFlightJobs.size >= config.concurrency) {
           health.status = 'running';
           await reportHealth();
           await sleep();

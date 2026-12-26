@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import db from '../../models/index.js';
+import { isRetryableTransactionConflict } from '../../utils/databaseRetry.js';
 import { normalizeEmailAddress } from '../../config/email.js';
 
 const { EmailDelivery, Sequelize, User, sequelize } = db;
@@ -43,21 +44,12 @@ const normalizedDate = (value, field) => {
   return date;
 };
 
-const isClaimDeadlock = error => [
-  error?.original?.code,
-  error?.parent?.code,
-  error?.code
-].includes('ER_LOCK_DEADLOCK') || /deadlock/i.test(error?.message || '');
-
-const claimLimit = limit => {
-  const bounded = Math.min(positiveInteger(limit, 10), MAX_CLAIM_LIMIT);
-  return sequelize.getDialect() === 'sqlite' ? 1 : bounded;
-};
+const claimLimit = limit => Math.min(positiveInteger(limit, 10), MAX_CLAIM_LIMIT);
 
 const lockOptions = transaction => ({
   transaction,
   lock: transaction.LOCK.UPDATE,
-  ...(sequelize.getDialect() === 'mysql' ? { skipLocked: true } : {})
+  skipLocked: true
 });
 
 const attemptsRemaining = () => Sequelize.where(
@@ -221,7 +213,7 @@ export const claimEmailDeliveries = async ({
         return deliveries;
       });
     } catch (error) {
-      if (attempt === CLAIM_DEADLOCK_ATTEMPTS || !isClaimDeadlock(error)) throw error;
+      if (attempt === CLAIM_DEADLOCK_ATTEMPTS || !isRetryableTransactionConflict(error)) throw error;
     }
   }
   return [];

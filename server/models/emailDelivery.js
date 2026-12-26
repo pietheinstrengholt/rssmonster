@@ -56,9 +56,7 @@ export default sequelize => {
         name: 'email_deliveries_user_status_idx',
         fields: ['userId', 'status', 'scheduledAt']
       }
-    ],
-    charset: 'utf8mb4',
-    collate: 'utf8mb4_unicode_ci'
+    ]
   });
 
   // Prevents persisted message bodies and embedded action links from entering API responses.

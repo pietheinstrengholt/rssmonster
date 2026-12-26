@@ -37,7 +37,7 @@ const createWorkerDependencies = (overrides = {}) => ({
   ...overrides
 });
 
-// This test suite verifies scheduling and shutdown without connecting to feeds or MySQL.
+// This test suite verifies scheduling and shutdown without connecting to feeds or PostgreSQL.
 describe('crawl worker', () => {
   // This setup restores successful lazy dependencies before each worker lifecycle test.
   beforeEach(() => {

@@ -25,7 +25,6 @@ vi.mock('../../models/index.js', () => ({
     Sequelize: { QueryTypes: { SELECT: 'SELECT' } },
     sequelize: {
       transaction: mocks.transaction,
-      getDialect: () => 'mysql',
       query: mocks.query
     }
   }

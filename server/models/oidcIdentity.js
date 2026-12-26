@@ -7,7 +7,5 @@ export default sequelize => sequelize.define('oidc_identities', {
   subject: { type: DataTypes.TEXT, allowNull: false },
   userId: { type: DataTypes.INTEGER, allowNull: false }
 }, {
-  indexes: [{ fields: ['userId'] }],
-  charset: 'utf8mb4',
-  collate: 'utf8mb4_unicode_ci'
+  indexes: [{ fields: ['userId'] }]
 });

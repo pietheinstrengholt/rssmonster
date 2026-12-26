@@ -18,11 +18,8 @@ of its own group already has 500 rows ahead of it in the union. Deduplicating
 and merging the two top lists therefore preserves the global 500 limit.
 Retained Island support is still revalidated separately.
 
-On MySQL, `articles_behavior_read_idx` lets index condition pushdown check
-the feedback and attention flags before fetching full Article rows. The
-opened-original branch has a separate access path. The index is already in
-the 2.4 baseline. The Article model declares it too for model-created schemas.
-Other dialects use the same predicates without the MySQL index hint.
+PostgreSQL orders bounded evidence by the latest usable signal timestamp,
+placing null timestamps last and breaking ties by Article ID.
 
 Explicit feedback and recent implicit engagement keep their independent
 windows and limits. The selected IDs and retained support IDs share one
@@ -615,7 +612,7 @@ adjusted strength, incumbent status and independent/explicit support counts.
 Capacity is applied after normal lifecycle/name archival, before the checkpoint
 commits. Overflow is archived with history intact. Reactivation must satisfy the
 normal behavioral gate **and** compete for a slot; matching still reuses existing
-archived IDs before creation. User-row locking (SQLite immediate transactions)
+archived IDs before creation. User-row locking
 serializes persistence. Summaries report the complete final active count and
 `capacityArchivedIslandIds`, including unmatched historical rows that lose slots.
 

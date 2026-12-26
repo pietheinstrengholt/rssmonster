@@ -1,5 +1,4 @@
 import { DataTypes } from 'sequelize';
-import { unsignedBigIntType } from './databaseTypes.js';
 
 export default (sequelize) => {
   const IslandTaxonomy = sequelize.define(
@@ -7,7 +6,7 @@ export default (sequelize) => {
     {
       // Provides the stable identifier for this shared interest taxonomy entry.
       id: {
-        type: unsignedBigIntType(sequelize),
+        type: DataTypes.BIGINT,
         autoIncrement: true,
         primaryKey: true
       },
@@ -62,9 +61,7 @@ export default (sequelize) => {
         {
           fields: ['status']
         }
-      ],
-      charset: 'utf8mb4',
-      collate: 'utf8mb4_unicode_ci'
+      ]
     }
   );
 

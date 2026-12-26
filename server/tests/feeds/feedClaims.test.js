@@ -164,13 +164,13 @@ describe('atomic due-feed claims', () => {
     expect(duplicateClaim).toBeNull();
   });
 
-  it('retries the complete claim after MySQL chooses it as a deadlock victim', async () => {
+  it('retries the complete claim after PostgreSQL chooses it as a deadlock victim', async () => {
     const feed = await createFeed('deadlock-retry');
     const originalTransaction = db.sequelize.transaction.bind(db.sequelize);
     const deadlock = Object.assign(new Error(
       'Deadlock found when trying to get lock; try restarting transaction'
     ), {
-      original: { code: 'ER_LOCK_DEADLOCK' }
+      original: { code: '40P01' }
     });
     const transactionSpy = vi.spyOn(db.sequelize, 'transaction')
       .mockRejectedValueOnce(deadlock)

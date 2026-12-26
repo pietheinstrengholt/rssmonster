@@ -126,8 +126,6 @@ export default (sequelize) => sequelize.define(
         unique: true,
         fields: ['userId']
       }
-    ],
-    charset: 'utf8mb4',
-    collate: 'utf8mb4_unicode_ci'
+    ]
   }
 );

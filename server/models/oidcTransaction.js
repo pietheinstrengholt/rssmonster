@@ -14,7 +14,5 @@ export default sequelize => sequelize.define('oidc_transactions', {
   exchangeHash: { type: DataTypes.STRING(64), allowNull: true, unique: true },
   expiresAt: { type: DataTypes.DATE, allowNull: false }
 }, {
-  indexes: [{ fields: ['expiresAt'] }],
-  charset: 'utf8mb4',
-  collate: 'utf8mb4_unicode_ci'
+  indexes: [{ fields: ['expiresAt'] }]
 });

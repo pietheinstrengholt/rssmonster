@@ -589,9 +589,7 @@ describe('crawl feed-lease lifecycle integration', () => {
       lastFetchOutcome: null
     });
     expect(feed.nextFetchAt.getTime()).toBe(
-      Math.floor(
-        (replacementAt.getTime() + deterministicJitterMs(feed.id)) / 1000
-      ) * 1000
+      replacementAt.getTime() + deterministicJitterMs(feed.id)
     );
   });
 });

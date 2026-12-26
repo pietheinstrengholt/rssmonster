@@ -130,7 +130,7 @@ describe('bulk article reading', () => {
 
   it('retries a transient write deadlock', async () => {
     const { user, articles } = await fixture();
-    vi.spyOn(Article, 'update').mockRejectedValueOnce(Object.assign(new Error('deadlock'), { code: 'ER_LOCK_DEADLOCK' }));
+    vi.spyOn(Article, 'update').mockRejectedValueOnce(Object.assign(new Error('deadlock'), { code: '40P01' }));
 
     const result = await markArticlesRead({
       userId: user.id, selection: { type: 'snapshot', articleIds: [articles[0].id] }

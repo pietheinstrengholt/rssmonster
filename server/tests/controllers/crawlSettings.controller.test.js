@@ -80,7 +80,7 @@ describe('crawl settings API and runtime', () => {
     await withCrawlSettings(() => { expect(getFeedInputLimits().entries).toBe(3); });
     expect(process.env.FEED_MAX_ENTRIES).toBe(original);
   });
-  it('keeps a fresh heartbeat live and preserves SQLite safety and saved HTTP phase timeouts', async () => {
+  it('keeps a fresh heartbeat live and preserves parallel processing and saved HTTP phase timeouts', async () => {
     vi.stubEnv('FEED_CONNECT_TIMEOUT_MS', '111'); vi.stubEnv('FEED_BODY_TIMEOUT_MS', '222');
     await saveCrawlSettings({ overridden: true, values: values({ CRAWL_PARALLELPROCESSFLAG: 1, FEED_CONNECT_TIMEOUT_MS: 123, FEED_BODY_TIMEOUT_MS: 234 }) });
     await withCrawlSettings(() => {
@@ -88,7 +88,7 @@ describe('crawl settings API and runtime', () => {
       const now = new Date();
       expect(isStaleCrawlRun({ startedAt: new Date(0), heartbeatAt: now }, now)).toBe(false);
       expect(isStaleCrawlRun({ heartbeatAt: new Date(now.getTime() - 3600001) }, now)).toBe(true);
-      expect(resolveEffectiveCrawlConfiguration({ dialect: 'sqlite', environment: getCrawlEnvironment(), logger: { warn() {} } }).parallelProcessFlag).toBe(0);
+      expect(resolveEffectiveCrawlConfiguration({ environment: getCrawlEnvironment() }).parallelProcessFlag).toBe(1);
       expect(resolveFeedConnectTimeoutMs()).toBe(123);
       expect(resolveFeedBodyTimeoutMs()).toBe(234);
     });

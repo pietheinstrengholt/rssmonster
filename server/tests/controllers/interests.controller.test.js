@@ -87,7 +87,7 @@ describe('My interests read API', () => {
     expect((await owner.get(`?${query}`)).status).toBe(400);
   });
 
-  it.each(['0', '-1', 'abc', '1.5', '18446744073709551616'])('rejects invalid ID %s', async id => {
+  it.each(['0', '-1', 'abc', '1.5', '9223372036854775808'])('rejects invalid ID %s', async id => {
     const owner = await fixture();
     expect((await owner.get(`/${id}`)).status).toBe(400);
   });
@@ -96,7 +96,7 @@ describe('My interests read API', () => {
     const owner = await fixture(); const foreign = await fixture();
     const privateIsland = await foreign.island({});
     expect((await owner.get(`/${privateIsland.id}`)).status).toBe(404);
-    expect((await owner.get('/18446744073709551615')).status).toBe(404);
+    expect((await owner.get('/9223372036854775807')).status).toBe(404);
     for (const supportArticleIds of [null, []]) {
       const island = await owner.island({ supportArticleIds });
       const response = await owner.get(`/${island.id}`);
@@ -140,7 +140,7 @@ describe('My interests read API', () => {
     expect((await owner.patch(`/${island.id}`, 'true')).status).toBe(400);
     expect((await owner.patch(`/${island.id}`, null)).status).toBe(400);
     expect((await owner.patch('/invalid', true)).status).toBe(400);
-    expect((await owner.patch('/18446744073709551615', true)).status).toBe(404);
+    expect((await owner.patch('/9223372036854775807', true)).status).toBe(404);
     expect((await island.reload()).mutedInd).toBe(false);
   });
 
@@ -152,7 +152,10 @@ describe('My interests read API', () => {
     const articles = [];
     for (let index = 0; index < 4; index++) articles.push(await createArticle({ title: `Support ${index}` }));
     const filtered = await createArticle({ filteredInd: true });
-    const other = await createArticle({ userId: foreign.user.id });
+    const foreignCategory = await db.Category.create({ userId: foreign.user.id, name: 'Other' });
+    const foreignFeed = await db.Feed.create({ userId: foreign.user.id, categoryId: foreignCategory.id,
+      feedName: 'Other', url: 'https://other.example/rss' });
+    const other = await createArticle({ userId: foreign.user.id, feedId: foreignFeed.id });
     const duplicate = await createArticle({ duplicateOfArticleId: articles[0].id });
     const supportArticleIds = [other.id, filtered.id, duplicate.id, '18446744073709551615', articles[3].id, articles[1].id, articles[2].id, articles[0].id];
     const island = await owner.island({ supportArticleIds });

@@ -38,7 +38,7 @@ export const normalizeFeedIdentityUrl = input => {
   return normalizePercentEncoding(url.href);
 };
 
-// Hashes the full normalized URL so MySQL can enforce exact user-scoped identity.
+// Hashes the full normalized URL to enforce exact user-scoped identity.
 export const hashFeedIdentityUrl = normalizedUrl => createHash('sha256')
   .update(String(normalizedUrl), 'utf8')
   .digest('hex');

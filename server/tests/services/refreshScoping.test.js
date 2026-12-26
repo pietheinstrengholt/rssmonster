@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import db from '../../models/index.js';
 import { updateArticleBehavior } from '../../services/articles/updateArticleBehavior.js';
 import { claimProcessingJobs } from '../../services/jobs/processingJobQueue.js';
@@ -28,7 +28,6 @@ const scores = async graph => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('conservative refresh scoping and replay', () => {
-  beforeAll(async () => { if (db.sequelize.getDialect() === 'sqlite') await db.sequelize.sync(); });
 
   it('coalesces final behavior into one user refresh identical to complete calibration and logs actual work', async () => {
     const now = Date.now(); vi.spyOn(Date, 'now').mockReturnValue(now);
@@ -119,7 +118,7 @@ describe('conservative refresh scoping and replay', () => {
     await graph.related.reload(); expect(graph.related.interestScore).toBeGreaterThan(0);
   });
 
-  it('does not write unchanged persisted scores on repeated evaluation, including MySQL FLOAT round-trips', async () => {
+  it('does not write unchanged persisted scores on repeated evaluation, including fractional scores', async () => {
     const now = Date.now(); vi.spyOn(Date, 'now').mockReturnValue(now);
     const graph = await fixture(now);
     await graph.source.update({ savedInd: 1, savedAt: new Date(now) });

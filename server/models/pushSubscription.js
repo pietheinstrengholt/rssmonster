@@ -40,7 +40,5 @@ export default sequelize => sequelize.define('push_subscriptions', {
   indexes: [
     { name: 'push_subscriptions_endpoint_hash_unique', unique: true, fields: ['endpointHash'] },
     { name: 'push_subscriptions_userId_idx', fields: ['userId'] }
-  ],
-  charset: 'utf8mb4',
-  collate: 'utf8mb4_unicode_ci'
+  ]
 });

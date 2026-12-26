@@ -93,7 +93,7 @@ describe('authenticated feed HTTP flow', () => {
     expect(scheduled).toMatchObject({ processed: 1, errors: 0 });
     expect(http.fetch).toHaveBeenCalled();
     expect(await db.Article.count({ where: { feedId: id } })).toBe(1);
-    // Model a later manual refresh across MySQL's second-precision attempt timestamps.
+    // Make the previous attempt older than the manual refresh.
     await db.Feed.update({ lastAttemptAt: new Date(0) }, { where: { id } });
     const manual = await crawlController.performCrawl(user.id, { feedId: id, triggerType: 'api', parallel: false });
     const results = await db.FeedCrawlResult.findAll({ where: { feedId: id } });

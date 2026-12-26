@@ -40,7 +40,5 @@ export default sequelize => sequelize.define('WebhookDelivery', {
       name: 'webhook_deliveries_status_nextAttemptAt_idx',
       fields: ['status', 'nextAttemptAt', 'id']
     }
-  ],
-  charset: 'utf8mb4',
-  collate: 'utf8mb4_unicode_ci'
+  ]
 });

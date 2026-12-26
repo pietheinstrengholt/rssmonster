@@ -16,7 +16,5 @@ export default sequelize => sequelize.define('worker_leases', {
     allowNull: false
   }
 }, {
-  indexes: [{ name: 'worker_leases_expiry_idx', fields: ['leaseUntil'] }],
-  charset: 'utf8mb4',
-  collate: 'utf8mb4_unicode_ci'
+  indexes: [{ name: 'worker_leases_expiry_idx', fields: ['leaseUntil'] }]
 });

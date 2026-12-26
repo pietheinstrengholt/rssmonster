@@ -9,7 +9,7 @@ const options = config.test;
 const query = sql => sequelize.query(sql, { type: db.Sequelize.QueryTypes.SELECT });
 const ledger = () => query('SELECT name, checksum, applied_at FROM rssmonster_migrations ORDER BY name');
 
-describe.skipIf(options.dialect !== 'postgres')('PostgreSQL 3.0 on an empty test database', () => {
+describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 on an empty test database', () => {
   beforeAll(async () => {
     if (options.database !== 'rssmonstertest' || options.host !== '127.0.0.1') {
       throw new Error('Use an isolated local rssmonstertest database.');

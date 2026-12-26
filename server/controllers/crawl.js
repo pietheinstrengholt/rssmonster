@@ -5,10 +5,7 @@ import { withCrawlSettings } from '../services/crawl/configuration.js';
 import db from '../models/index.js';
 import { randomUUID } from 'node:crypto';
 const { Action, Article, CrawlRun, Feed, Hotlink } = db;
-import {
-  getSequelizeRuntimeCapabilities,
-  resolveEffectiveSequelizeCrawlConfiguration
-} from '../config/databaseRuntime.js';
+import { resolveEffectiveCrawlConfiguration } from '../config/databaseRuntime.js';
 import { acquireFeed } from '../services/feeds/feedAcquisition.js';
 import {
   classifyCrawlOutcome,
@@ -80,8 +77,6 @@ import { compileItemFilter } from '../services/crawl/filtering/itemFilter.js';
  * Configuration
  * ------------------------------------------------------------------ */
 
-const databaseRuntimeCapabilities = getSequelizeRuntimeCapabilities(db.sequelize);
-
 // Resolves the canonical crawl batch limit.
 export const resolveFeedMaxCount = (environment = getCrawlEnvironment()) => {
   const configured = Number.parseInt(
@@ -94,11 +89,7 @@ export const resolveFeedMaxCount = (environment = getCrawlEnvironment()) => {
 // Resolves the application-wide parallel feed worker setting with a conservative default.
 export const resolveFeedParallelConcurrency = (environment = getCrawlEnvironment()) => {
   const configured = Number.parseInt(environment.FEED_PARALLEL_CONCURRENCY ?? '', 10);
-  const requested = Number.isInteger(configured) && configured > 0 ? configured : 3;
-  return Math.min(
-    requested,
-    databaseRuntimeCapabilities.maxConcurrentFeedWorkers
-  );
+  return Number.isInteger(configured) && configured > 0 ? configured : 3;
 };
 
 // Bounds simultaneous feed work across all crawl invocations.
@@ -430,8 +421,7 @@ const runCrawl = async (userId = null, options = {}) => {
     }
   };
 
-  const runParallel = databaseRuntimeCapabilities.parallelFeedProcessing &&
-    (options.parallel ?? resolveEffectiveSequelizeCrawlConfiguration(db.sequelize, getCrawlEnvironment()).parallelProcessFlag === 1);
+  const runParallel = options.parallel ?? resolveEffectiveCrawlConfiguration({ environment: getCrawlEnvironment() }).parallelProcessFlag === 1;
   const requestedParallelConcurrency = resolveFeedParallelConcurrency({
     FEED_PARALLEL_CONCURRENCY:
       options.parallelConcurrency ?? feedParallelConcurrency
@@ -1570,13 +1560,7 @@ const isActiveCrawlConstraintError = err => {
     return false;
   }
 
-  if (Object.prototype.hasOwnProperty.call(err.fields || {}, ACTIVE_CRAWL_INDEX)) {
-    return true;
-  }
-
-  return [err?.message, err?.parent?.sqlMessage, err?.original?.sqlMessage]
-    .filter(Boolean)
-    .some(message => message.includes(ACTIVE_CRAWL_INDEX));
+  return err.original?.constraint === ACTIVE_CRAWL_INDEX;
 };
 
 // This function returns the normal no-op result for a crawl already in progress.

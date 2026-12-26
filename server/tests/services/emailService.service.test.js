@@ -193,8 +193,7 @@ describe('mail service and durable outbox', () => {
     expect(await EmailDelivery.count({ where: { userId: user.id, dedupeKey } })).toBe(0);
   });
 
-  it('gives concurrent MySQL workers disjoint delivery claims', async () => {
-    if (sequelize.getDialect() !== 'mysql') return;
+  it('gives concurrent PostgreSQL workers disjoint delivery claims', async () => {
     const user = await createUser();
     const { service } = createTestService();
     await Promise.all(Array.from({ length: 4 }, (_, index) => service.enqueueEmail(

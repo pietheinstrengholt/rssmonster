@@ -59,7 +59,5 @@ export default sequelize => sequelize.define('processing_jobs', {
       name: 'processing_jobs_user_article_status_idx',
       fields: ['userId', 'articleId', 'status']
     }
-  ],
-  charset: 'utf8mb4',
-  collate: 'utf8mb4_unicode_ci'
+  ]
 });

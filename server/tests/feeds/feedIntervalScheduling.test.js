@@ -27,9 +27,6 @@ const changeInterval = updateIntervalMinutes => updateFeedSubscription({
   clock
 });
 
-// Matches the database's whole-second DATE precision for durable deadlines.
-const persistedTimestamp = value => Math.floor(value / 1000) * 1000;
-
 describe('feed interval setting transitions', () => {
   beforeEach(async () => {
     user = await User.create({
@@ -72,9 +69,9 @@ describe('feed interval setting transitions', () => {
       await feed.reload();
 
       expect(feed.updateIntervalMinutes).toBe(updateIntervalMinutes);
-      expect(feed.nextFetchAt.getTime()).toBe(persistedTimestamp(
+      expect(feed.nextFetchAt.getTime()).toBe(
         NOW.getTime() + deterministicJitterMs(feed.id)
-      ));
+      );
     }
   );
 
@@ -85,9 +82,9 @@ describe('feed interval setting transitions', () => {
     await changeInterval(null);
     await feed.reload();
 
-    expect(feed.nextFetchAt.getTime()).toBe(persistedTimestamp(
+    expect(feed.nextFetchAt.getTime()).toBe(
       NOW.getTime() + 15 * 60 * 1000 + deterministicJitterMs(feed.id)
-    ));
+    );
   });
 
   it('uses a positive override while retaining a later cache freshness deadline', async () => {
@@ -97,9 +94,9 @@ describe('feed interval setting transitions', () => {
     await changeInterval(5);
     await feed.reload();
 
-    expect(feed.nextFetchAt.getTime()).toBe(persistedTimestamp(
+    expect(feed.nextFetchAt.getTime()).toBe(
       feed.cacheFreshUntil.getTime() + deterministicJitterMs(feed.id)
-    ));
+    );
   });
 
   it('retains the aggregate deadline from a rate-limited terminal outcome', async () => {

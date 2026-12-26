@@ -72,7 +72,7 @@ export async function recordObservations(userId, rows) {
     const now = new Date();
     const values = { firstSeen: db.sequelize.fn('COALESCE', db.sequelize.col('firstSeen'), now) };
     if (bucket > 0) values.attentionBucket = db.sequelize.literal(
-      `CASE WHEN attentionBucket < ${bucket} THEN ${bucket} ELSE attentionBucket END`
+      `CASE WHEN "attentionBucket" < ${bucket} THEN ${bucket} ELSE "attentionBucket" END`
     );
     if (bucket >= 3) values.lastMeaningfulReadAt = now;
     await retryDatabaseWrite(() => updateArticleBehavior(db.Article, values, { where: { ...where, id: ids } }));

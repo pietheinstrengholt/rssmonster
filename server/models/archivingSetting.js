@@ -58,8 +58,6 @@ export default (sequelize) => sequelize.define(
     tableName: 'archiving_settings',
     indexes: [
       { name: 'archiving_settings_userId_unique', unique: true, fields: ['userId'] }
-    ],
-    charset: 'utf8mb4',
-    collate: 'utf8mb4_unicode_ci'
+    ]
   }
 );

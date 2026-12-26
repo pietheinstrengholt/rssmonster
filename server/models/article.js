@@ -3,7 +3,6 @@ import { createHash } from 'node:crypto';
 import normalizeUrl from '../services/crawl/content/normalizeUrl.js';
 import { computeArticleQuality } from '../services/articles/articleQuality.js';
 import { hashOriginalContent, hashVisibleText } from '../utils/articleContentHashes.js';
-import { publisherTextType, unsignedIntegerType } from './databaseTypes.js';
 
 const TAU_HOURS = 48; // tune this globally
 
@@ -189,7 +188,7 @@ export default (sequelize) => {
       },
       // Stores the selected lead image's pixel width; null when unknown.
       imageWidth: {
-        type: unsignedIntegerType(sequelize),
+        type: DataTypes.BIGINT,
         allowNull: true,
         get() {
           const value = this.getDataValue('imageWidth');
@@ -198,7 +197,7 @@ export default (sequelize) => {
       },
       // Stores the selected lead image's pixel height; null when unknown.
       imageHeight: {
-        type: unsignedIntegerType(sequelize),
+        type: DataTypes.BIGINT,
         allowNull: true,
         get() {
           const value = this.getDataValue('imageHeight');
@@ -235,34 +234,34 @@ export default (sequelize) => {
       // Publisher-declared provenance; separate from this entry's identity and subscription.
       originalSource: { type: DataTypes.JSON, allowNull: true, defaultValue: null },
       // Stores the publisher-provided article description; null when the feed omits it.
-      description: publisherTextType(sequelize),
+      description: DataTypes.TEXT,
       // Stores sanitized display HTML derived from the raw publisher description.
       descriptionHtml: {
-        type: publisherTextType(sequelize),
+        type: DataTypes.TEXT,
         allowNull: true,
         defaultValue: null
       },
       // Stores visible text derived from the raw publisher description.
       descriptionText: {
-        type: publisherTextType(sequelize),
+        type: DataTypes.TEXT,
         allowNull: true,
         defaultValue: null
       },
       // Preserves the raw feed content for processing; null when no source body is available.
       contentOriginal: {
-        type: publisherTextType(sequelize),
+        type: DataTypes.TEXT,
         allowNull: true,
         defaultValue: null
       },
       // Stores sanitized display HTML derived from source content; null when unavailable.
       contentHtml: {
-        type: publisherTextType(sequelize),
+        type: DataTypes.TEXT,
         allowNull: true,
         defaultValue: null
       },
       // Stores visible plain text used for analysis and embeddings; null when unavailable.
       contentText: {
-        type: publisherTextType(sequelize),
+        type: DataTypes.TEXT,
         allowNull: true,
         defaultValue: null
       },
@@ -583,11 +582,6 @@ export default (sequelize) => {
           name: 'articles_user_status_visible_event_idx',
           fields: ['userId', 'status', 'filteredInd', 'duplicateOfArticleId', 'eventId', 'id']
         },
-        ...(sequelize.getDialect() === 'mysql' ? [{
-          name: 'articles_title_contentText_fulltext_idx',
-          fields: ['title', 'contentText'],
-          type: 'FULLTEXT'
-        }] : []),
         {
           unique: true,
           name: 'articles_feedId_urlHash_unique',
@@ -617,12 +611,9 @@ export default (sequelize) => {
         },
         {
           name: 'articles_user_feed_identity_crawl_idx',
-          fields: ['userId', 'feedId', 'externalIdType',
-            sequelize.getDialect() === 'mysql' ? { name: 'externalId', length: 255 } : 'externalId']
+          fields: ['userId', 'feedId', 'externalIdType', 'externalId']
         }
       ],
-      charset: 'utf8mb4',
-      collate: 'utf8mb4_unicode_ci',
       hooks: {
         beforeValidate: populateArticleHashes,
         beforeBulkCreate: articles => articles.forEach(populateArticleHashes)

@@ -1,7 +1,6 @@
 // Contains small data-access helpers used by the article search pipeline.
 // These helpers isolate tag and feed id lookups from the search service orchestration.
 import db from '../../models/index.js';
-import { Op } from 'sequelize';
 import { normalizeTagName } from '../crawl/persistence/tags.js';
 
 // Provides the shared dependencies used by this service.
@@ -47,7 +46,7 @@ export const fetchFeedIds = async ({ userId, categoryId, feedId }) => {
     attributes: ['id'],
     where: {
       userId,
-      categoryId: { [Op.like]: categoryId }
+      categoryId
     }
   });
 

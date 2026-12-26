@@ -132,11 +132,12 @@ up production data and inspect the scope before using them.
 
 ### Tests and Linting
 
+Run `bash scripts/test-postgres-candidate.sh --ci` from the root for a disposable PostgreSQL 18 instance, migration and application smoke tests, coverage and optional seeding. Individual server test commands reset the local `rssmonstertest` database. Supply its dedicated connection settings and run tests sequentially.
+
 | Command | Arguments | What it does and when to use it |
 | --- | --- | --- |
-| `npm test` | Vitest filters and CLI options | Runs the complete server test suite once. Use it for normal server verification and in CI. |
+| `npm test` | Vitest filters and CLI options | Runs local server tests including semantic evaluations that require local vector caches. |
 | `npm run test:debug` | Vitest filters and CLI options | Runs the complete suite once with `RSSMONSTER_TEST_DEBUG=true`. Use it when a test has repository-specific diagnostic logging that is hidden during a normal run. |
-| `npm run test:sqlite` | Vitest filters and CLI options | Runs temporary SQLite compatibility checks against isolated model fixtures during the PostgreSQL transition. |
 | `npm run test:coverage` | Vitest filters and CLI options | Runs the complete suite once with V8 coverage enabled. Use it when evaluating server test coverage. |
 | `npm run test:ci` | Vitest filters and CLI options | Runs server coverage without local semantic evaluation and vector-fixture suites. Used by `ci.yml`; ordinary Event, Island and recommendation service tests remain included. |
 | `npm run check:vector-artifacts` | None | Rejects tracked/staged vector caches, compressed vector artifacts, model binaries and semantic report artifacts. Generated vectors must never be committed in any format. |
@@ -152,7 +153,7 @@ up production data and inspect the scope before using them.
 | `npm start` | None | Starts the Express application through `server/bootstrap.js`. Use it for a normal foreground server process. Production installations normally supervise this entry point with PM2. |
 | `npm run start-server` | None | Alias for `npm start`; it starts the same bootstrap entry point. Use whichever name is expected by the surrounding process configuration. |
 | `npm run start:worker` | None | Starts scheduled crawling only. It never consumes article-analysis or semantic-label jobs. Crawls run immediately and repeat after `CRAWL_WORKER_INTERVAL_MS`; see [Crawling]({% link crawling.md %}). |
-| `npm run start:ai-worker` | None | Starts the durable processing-job consumer used by PM2 and the MySQL Compose profile. It pauses new claims while the crawl-critical lease is active. |
+| `npm run start:ai-worker` | None | Starts the durable processing-job consumer used by PM2. It pauses new claims while the crawl-critical lease is active. |
 | `npm run start:webhook-worker` | None | Sends queued outbound webhooks; both supplied Compose profiles include this worker. |
 | `npm run jobs:operator -- list-dead --user-id <id> [--type <type>] [--limit <1-100>]` | Existing database with processing-job migration applied | Lists a bounded dead-job set for one explicit owner without returning payloads. |
 | `npm run jobs:operator -- requeue-dead --user-id <id> --job-id <uuid> [...]` | Exact dead-job IDs inspected by an operator | Requeues only the selected owner's exact dead jobs. This is manual recovery, not an automatic repair. |

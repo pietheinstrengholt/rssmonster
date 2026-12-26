@@ -40,8 +40,8 @@ export function createRecommendationFunnel(metadata) {
       for (const { stage, where } of queries) {
         const [row] = await db.Article.findAll({ where, raw: true, attributes: [
           [fn('COUNT', col('id')), 'articles'],
-          [fn('SUM', literal('CASE WHEN interestScoredAt IS NOT NULL THEN 1 ELSE 0 END')), 'recordedInterestEvaluations'],
-          [fn('SUM', literal('CASE WHEN interestScore <> 0 THEN 1 ELSE 0 END')), 'nonzeroInterest']
+          [fn('SUM', literal('CASE WHEN "interestScoredAt" IS NOT NULL THEN 1 ELSE 0 END')), 'recordedInterestEvaluations'],
+          [fn('SUM', literal('CASE WHEN "interestScore" <> 0 THEN 1 ELSE 0 END')), 'nonzeroInterest']
         ] });
         const counts = Object.fromEntries(['articles', 'recordedInterestEvaluations', 'nonzeroInterest'].map(key => [key, Number(row?.[key] || 0)]));
         const previous = stages.at(-1);

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import db from '../../models/index.js';
 import { computeArticleSignals } from '../../services/islands/islandArticleProfiles.js';
 import { runIslandCalibrationForUser } from '../../services/islands/runIslandCalibration.js';
@@ -103,7 +103,6 @@ async function snapshot(fixture, day) {
 }
 
 describe('controlled Interest Island forgetting evaluation', () => {
-  beforeAll(async () => { if (db.sequelize.getDialect() === 'sqlite') await db.sequelize.sync(); });
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(at(0)); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
   afterAll(() => {

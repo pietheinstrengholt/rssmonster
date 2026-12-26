@@ -160,7 +160,7 @@ export async function createAndAssignEvent({
     },
     order: [['id', 'ASC']],
     transaction,
-    lock: transaction.LOCK.UPDATE
+    lock: { level: transaction.LOCK.UPDATE, of: Article }
   });
 
   // Returns no result when locked articles count is not event article id count.

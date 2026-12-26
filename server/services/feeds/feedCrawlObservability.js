@@ -130,13 +130,13 @@ export const persistFeedCrawlResult = async ({
           lastSuccessfulCrawlAt: completedAt,
           consecutiveFailures: 0,
           ...(feed.status === 'error' ? { status: 'active' } : {}),
-          totalCrawlSuccesses: Sequelize.literal('totalCrawlSuccesses + 1')
+          totalCrawlSuccesses: Sequelize.literal('"totalCrawlSuccesses" + 1')
         }
         : {
           ...(category === CRAWL_OUTCOMES.VALIDATION_ERROR
-            ? { consecutiveFailures: Sequelize.literal('consecutiveFailures + 1') }
+            ? { consecutiveFailures: Sequelize.literal('"consecutiveFailures" + 1') }
             : {}),
-          totalCrawlFailures: Sequelize.literal('totalCrawlFailures + 1')
+          totalCrawlFailures: Sequelize.literal('"totalCrawlFailures" + 1')
         })
     };
     await Feed.update(health, { where: { id: feed.id, userId: feed.userId }, transaction });

@@ -395,15 +395,10 @@ externalId
 
 represents the stable identity of a feed entry.
 
-The non-unique `articles_user_feed_identity_crawl_idx` index supports both
-publisher identity and legacy alias lookups. MySQL indexes the first 255
-characters of `externalId` to fit the InnoDB key limit. SQLite indexes the
-full value. Both databases still compare the complete ID using the column's
-existing collation. A shared prefix alone never establishes identity.
-
-The index is installed by the normal `npm run db` upgrade from `server/`.
-Building it requires additional disk space and can delay writes on large
-Article tables. It adds no uniqueness constraint and rewrites no identities.
+The PostgreSQL baseline creates the non-unique `articles_user_feed_identity_crawl_idx`
+index on user, Feed, external ID type and the first 255 characters of `externalId`.
+Publisher identity and alias lookups still compare the complete ID. A shared
+prefix alone never establishes identity.
 
 ---
 
@@ -736,8 +731,8 @@ occurs only after those transactions succeed.
 
 Insert-race recovery is limited to recognized feed-scoped exact-URL and normalized-URL unique
 constraints. The winner is reloaded using exactly the fields in the violated constraint, then the
-normal update classifier is applied to that specific row. Recovery accepts both MySQL field maps
-and SQLite column lists. Unknown or ambiguous conflicts are rethrown.
+normal update classifier is applied to that specific row. Recovery checks PostgreSQL constraint names
+and Sequelize field metadata. Unknown or ambiguous conflicts are rethrown.
 
 Losing a recognized race to another crawler is considered a successful outcome.
 
@@ -818,7 +813,6 @@ uses the same saved settings. Changing the threshold does not itself run recover
 
 `FEED_CONNECT_TIMEOUT_MS` and `FEED_BODY_TIMEOUT_MS` independently configure
 connection and response-body deadlines, including saved crawl settings.
-Feed leases remain at least twice the overall per-feed deadline, and SQLite still
-forces sequential processing. Shared origin permits retain their existing active
+Feed leases remain at least twice the overall per-feed deadline. Shared origin permits retain their existing active
 requests and queue; each queued request carries its crawl's concurrency and spacing
 limits, so saving settings does not create a second competing origin limiter.

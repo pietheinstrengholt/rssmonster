@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocked = vi.hoisted(() => ({
   articleCount: vi.fn(),
   articleFindAll: vi.fn(),
-  getDialect: vi.fn(),
   literal: vi.fn(sql => ({ sql })),
   sequelizeWhere: vi.fn((left, right) => ({ left, right }))
 }));
@@ -15,7 +14,6 @@ vi.mock('../../models/index.js', () => ({
       count: mocked.articleCount,
       findAll: mocked.articleFindAll,
       sequelize: {
-        getDialect: mocked.getDialect,
         literal: mocked.literal,
         where: mocked.sequelizeWhere
       }
@@ -69,7 +67,6 @@ describe('articleSearchExecutor.service', () => {
   beforeEach(() => {
     mocked.articleCount.mockReset();
     mocked.articleFindAll.mockReset();
-    mocked.getDialect.mockReset().mockReturnValue('mysql');
     mocked.literal.mockClear();
     mocked.sequelizeWhere.mockClear();
   });
@@ -129,12 +126,9 @@ describe('articleSearchExecutor.service', () => {
 
   // Applies age, author, and language predicates without dropping the base feed scope.
   it.each([
-    ['mysql', 'h', 'NOW() - INTERVAL 6 HOUR'],
-    ['mysql', 'd', 'NOW() - INTERVAL 6 DAY'],
-    ['sqlite', 'h', "datetime('now', '-6 hours')"],
-    ['sqlite', 'd', "datetime('now', '-6 days')"]
-  ])('applies %s first-seen age in %s units', (dialect, unit, expectedLiteral) => {
-    mocked.getDialect.mockReturnValue(dialect);
+    ['h', "NOW() - INTERVAL '6 hour'"],
+    ['d', "NOW() - INTERVAL '6 day'"]
+  ])('applies first-seen age in %s units', (unit, expectedLiteral) => {
     const query = buildQuery({
       firstSeenAgeFilter: { value: 6, unit },
       authorFilter: 'Ada',
@@ -142,7 +136,7 @@ describe('articleSearchExecutor.service', () => {
     });
 
     expect(query.where.feedId).toEqual([4]);
-    expect(query.where.author).toEqual({ [Op.like]: '%Ada%' });
+    expect(query.where.author).toEqual({ [Op.iLike]: '%Ada%' });
     expect(query.where.language).toBe('eng');
     expect(mocked.literal).toHaveBeenCalledWith(expectedLiteral);
     expect(query.where[Op.and][0][Op.or]).toHaveLength(2);
@@ -184,7 +178,7 @@ describe('articleSearchExecutor.service', () => {
     const query = buildQuery({ eventCountFilter: 4 });
 
     expect(mocked.sequelizeWhere).toHaveBeenCalledWith(
-      expect.objectContaining({ sql: expect.stringContaining('e.articleCount') }),
+      expect.objectContaining({ sql: expect.stringContaining('e."articleCount"') }),
       { [Op.gte]: 4 }
     );
     expect(query.where[Op.and]).toContain(mocked.sequelizeWhere.mock.results[0].value);
@@ -195,7 +189,7 @@ describe('articleSearchExecutor.service', () => {
     const query = buildQuery({ grouping: 'event', includeDevelopingEvents: true });
 
     expect(query.where[Op.and][0][Op.or][1].sql)
-      .toContain('COALESCE(grouped_event.developingArticleId, grouped_event.representativeArticleId)');
+      .toContain('COALESCE(grouped_event."developingArticleId", grouped_event."representativeArticleId")');
   });
 
   // Matches the exact unread, non-representative event pointer used by isDevelopingStory.
@@ -204,9 +198,9 @@ describe('articleSearchExecutor.service', () => {
     const predicate = query.where[Op.and][0].sql;
 
     expect(predicate).toContain("articles.status = 'unread'");
-    expect(predicate).toContain('developing_story_event.developingArticleId = articles.id');
-    expect(predicate).toContain('developing_story_event.developingArticleId <> developing_story_event.representativeArticleId');
-    expect(predicate).toContain('developing_story_event.userId = articles.userId');
+    expect(predicate).toContain('developing_story_event."developingArticleId" = articles.id');
+    expect(predicate).toContain('developing_story_event."developingArticleId" <> developing_story_event."representativeArticleId"');
+    expect(predicate).toContain('developing_story_event."userId" = articles."userId"');
   });
 
   // Delegates prepared ID searches to the Article model unchanged.

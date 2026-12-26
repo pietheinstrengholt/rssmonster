@@ -88,9 +88,7 @@ export default (sequelize) => {
       indexes: [
         { fields: ['userId'] },
         { fields: ['status'] }
-      ],
-      charset: 'utf8mb4',
-      collate: 'utf8mb4_unicode_ci'
+      ]
     }
   );
 

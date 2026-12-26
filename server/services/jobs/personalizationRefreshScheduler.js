@@ -8,17 +8,17 @@ export const PERSONALIZATION_REFRESH_BATCH_SIZE = 25;
 
 // Keep empty accounts out, but include archived memory and stale scores needing clearing.
 const hasPersonalization = sequelize.literal(`(
-  EXISTS (SELECT 1 FROM islands WHERE islands.userId = users.id)
-  OR EXISTS (SELECT 1 FROM articles WHERE articles.userId = users.id
-    AND articles.filteredInd = 0 AND articles.duplicateOfArticleId IS NULL
-    AND (articles.interestScore <> 0 OR (articles.articleVector IS NOT NULL
-      AND (articles.positiveInd = 1 OR articles.negativeInd = 1 OR articles.savedInd = 1
-        OR articles.openedOriginalCount > 0 OR articles.attentionBucket >= 3))))
+  EXISTS (SELECT 1 FROM islands WHERE islands."userId" = users.id)
+  OR EXISTS (SELECT 1 FROM articles WHERE articles."userId" = users.id
+    AND articles."filteredInd" = false AND articles."duplicateOfArticleId" IS NULL
+    AND (articles."interestScore" <> 0 OR (articles."articleVector" IS NOT NULL
+      AND (articles."positiveInd" = 1 OR articles."negativeInd" = 1 OR articles."savedInd" = 1
+        OR articles."openedOriginalCount" > 0 OR articles."attentionBucket" >= 3))))
 )`);
 // Dead/cancelled work stays visible for operator recovery; the timer cannot reset retry budgets.
 const noOutstandingRefresh = sequelize.literal(`NOT EXISTS (
-  SELECT 1 FROM processing_jobs WHERE processing_jobs.userId = users.id
-    AND processing_jobs.type = 'personalization_refresh' AND processing_jobs.dedupeKey = 'current'
+  SELECT 1 FROM processing_jobs WHERE processing_jobs."userId" = users.id
+    AND processing_jobs.type = 'personalization_refresh' AND processing_jobs."dedupeKey" = 'current'
     AND processing_jobs.status <> 'succeeded'
 )`);
 
@@ -41,7 +41,7 @@ export async function enqueueDuePersonalizationRefreshes({
   const queuedUserIds = [];
   for (const candidate of users) {
     const queued = await sequelize.transaction(
-      sequelize.getDialect() === 'sqlite' ? { type: Transaction.TYPES.IMMEDIATE } : {}, async transaction => {
+      {}, async transaction => {
         // Use the same user → job lock order as behavior writes; recheck after acquiring it.
         const user = await User.findByPk(candidate.id, { transaction, lock: Transaction.LOCK.UPDATE });
         if (!user || (user.personalizationRefreshedAt && user.personalizationRefreshedAt > cutoff)) return false;

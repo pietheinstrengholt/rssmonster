@@ -59,7 +59,7 @@ describe('settings island recalculation', () => {
   });
 
   it('reports command failures', async () => {
-    const internalError = new Error('SQLITE_ERROR: no such column: secret_schema');
+    const internalError = new Error('column "secret_schema" does not exist');
     mocked.runIslandCalibration.mockRejectedValue(internalError);
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const res = responseRecorder();

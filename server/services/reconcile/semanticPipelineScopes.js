@@ -98,7 +98,7 @@ async function clearForeignEventReferencesForUser(userId) {
         eventId: {
           [Op.ne]: null,
           [Op.notIn]: db.Sequelize.literal(
-            `(SELECT id FROM events WHERE userId = ${db.sequelize.escape(userId)})`
+            `(SELECT id FROM events WHERE "userId" = ${db.sequelize.escape(userId)})`
           )
         }
       }

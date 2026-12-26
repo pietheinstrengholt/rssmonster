@@ -146,14 +146,14 @@ describe('Webhook ingestion and delivery', () => {
       expect(stored.status).toBe('failed');
       expect(stored.httpStatus).toBe(429);
       expect(stored.nextAttemptAt.getTime()).toBe(
-        Math.floor(nextWebhookRetryAt(1, now).getTime() / 1000) * 1000
+        nextWebhookRetryAt(1, now).getTime()
       );
       const [second] = await claimWebhookDeliveries({ userId: user.id, now: new Date(stored.nextAttemptAt.getTime() + 1000) });
       expect(second.attemptCount).toBe(2);
       await processWebhookDelivery(second, { transport: async () => response(503), now: () => now, logger });
       stored = await WebhookDelivery.findByPk(first.id);
       expect(stored.nextAttemptAt.getTime()).toBe(
-        Math.floor(nextWebhookRetryAt(2, now).getTime() / 1000) * 1000
+        nextWebhookRetryAt(2, now).getTime()
       );
 
       await stored.update({ attemptCount: 4, nextAttemptAt: new Date(), status: 'failed' });

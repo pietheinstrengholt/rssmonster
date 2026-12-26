@@ -140,14 +140,14 @@ export const getCrawlStatistics = async (req, res, _next) => {
         [
           db.Sequelize.fn(
             'SUM',
-            db.Sequelize.literal("CASE WHEN `status` = 'completed' THEN 1 ELSE 0 END")
+            db.Sequelize.literal(`CASE WHEN status = 'completed' THEN 1 ELSE 0 END`)
           ),
           'completedCrawls'
         ],
         [
           db.Sequelize.fn(
             'SUM',
-            db.Sequelize.literal("CASE WHEN `status` = 'failed' THEN 1 ELSE 0 END")
+            db.Sequelize.literal(`CASE WHEN status = 'failed' THEN 1 ELSE 0 END`)
           ),
           'failedCrawls'
         ]
@@ -711,7 +711,7 @@ export const getIslandsOverview = async (req, res, _next) => {
       raw: true
     });
 
-    // Keep large audit JSON out of MySQL's sort buffer while preserving island order.
+    // Sort without loading large audit JSON while preserving island order.
     const auditRows = islandsRaw.length
       ? await Island.findAll({
         attributes: ['id', 'populationAudit'],
@@ -774,21 +774,21 @@ export const getIslandsOverview = async (req, res, _next) => {
           a.id,
           a.title,
           a.url,
-          a.publishedAt,
-          a.savedInd,
-          a.openedOriginalCount,
-          a.positiveInd,
-          a.attentionBucket,
-          a.negativeInd,
-          f.feedName
+          a."publishedAt",
+          a."savedInd",
+          a."openedOriginalCount",
+          a."positiveInd",
+          a."attentionBucket",
+          a."negativeInd",
+          f."feedName"
         FROM articles a
         LEFT JOIN feeds f
-          ON f.id = a.feedId
-         AND f.userId = :userId
-        WHERE a.userId = :userId
-          AND a.duplicateOfArticleId IS NULL
+          ON f.id = a."feedId"
+         AND f."userId" = :userId
+        WHERE a."userId" = :userId
+          AND a."duplicateOfArticleId" IS NULL
           AND a.id IN (:sourceArticleIds)
-        ORDER BY a.publishedAt DESC
+        ORDER BY a."publishedAt" DESC
         `,
         {
           replacements: { userId, sourceArticleIds: allSourceArticleIds },
@@ -917,26 +917,26 @@ export const getEventsOverview = async (req, res, _next) => {
     const [totalsRaw] = await db.sequelize.query(
       `
       SELECT
-        COALESCE((SELECT COUNT(*) FROM articles a WHERE a.userId = :userId AND a.duplicateOfArticleId IS NULL), 0) AS totalArticles,
-        COALESCE((SELECT COUNT(*) FROM articles a WHERE a.userId = :userId AND a.duplicateOfArticleId IS NULL AND a.eventId IS NULL), 0) AS unclusteredArticles,
+        COALESCE((SELECT COUNT(*) FROM articles a WHERE a."userId" = :userId AND a."duplicateOfArticleId" IS NULL), 0) AS "totalArticles",
+        COALESCE((SELECT COUNT(*) FROM articles a WHERE a."userId" = :userId AND a."duplicateOfArticleId" IS NULL AND a."eventId" IS NULL), 0) AS "unclusteredArticles",
         COALESCE((
           SELECT COUNT(DISTINCT a.id)
           FROM articles a
           INNER JOIN events e
-            ON e.id = a.eventId
-           AND e.userId = :userId
-          WHERE a.userId = :userId
-            AND a.duplicateOfArticleId IS NULL
-        ), 0) AS eventLinkedArticles,
-        COALESCE((SELECT COUNT(*) FROM events e WHERE e.userId = :userId), 0) AS eventCount,
+            ON e.id = a."eventId"
+           AND e."userId" = :userId
+          WHERE a."userId" = :userId
+            AND a."duplicateOfArticleId" IS NULL
+        ), 0) AS "eventLinkedArticles",
+        COALESCE((SELECT COUNT(*) FROM events e WHERE e."userId" = :userId), 0) AS "eventCount",
         COALESCE((
           SELECT COUNT(*)
           FROM events e
-          WHERE e.userId = :userId
+          WHERE e."userId" = :userId
             AND e.status <> 'archived'
-        ), 0) AS activeEventCount,
-        COALESCE((SELECT AVG(e.articleCount) FROM events e WHERE e.userId = :userId), 0) AS averageArticlesPerEvent,
-        COALESCE((SELECT MAX(e.articleCount) FROM events e WHERE e.userId = :userId), 0) AS largestEventSize
+        ), 0) AS "activeEventCount",
+        COALESCE((SELECT AVG(e."articleCount") FROM events e WHERE e."userId" = :userId), 0) AS "averageArticlesPerEvent",
+        COALESCE((SELECT MAX(e."articleCount") FROM events e WHERE e."userId" = :userId), 0) AS "largestEventSize"
       `,
       {
         replacements: { userId },
@@ -948,14 +948,14 @@ export const getEventsOverview = async (req, res, _next) => {
       `
       SELECT
         CASE
-          WHEN e.articleCount >= 5 THEN '5+'
-          ELSE CAST(e.articleCount AS CHAR)
+          WHEN e."articleCount" >= 5 THEN '5+'
+          ELSE CAST(e."articleCount" AS text)
         END AS bucket,
         COUNT(*) AS count
       FROM events e
-      WHERE e.userId = :userId
+      WHERE e."userId" = :userId
       GROUP BY bucket
-      ORDER BY MIN(e.articleCount)
+      ORDER BY MIN(e."articleCount")
       `,
       {
         replacements: { userId },
@@ -967,7 +967,7 @@ export const getEventsOverview = async (req, res, _next) => {
       `
       SELECT e.status, COUNT(*) AS count
       FROM events e
-      WHERE e.userId = :userId
+      WHERE e."userId" = :userId
       GROUP BY e.status
       ORDER BY e.status
       `,
@@ -982,27 +982,27 @@ export const getEventsOverview = async (req, res, _next) => {
       SELECT
         e.id,
         e.name,
-        e.generatedName,
+        e."generatedName",
         e.status,
-        e.articleCount,
-        e.sourceCount,
-        e.eventStrength,
-        e.eventWindowStartAt,
-        e.eventWindowEndAt,
-        e.updatedAt,
+        e."articleCount",
+        e."sourceCount",
+        e."eventStrength",
+        e."eventWindowStartAt",
+        e."eventWindowEndAt",
+        e."updatedAt",
         COALESCE((
           SELECT COUNT(*)
           FROM articles a
-          WHERE a.userId = :userId
-            AND a.duplicateOfArticleId IS NULL
-            AND a.eventId = e.id
-        ), 0) AS actualArticleCount
+          WHERE a."userId" = :userId
+            AND a."duplicateOfArticleId" IS NULL
+            AND a."eventId" = e.id
+        ), 0) AS "actualArticleCount"
       FROM events e
-      WHERE e.userId = :userId
+      WHERE e."userId" = :userId
       ORDER BY
         CASE WHEN e.status = 'archived' THEN 1 ELSE 0 END,
-        e.articleCount DESC,
-        e.updatedAt DESC
+        e."articleCount" DESC,
+        e."updatedAt" DESC
       LIMIT 25
       `,
       {

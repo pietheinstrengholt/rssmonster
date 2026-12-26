@@ -20,7 +20,7 @@ columns. It keeps create and update paths aligned and owns:
 - Nullable article URLs plus raw and normalized URL hashes.
 - Raw source, sanitized HTML, canonical visible text, description derivatives, and their hashes.
 - Structured media, selected lead-image URL/dimensions/MIME/source, and language.
-- Publication/modification metadata at MySQL whole-second precision.
+- Publication/modification metadata normalized to whole seconds for revision comparisons.
 - Crawl action state, filter state, hotlink counts, analysis scores, summaries, and source labels.
 
 Missing values are represented as `null` where the storage contract allows them. In particular,

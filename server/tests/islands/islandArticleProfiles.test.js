@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../models/index.js', async () => {
   const { Sequelize } = await import('sequelize');
-  return { default: { Article: { findAll: mocks.findAll }, sequelize: new Sequelize({ dialect: 'sqlite', storage: ':memory:', logging: false }) } };
+  return { default: { Article: { findAll: mocks.findAll }, sequelize: new Sequelize({ dialect: 'postgres', logging: false }) } };
 });
 
 import {

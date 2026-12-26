@@ -143,6 +143,5 @@ refresh request. `articles/articleInteractionState.js` shares read/saved field
 assignment with existing controllers. Sync does not record observations or expand
 Events. `ArticleSyncAction` is registered through the model factory; no article FK
 allows receipts to outlive deleted content. See `docs/rssmonster-api.md` for the
-contract and conflict policy. MySQL focused coverage is
-`tests/controllers/articleSyncActions.test.js`; it is also explicitly included in
-`npm run test:sqlite` after `npm run db` against an isolated SQLite test file.
+contract and conflict policy. Run `npm test -- tests/controllers/articleSyncActions.test.js`
+from server against the isolated PostgreSQL test database.

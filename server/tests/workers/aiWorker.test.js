@@ -10,7 +10,6 @@ const originalExitCode = process.exitCode;
 const dependenciesFor = overrides => ({
   claimProcessingJobs: vi.fn().mockResolvedValue([]),
   closeDatabase: vi.fn().mockResolvedValue(undefined),
-  databaseDialect: 'mysql',
   executeProcessingJob: vi.fn().mockResolvedValue({ status: 'succeeded' }),
   isCrawlPriorityLeaseActive: vi.fn().mockResolvedValue(false),
   loadProcessingJobOperationalSnapshot: vi.fn().mockResolvedValue({
@@ -118,9 +117,8 @@ describe('AI worker', () => {
     expect(dependencies.closeDatabase).toHaveBeenCalledOnce();
   });
 
-  it('forces SQLite concurrency to one', async () => {
+  it('uses configured concurrency for claim and recovery', async () => {
     const dependencies = dependenciesFor({
-      databaseDialect: 'sqlite',
       claimProcessingJobs: vi.fn(async () => {
         void worker.shutdown('test complete');
         return [];
@@ -137,9 +135,9 @@ describe('AI worker', () => {
 
     await worker.start();
 
-    expect(dependencies.recoverExpiredProcessingJobs).toHaveBeenCalledWith({ limit: 1 });
-    expect(dependencies.claimProcessingJobs).toHaveBeenCalledWith({ limit: 1 });
-    expect(healthReporter.mock.calls.some(([state]) => state.concurrency === 1)).toBe(true);
+    expect(dependencies.recoverExpiredProcessingJobs).toHaveBeenCalledWith({ limit: 4 });
+    expect(dependencies.claimProcessingJobs).toHaveBeenCalledWith({ limit: 4 });
+    expect(healthReporter.mock.calls.some(([state]) => state.concurrency === 4)).toBe(true);
   });
 
   it('retains operational snapshots in health reporting without logging them', async () => {

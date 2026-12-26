@@ -345,8 +345,8 @@ describe('repairRecentEventsForUser', () => {
     await sequelize.query(
       `
       UPDATE articles
-      SET createdAt = :oldCreatedAt,
-          updatedAt = :recentUpdatedAt
+      SET "createdAt" = :oldCreatedAt,
+          "updatedAt" = :recentUpdatedAt
       WHERE id = :articleId
       `,
       {

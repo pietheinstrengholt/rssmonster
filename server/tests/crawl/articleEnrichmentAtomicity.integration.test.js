@@ -234,7 +234,7 @@ describe('article enrichment transaction atomicity', () => {
       enqueue.mockRestore();
     }
     expect(await article.reload()).toMatchObject({ title: data.title, aiAnalysisStatus: 'failed' });
-    expect(await Tag.count({ where: { articleId: article.id, tagType: 'provider', name: 'Provider' } })).toBe(1);
+    expect(await Tag.count({ where: { articleId: article.id, tagType: 'provider', name: 'provider' } })).toBe(1);
   });
 
   it.each(['pending', 'processing', 'failed'])('schedules the revised input for %s analysis and rejects the old result', async status => {

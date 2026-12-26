@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import db from '../../models/index.js';
 import { updateArticleBehavior } from '../../services/articles/updateArticleBehavior.js';
 import { claimProcessingJobs } from '../../services/jobs/processingJobQueue.js';
@@ -19,7 +19,7 @@ async function fixture() {
 }
 const jobs = userId => db.ProcessingJob.findAll({ where: { userId, type: PERSONALIZATION_REFRESH_TYPE } });
 const claim = async userId => {
-  // Fast jobs precede durable work, including on SQLite's single-job claims.
+  // Fast jobs precede durable work.
   while (true) {
     const [job] = await claimProcessingJobs({ userId, limit: 1, now: new Date(Date.now() + 3000), leaseOwner: randomUUID() });
     if (!job || job.type === PERSONALIZATION_REFRESH_TYPE) return job;
@@ -30,9 +30,6 @@ const claim = async userId => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('durable personalization refresh', () => {
-  beforeAll(async () => {
-    if (db.sequelize.getDialect() === 'sqlite') await db.sequelize.sync();
-  });
   it('coalesces rapid feedback, calibrates Islands and refreshes only eligible owned candidates', async () => {
     const { user, source, candidate, values } = await fixture();
     const other = await fixture();
@@ -43,7 +40,7 @@ describe('durable personalization refresh', () => {
     await updateArticleBehavior(source, { positiveInd: 1, positiveFeedbackAt: new Date() });
     const deadline = (await jobs(user.id))[0].availableAt;
     await Promise.all(Array.from({ length: 5 }, () => updateArticleBehavior(db.Article, {
-      openedOriginalCount: db.sequelize.literal('openedOriginalCount + 1'), lastOpenedOriginalAt: new Date()
+      openedOriginalCount: db.sequelize.literal('"openedOriginalCount" + 1'), lastOpenedOriginalAt: new Date()
     }, { where: { id: source.id, userId: user.id } })));
     expect(await jobs(user.id)).toHaveLength(1);
     expect((await jobs(user.id))[0].availableAt).toEqual(deadline);
@@ -134,8 +131,7 @@ describe('durable personalization refresh', () => {
   });
 
 
-  // SQLite's immediate transaction serializes writers before this race can occur.
-  it.skipIf(db.sequelize.getDialect() === 'sqlite')('does not lose a request racing terminal completion', async () => {
+  it('does not lose a request racing terminal completion', async () => {
     const { user, source } = await fixture();
     await updateArticleBehavior(source, { savedInd: 1, savedAt: new Date() });
     const job = await claim(user.id);

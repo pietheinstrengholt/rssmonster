@@ -51,7 +51,7 @@ export default (sequelize) => {
       },
       // Stores the subscription URL fetched for new entries.
       url: {
-        type: sequelize.getDialect() === 'mysql' ? DataTypes.STRING.BINARY : DataTypes.STRING,
+        type: DataTypes.STRING,
         allowNull: false
       },
       // Selects HTTP authentication; null means no authentication.
@@ -424,9 +424,7 @@ export default (sequelize) => {
           unique: true,
           fields: ['userId', 'url']
         }
-      ],
-      charset: 'utf8mb4',
-      collate: 'utf8mb4_unicode_ci'
+      ]
     }
   );
 

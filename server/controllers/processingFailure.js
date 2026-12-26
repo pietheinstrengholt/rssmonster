@@ -93,9 +93,9 @@ export const getProcessingFailureGroups = async (req, res, _next) => {
       ProcessingFailure.findOne({
         attributes: [
           [Sequelize.fn('COUNT', Sequelize.col('id')), 'totalOccurrences'],
-          [Sequelize.literal("SUM(CASE WHEN `severity` = 'FATAL' THEN 1 ELSE 0 END)"), 'fatalOccurrences'],
-          [Sequelize.literal("SUM(CASE WHEN `failureType` = 'TIMEOUT' THEN 1 ELSE 0 END)"), 'timeoutOccurrences'],
-          [Sequelize.literal('SUM(CASE WHEN `retryable` = 1 THEN 1 ELSE 0 END)'), 'retryableOccurrences']
+          [Sequelize.literal(`SUM(CASE WHEN severity = 'FATAL' THEN 1 ELSE 0 END)`), 'fatalOccurrences'],
+          [Sequelize.literal(`SUM(CASE WHEN "failureType" = 'TIMEOUT' THEN 1 ELSE 0 END)`), 'timeoutOccurrences'],
+          [Sequelize.literal('SUM(CASE WHEN retryable THEN 1 ELSE 0 END)'), 'retryableOccurrences']
         ],
         where: query.where,
         raw: true

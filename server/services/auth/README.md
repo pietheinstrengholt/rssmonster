@@ -19,8 +19,8 @@ the transaction atomically before issuing an application session. Expired
 transactions are removed in batches of up to 100 when a new attempt starts.
 All instances must share the database, JWT secret and OIDC configuration.
 
-Identity hashes use the exact JSON-encoded issuer/subject pair, so MySQL's
-case-insensitive text collation cannot merge distinct subjects. Stored issuer
+Identity hashes use the exact JSON-encoded issuer/subject pair to distinguish
+subjects even when they differ only in case. Stored issuer
 and subject values are checked again on lookup. An identity can belong to only
 one user. Linking requires an authenticated application session and the current
 local password, and rechecks the password version at callback time. Password

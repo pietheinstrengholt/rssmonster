@@ -814,7 +814,7 @@ const markAsRead = async (req, res, _next) => {
 
 // Mark article as opened original
 const incrementArticleOpenedOriginalCount = async article => {
-  await updateArticleBehavior(Article, { openedOriginalCount: db.sequelize.literal('openedOriginalCount + 1'), lastOpenedOriginalAt: new Date() }, {
+  await updateArticleBehavior(Article, { openedOriginalCount: db.sequelize.literal('"openedOriginalCount" + 1'), lastOpenedOriginalAt: new Date() }, {
     where: { id: article.id, userId: article.userId, ...unfilteredCanonicalArticleWhere() }
   });
   return article.reload();
@@ -1179,7 +1179,7 @@ const articleMarkAsSeen = async (req, res, _next) => {
     if (attentionBucket > article.attentionBucket) {
       // Compare in SQL too so an overlapping weaker observation cannot undo an upgrade.
       payload.attentionBucket = db.sequelize.literal(
-        `CASE WHEN attentionBucket < ${attentionBucket} THEN ${attentionBucket} ELSE attentionBucket END`
+        `CASE WHEN "attentionBucket" < ${attentionBucket} THEN ${attentionBucket} ELSE "attentionBucket" END`
       );
     }
 

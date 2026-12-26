@@ -38,22 +38,31 @@ See the [Phase 0 evidence and replay instructions](RSSMONSTER_3_0_BASELINE.md). 
 
 ### Phase 1 verification
 
-Two isolated PostgreSQL 18.6 installations succeeded on Linux amd64. The final candidate script passed eight integration tests, the CLI restart and status checks, and optional taxonomy seeding. An additional permission-denied probe left zero tables. The catalog comparison matched all 49 foreign key definitions and the retained index keys. The full application suite has yet to run on PostgreSQL.
+Two isolated PostgreSQL 18.6 installations succeeded on Linux amd64. The final candidate script passed eight integration tests, the CLI restart and status checks, and optional taxonomy seeding. An additional permission-denied probe left zero tables. The catalog comparison matched all 49 foreign key definitions and the retained index keys. Phase 2 covers the complete server suite.
 
 After retiring 2.x migration tests, MySQL passed 4,416 tests with eight PostgreSQL-only skips and two existing TODOs. SQLite passed 566 with nine skips. Server lint passed with one existing unused import warning. The before/after MySQL semantic traces matched in both batches apart from timing. Preserve the ignored local reports separately.
 
-Until the Phase 2 CI cutover, use the PostgreSQL candidate script for migration validation. The MySQL and SQLite compatibility suites create their own model fixtures. Existing Electron and 2.x Compose startup paths depend on retired databases and cannot run this branch. Their removal and replacement remain in Phase 3.
+Existing Electron and 2.x Compose startup paths depend on retired databases and cannot run this branch. Their removal and replacement remain in Phase 3.
 
 ## 2. Prove a fresh installation and application parity
 
-1. Start a new isolated PostgreSQL instance with a dedicated test database and application role. Run `npm run db` from server twice. Compare catalog entries, ledger and bootstrap counts. The second run must make no changes. Repeat from another empty database.
-2. Test concurrent starters, an injected migration failure followed by retry, an unknown schema and insufficient permissions. Verify rollback, lock release, actionable errors and no changes to rejected schemas.
-3. Connect the API to the migrated database with no optional seeds. Create the first account, import OPML, crawl a controlled Feed twice, process a revision, search, read, save, synchronize and restart. Verify persisted state. Add a second user and test isolation across direct IDs, counts, search, Smart Folders and worker results.
-4. Port dialect-specific SQL and write behavior. Start with Feed observability date arithmetic, Article search, identifier quoting, JSON comparisons, null ordering, timestamp precision, generated IDs and unique-conflict recovery. Implement correct search first. Optimize in phase 4.
-5. Exercise concurrent Feed claims, Article insert races, processing jobs, email outbox, lease expiry and recovery with independent database connections. Verify that only one worker owns a claim at a time and retries preserve user state. Check transaction rollback after constraint errors.
-6. Replace database-specific fixtures and reset helpers, including explicit-ID sequence handling. Update CI, server scripts, lockfiles, environment examples and repository validation instructions together. Retain behavior tests when removing dialect tests. Run database-resetting suites sequentially.
+- [x] Start a new isolated PostgreSQL instance with a dedicated test database and application role. Run `npm run db` from server twice. Compare catalog entries, ledger and bootstrap counts. The second run must make no changes. Repeat from another empty database.
+- [x] Test concurrent starters, an injected migration failure followed by retry, an unknown schema and insufficient permissions. Verify rollback, lock release, actionable errors and no changes to rejected schemas.
+- [x] Connect the API to the migrated database with no optional seeds. Create the first account, import OPML, crawl a controlled Feed twice, process a revision, search, read, save, synchronize and restart. Verify persisted state. Add a second user and test isolation across direct IDs, counts, search, Smart Folders and worker results.
+- [x] Port dialect-specific SQL and write behavior. Start with Feed observability date arithmetic, Article search, identifier quoting, JSON comparisons, null ordering, timestamp precision, generated IDs and unique-conflict recovery. Implement correct search first. Optimize in phase 4.
+- [x] Exercise concurrent Feed claims, Article insert races, processing jobs, email outbox, lease expiry and recovery with independent database connections. Verify that only one worker owns a claim at a time and retries preserve user state. Check transaction rollback after constraint errors.
+- [x] Replace database-specific fixtures and reset helpers, including explicit-ID sequence handling. Update CI, server scripts, lockfiles, environment examples and repository validation instructions together. Retain behavior tests when removing dialect tests. Run database-resetting suites sequentially.
 
 **Exit** — a blank PostgreSQL database supports the complete server suite and smoke flows. No MySQL or SQLite service is needed. Stop here to resolve any correctness gaps before infrastructure cleanup.
+
+### Phase 2 verification
+
+The final local CI command passed 4,395 server coverage tests with 93.93% line coverage. Eight migration tests and one application smoke test ran separately before coverage. Two existing Google Reader decisions remain marked TODO. Optional seeding and the final schema check passed. Lint reported one existing unused import in the push ownership test. Review concurrent queries sharing a client before adopting pg 9 because pg 8 emits a deprecation warning.
+
+- PostgreSQL 18.6 on Linux amd64, Node 22.23.2 and npm 10.9.8. Two empty installations retained identical catalog, ledger and bootstrap snapshots on restart. The application role owned the test database without cluster privileges. Its attempt on the admin-owned database failed before any migration was applied.
+- The [installation script](scripts/test-postgres-candidate.sh) runs migration tests and an [unseeded application smoke test](server/tests/app/postgres.smoke.test.js) before optional taxonomy seeding. The smoke test uses a controlled Feed and reloads the application with a fresh connection pool. A separate two-process check persisted read and saved state and returned two duplicate receipts after a new login.
+- The local MySQL 8.0 and PostgreSQL 18.6 traces used identical fixtures, model and vector fingerprints. Both produced 128 then 267 Events, identical memberships and 20 active Islands in both snapshots. The second batch reused 47 Events for 196 Articles. Of the 160 held-out Articles, 91 scored positive, 28 negative and 41 neutral in each run. Recommended coverage stayed at 100%. The largest absolute Recommended score change was below 0.000001. Processing took 89.95 s and 65.07 s respectively on these local test instances. These timings do not establish production throughput.
+- Phase 3 still owns the removal of Electron and replacement of the 2.x deployment profiles.
 
 ## 3. Retire Electron and consolidate deployment
 
@@ -131,11 +140,11 @@ Build on [offline reading](client/src/services/offlineReading.js), offlineDataba
 
 ## Validation matrix
 
-These are implementation checks, not results. Use the repository scripts from the listed directories. Until the PostgreSQL CI cutover, follow the current [CI workflow](.github/workflows/ci.yml) and workspace instructions for affected code. Change the workflow and instructions together when retiring old engines. Never run resets or seeds against development or production.
+These are implementation checks, not results. Use the repository scripts from the listed directories. Follow the [CI workflow](.github/workflows/ci.yml) and workspace instructions for affected code. Never run resets or seeds against development or production.
 
 | Scope | Checks |
 |---|---|
-| Server | Focused Vitest tests first. On isolated PostgreSQL run `npm run db`, verify unseeded startup, prepare separate seeded fixtures as CI requires, then `npm run test:ci` and `npm run lint`. Run `npm run check:vector-artifacts` before committing. |
+| Server | Run focused Vitest tests first, then `bash scripts/test-postgres-candidate.sh --ci` from the root for isolated PostgreSQL installation, smoke tests and server coverage. Run `npm run lint` and `npm run check:vector-artifacts` from server. |
 | Client | `npm run test:coverage`, `npm run lint`, `npm run build` and `npm run verify:build`. Run `npm run test:offline-browser`, `npm run test:reading-browser` and `npm run test:article-browser` with their browser prerequisites. |
 | Inference | From inference run `npm run lint` and `npm run test:coverage`. Verify image build and optional service startup. |
 | Deployment | Validate Compose configurations, build and boot images, check readiness, restart, backup and restore. Verify a failed migration prevents worker startup. |

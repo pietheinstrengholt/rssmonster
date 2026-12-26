@@ -8,7 +8,7 @@ import { applyDevelopingStoryEligibility } from './developingStoryEligibility.se
 // Provides the shared dependencies used by this service.
 const { Article, Event, Feed, Tag } = db;
 
-// Converts search-language sort values to the SQL directions Sequelize/MySQL expect.
+// Converts search-language sort values to the SQL directions Sequelize expect.
 const toSqlSortDirection = sort => (
   String(sort).toLowerCase() === 'asc' ? 'ASC' : 'DESC'
 );
@@ -21,13 +21,8 @@ const appendAndCondition = (whereClause, condition) => {
 
 // Builds the database-native cutoff used by first-seen age filtering.
 const firstSeenCutoffLiteral = ({ value, unit }) => {
-  if (Article.sequelize.getDialect() === 'sqlite') {
-    const intervalUnit = unit === 'h' ? 'hours' : 'days';
-    return Article.sequelize.literal(`datetime('now', '-${value} ${intervalUnit}')`);
-  }
-
-  const intervalUnit = unit === 'h' ? 'HOUR' : 'DAY';
-  return Article.sequelize.literal(`NOW() - INTERVAL ${value} ${intervalUnit}`);
+  const intervalUnit = unit === 'h' ? 'hour' : 'day';
+  return Article.sequelize.literal(`NOW() - INTERVAL '${value} ${intervalUnit}'`);
 };
 
 // Converts normalized search options into a Sequelize findAll query descriptor.
@@ -171,7 +166,7 @@ export const buildArticleSearchQuery = ({
 
   // Handles the case where author filter is available.
   if (authorFilter) {
-    articleQuery.where.author = { [Op.like]: `%${authorFilter}%` };
+    articleQuery.where.author = { [Op.iLike]: `%${authorFilter}%` };
   }
 
   // Handles the case where language filter is available.
@@ -264,7 +259,7 @@ export const buildArticleSearchQuery = ({
   if (Number.isFinite(eventCountFilter)) {
     // Derives the count literal through literal while building article search query.
     const countLiteral = Article.sequelize.literal(
-      '(SELECT e.articleCount FROM events e WHERE e.id = articles.eventId)'
+      '(SELECT e."articleCount" FROM events e WHERE e.id = articles."eventId")'
     );
     appendAndCondition(articleQuery.where,
       Article.sequelize.where(countLiteral, { [Op.gte]: eventCountFilter })
@@ -276,8 +271,8 @@ export const buildArticleSearchQuery = ({
   if ((event === null || groupingExplicit) && grouping === 'event') {
     // Selects the selected event article column based on whether include developing events is available.
     const selectedEventArticleColumn = includeDevelopingEvents
-      ? 'COALESCE(grouped_event.developingArticleId, grouped_event.representativeArticleId)'
-      : 'grouped_event.representativeArticleId';
+      ? 'COALESCE(grouped_event."developingArticleId", grouped_event."representativeArticleId")'
+      : 'grouped_event."representativeArticleId"';
 
     appendAndCondition(articleQuery.where, {
       [Op.or]: [
@@ -290,8 +285,8 @@ export const buildArticleSearchQuery = ({
           EXISTS (
             SELECT 1
             FROM events grouped_event
-            WHERE grouped_event.id = articles.eventId
-              AND grouped_event.userId = articles.userId
+            WHERE grouped_event.id = articles."eventId"
+              AND grouped_event."userId" = articles."userId"
               AND articles.id = ${selectedEventArticleColumn}
           )
         `)

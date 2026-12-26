@@ -30,7 +30,6 @@ const claimFast = async userId => {
 
 describe('fast explicit feedback scoring', () => {
   beforeAll(async () => {
-    if (db.sequelize.getDialect() === 'sqlite') await db.sequelize.sync();
     process.env.DISABLE_LISTENER = 'true'; app = (await import('../../app.js')).default;
   }, 50000);
 

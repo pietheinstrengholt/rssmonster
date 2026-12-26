@@ -176,7 +176,7 @@ const getFeeds = async (req, res, _next) => {
           db.Sequelize.fn(
             'SUM',
             db.Sequelize.literal(
-              "CASE WHEN `status` IN ('SUCCESS', 'RECOVERED') THEN 1 ELSE 0 END"
+              `CASE WHEN status IN ('SUCCESS', 'RECOVERED') THEN 1 ELSE 0 END`
             )
           ),
           'successfulCount'
@@ -315,7 +315,7 @@ const retryFeed = async (req, res, _next) => {
         attributes: [
           [db.Sequelize.fn('COUNT', db.Sequelize.col('id')), 'totalCount'],
           [db.Sequelize.literal(
-            "SUM(CASE WHEN `status` IN ('SUCCESS', 'RECOVERED') THEN 1 ELSE 0 END)"
+            `SUM(CASE WHEN status IN ('SUCCESS', 'RECOVERED') THEN 1 ELSE 0 END)`
           ), 'successfulCount']
         ],
         where: {

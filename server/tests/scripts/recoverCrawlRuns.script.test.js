@@ -100,6 +100,6 @@ describe('crawl run recovery command', () => {
       status: 'failed',
       errorMessage: MANUAL_CRAWL_RESET_ERROR_MESSAGE
     });
-    expect(run.completedAt.toISOString()).toBe(now.toISOString().replace(/\.\d{3}Z$/, '.000Z'));
+    expect(run.completedAt.toISOString()).toBe(now.toISOString());
   });
 });

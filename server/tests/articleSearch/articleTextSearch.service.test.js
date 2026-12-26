@@ -19,18 +19,6 @@ describe('articleTextSearch.service', () => {
     ))).toBe(true);
   });
 
-  it('uses the MySQL full-text index for MCP-style keyword input', () => {
-    const clause = buildArticleKeywordWhereClause({
-      search: 'open source reader',
-      dialect: 'mysql',
-      escapeValue: value => `'${value}'`
-    });
-
-    expect(andConditions(clause)[0].val).toBe(
-      "MATCH(`title`, `contentText`) AGAINST ('+open* +source* +reader*' IN BOOLEAN MODE)"
-    );
-  });
-
   it('preserves quoted phrase semantics for MCP-style keyword input', () => {
     const clause = buildArticleKeywordWhereClause({ search: '"climate report"' });
 
@@ -107,31 +95,22 @@ describe('articleTextSearch.service', () => {
     ))).toBe(true);
   });
 
-  // Uses MySQL full text to narrow candidates while retaining deterministic term checks.
-  it('builds hybrid MySQL predicates for free-text terms', () => {
+  it('builds deterministic predicates for free-text terms', () => {
     const clause = buildTextSearchWhereClause({
       titleFilter: null,
       quotedPhrase: null,
-      remainingTokens: ['open-source', 'reader'],
-      dialect: 'mysql',
-      escapeValue: value => `'${value}'`
+      remainingTokens: ['open-source', 'reader']
     });
 
-    expect(andConditions(clause)).toHaveLength(3);
-    expect(andConditions(clause)[0].val).toBe(
-      "MATCH(`title`, `contentText`) AGAINST ('+open* +source* +reader*' IN BOOLEAN MODE)"
-    );
-    expect(andConditions(clause).slice(1).every(condition => condition[Op.or].length === 2)).toBe(true);
+    expect(andConditions(clause)).toHaveLength(2);
+    expect(andConditions(clause).every(condition => condition[Op.or].length === 2)).toBe(true);
   });
 
-  // Keeps short terms out of MATCH and enforces them with deterministic predicates instead.
-  it('retains short MySQL terms without relying on the full-text token index', () => {
+  it('retains short terms without relying on the full-text token index', () => {
     const clause = buildTextSearchWhereClause({
       titleFilter: null,
       quotedPhrase: null,
-      remainingTokens: ['AI'],
-      dialect: 'mysql',
-      escapeValue: value => `'${value}'`
+      remainingTokens: ['AI']
     });
 
     expect(andConditions(clause)).toHaveLength(1);
@@ -140,31 +119,12 @@ describe('articleTextSearch.service', () => {
     )).toEqual(['title', 'contentText']);
   });
 
-  // Narrows phrase candidates with MATCH and verifies literal adjacency afterward.
-  it('builds hybrid MySQL predicates for quoted text', () => {
-    const clause = buildTextSearchWhereClause({
-      titleFilter: null,
-      quotedPhrase: 'climate report',
-      remainingTokens: [],
-      dialect: 'mysql',
-      escapeValue: value => `'${value}'`
-    });
-
-    expect(andConditions(clause)).toHaveLength(2);
-    expect(andConditions(clause)[0].val).toBe(
-      "MATCH(`title`, `contentText`) AGAINST ('+climate* +report*' IN BOOLEAN MODE)"
-    );
-    expect(andConditions(clause)[1][Op.or]).toHaveLength(2);
-  });
-
   // Retains title-only and body-term semantics for explicit title filters.
   it('retains deterministic predicates with a title field filter', () => {
     const clause = buildTextSearchWhereClause({
       titleFilter: 'release',
       quotedPhrase: null,
-      remainingTokens: ['stable'],
-      dialect: 'mysql',
-      escapeValue: value => `'${value}'`
+      remainingTokens: ['stable']
     });
 
     expect(andConditions(clause)).toHaveLength(2);
@@ -173,13 +133,11 @@ describe('articleTextSearch.service', () => {
   });
 
   // Keeps punctuation-only intent deterministic rather than dropping the search condition.
-  it('retains punctuation-only MySQL search intent', () => {
+  it('retains punctuation-only search intent', () => {
     const clause = buildTextSearchWhereClause({
       titleFilter: null,
       quotedPhrase: null,
-      remainingTokens: ['+++'],
-      dialect: 'mysql',
-      escapeValue: value => `'${value}'`
+      remainingTokens: ['+++']
     });
 
     expect(andConditions(clause)).toHaveLength(1);

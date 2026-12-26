@@ -64,11 +64,11 @@ describe('scoreArticlesFromIslandsForUser', () => {
     await sequelize.query(
       `
       UPDATE articles
-      SET createdAt = CASE
-        WHEN id IN (:newArticleIds) THEN :newCreatedAt
+      SET "createdAt" = CASE
+        WHEN id IN (:newArticleIds) THEN CAST(:newCreatedAt AS timestamptz)
         ELSE :oldCreatedAt
       END,
-      updatedAt = :recentUpdatedAt
+      "updatedAt" = :recentUpdatedAt
       WHERE id IN (:articleIds)
       `,
       {

@@ -53,7 +53,9 @@ They do not run every test under `tests/`.
 [`vitest.config.js`](../../vitest.config.js) disables parallel test files and
 [`globalSetup.js`](../setup/globalSetup.js) resets the configured test database
 **before each Vitest invocation**. The test setup selects `rssmonstertest`; use
-the test database configuration, never a production database. Run database suites
+a dedicated local PostgreSQL 18 role with its DB_USERNAME, DB_PASSWORD, DB_HOSTNAME
+and DB_PORT. Setup applies the migrations and truncates model tables with identity
+restart while preserving the migration ledger. Never use a production database. Run database suites
 sequentially. There is one reset before the simulation and none between its batches.
 
 | Step | What happens |

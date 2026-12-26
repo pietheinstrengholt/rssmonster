@@ -152,16 +152,14 @@ describe('processing job queue', () => {
       leaseMs: 60_000,
       leaseOwner: 'worker-a'
     });
-    const expectedCount = sequelize.getDialect() === 'sqlite' ? 1 : 2;
-
-    expect(claimed).toHaveLength(expectedCount);
+    expect(claimed).toHaveLength(2);
     expect(claimed[0]).toMatchObject({
       id: high.id,
       status: 'running',
       attempts: 1,
       leaseOwner: 'worker-a'
     });
-    if (expectedCount === 2) expect(claimed[1].id).toBe(low.id);
+    expect(claimed[1].id).toBe(low.id);
   });
 
   it('claims newer jobs first within the same priority', async () => {
@@ -186,11 +184,10 @@ describe('processing job queue', () => {
     });
 
     expect(claimed[0].id).toBe(newer.id);
-    if (sequelize.getDialect() !== 'sqlite') expect(claimed[1].id).toBe(older.id);
+    expect(claimed[1].id).toBe(older.id);
   });
 
-  it('gives concurrent MySQL workers disjoint jobs', async () => {
-    if (sequelize.getDialect() !== 'mysql') return;
+  it('gives concurrent PostgreSQL workers disjoint jobs', async () => {
 
     await Promise.all([
       enqueue('concurrent-one'),

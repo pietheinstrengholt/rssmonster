@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import db from '../../models/index.js';
 import { persistIslandProfilesForUser, runIslandCalibrationForUser } from '../../services/islands/runIslandCalibration.js';
 import { rankIslandCapacityCandidates } from '../../services/islands/islandCapacity.js';
@@ -25,7 +25,6 @@ async function fixture(count) {
 }
 
 describe('persisted active Island capacity', () => {
-  beforeAll(async () => { if (db.sequelize.getDialect() === 'sqlite') await db.sequelize.sync(); });
   beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(now); });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
