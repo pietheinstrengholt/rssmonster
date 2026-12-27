@@ -123,18 +123,17 @@ export function sortArticles(articles, {
   // Unified sorting logic
   onStage?.('freshness_filter', articles);
   if (sortRecommended) {
-    articles = balanceRecommendedFeeds(sortByScore(
-      articles,
-      computeRecommended
-    ));
-    onStage?.('recommended_scored', articles);
-    // Maps source values into the result produced while performing sort articles.
-    debugRecommendedScores(
-      articles.map(article => ({
-        article,
-        recommended: computeRecommended(article)
-      }))
-    );
+    const debug = process.env.NODE_ENV === 'development';
+    const scores = debug || onStage ? new Map() : null;
+    articles = balanceRecommendedFeeds(sortByScore(articles, article => {
+      const score = computeRecommended(article);
+      scores?.set(article, score);
+      return score;
+    }));
+    onStage?.('recommended_scored', articles, scores);
+    if (debug) {
+      debugRecommendedScores(articles.map(article => ({ article, recommended: scores.get(article) })));
+    }
   // Handles the case where Top Stories ranking is available.
   } else if (sortTopStories) {
     articles = sortByScore(articles, computeTopStories);

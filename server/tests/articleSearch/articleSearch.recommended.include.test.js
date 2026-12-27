@@ -76,7 +76,7 @@ describe('articleSearch recommended include wiring', () => {
     const eventInclude = query.include.find(item => item.as === 'event');
     expect(eventInclude).toBeDefined();
     expect(eventInclude.attributes).toEqual(
-      expect.arrayContaining(['articleCount', 'sourceDiversityScore', 'sourceCount'])
+      expect.arrayContaining(['articleCount', 'sourceCount'])
     );
   });
 

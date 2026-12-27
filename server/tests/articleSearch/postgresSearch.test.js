@@ -99,3 +99,23 @@ describe('PostgreSQL Article search', () => {
     expect((await search('springtime rainfall')).itemIds).toEqual([article.id]);
   });
 });
+
+it('ranks each Article once using only rule Tags owned by the reader', async () => {
+  const owner = await reader('ranking-owner');
+  const other = await reader('ranking-neighbor');
+  const publishedAt = new Date();
+  const [boosted, ordinary] = await db.Article.bulkCreate([
+    { ...owner, title: 'Boosted', publishedAt },
+    { ...owner, title: 'Ordinary', publishedAt },
+    { ...other, title: 'Private', publishedAt }
+  ]);
+  await db.Tag.bulkCreate([
+    { userId: owner.userId, articleId: boosted.id, name: 'one', tagType: 'rule' },
+    { userId: owner.userId, articleId: boosted.id, name: 'two', tagType: 'rule' },
+    { userId: owner.userId, articleId: ordinary.id, name: 'regular' },
+    { userId: other.userId, articleId: ordinary.id, name: 'foreign', tagType: 'rule' }
+  ]);
+
+  const result = await searchArticles({ userId: owner.userId, status: '%', sort: 'recommended' });
+  expect(result.itemIds).toEqual([boosted.id, ordinary.id]);
+});

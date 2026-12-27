@@ -1,6 +1,5 @@
 import { col, fn, literal, Op } from 'sequelize';
 import db from '../../models/index.js';
-import { computeRecommended } from '../recommendations/recommendedScore.js';
 
 const value = (article, key) => article.get?.(key) ?? article[key];
 const summarize = articles => ({
@@ -19,13 +18,13 @@ export function createRecommendationFunnel(metadata) {
     captureQuery(stage, where) {
       queries.push({ stage, where: { ...where, ...(where[Op.and] ? { [Op.and]: [...where[Op.and]] } : {}) } });
     },
-    captureArticles(stage, articles) {
+    captureArticles(stage, articles, rankingScores) {
       const ids = new Set(articles.map(a => String(value(a, 'id'))));
       const excluded = previousArticles?.filter(a => !ids.has(String(value(a, 'id')))) || [];
       const row = { stage, ...summarize(articles), excludedFromPrevious: excluded.length,
         excludedArticleIdSample: excluded.slice(0, 20).map(a => value(a, 'id')) };
       if (stage === 'recommended_scored') {
-        const scores = articles.map(computeRecommended);
+        const scores = Array.from(rankingScores.values());
         row.finiteRecommended = scores.filter(Number.isFinite).length;
         row.recommended = { minimum: scores.length ? scores.reduce((a, b) => Math.min(a, b)) : null,
           maximum: scores.length ? scores.reduce((a, b) => Math.max(a, b)) : null,

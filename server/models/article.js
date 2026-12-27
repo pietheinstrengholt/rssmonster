@@ -1,10 +1,9 @@
 import { DataTypes } from 'sequelize';
 import { createHash } from 'node:crypto';
 import normalizeUrl from '../services/crawl/content/normalizeUrl.js';
+import { computeArticleFreshness } from '../services/articles/articleFreshness.js';
 import { computeArticleQuality } from '../services/articles/articleQuality.js';
 import { hashOriginalContent, hashVisibleText } from '../utils/articleContentHashes.js';
-
-const TAU_HOURS = 48; // tune this globally
 
 export const ARTICLE_AI_ANALYSIS_STATUSES = Object.freeze([
   'pending',
@@ -468,13 +467,7 @@ export default (sequelize) => {
       freshness: {
         type: DataTypes.VIRTUAL(DataTypes.FLOAT),
         get() {
-          const publishedAt = this.getDataValue('publishedAt');
-          if (!publishedAt) return 0;
-
-          const ageMs = Date.now() - new Date(publishedAt).getTime();
-          const ageHours = ageMs / (1000 * 60 * 60);
-
-          return Math.exp(-ageHours / TAU_HOURS);
+          return computeArticleFreshness(this.getDataValue('publishedAt'));
         }
       },
       // Derives normalized article-only quality from the persisted content scores.

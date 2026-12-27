@@ -4,6 +4,8 @@ import db from '../../models/index.js';
 // Provides the shared dependencies used by this service.
 const { Article, BriefingPreference, Setting } = db;
 import { Op } from 'sequelize';
+import { computeArticleFreshness } from '../articles/articleFreshness.js';
+import { computeArticleQuality } from '../articles/articleQuality.js';
 import { sortArticles } from './articleSort.service.js';
 import { refreshExpiredArticleInterests } from '../recommendations/refreshExpiredArticleInterests.js';
 import { createRecommendationFunnel } from './recommendationFunnel.js';
@@ -698,7 +700,15 @@ export const searchArticles = async ({
 
     debugLog(`\x1b[33mFetched ${articles.length} articles from database (before in-memory filters)\x1b[0m`);
 
-    if (sortRecommended) await refreshExpiredArticleInterests(userId, articles, personalization?.now, personalization ?? undefined);
+    if (sortRecommended) {
+      await refreshExpiredArticleInterests(userId, articles, personalization?.now, personalization ?? undefined);
+      // Plain candidates need the same virtual fields as hydrated Articles.
+      const now = Date.now();
+      for (const article of articles) {
+        article.freshness ??= computeArticleFreshness(article.publishedAt, now);
+        if (qualityFilter) article.quality ??= computeArticleQuality(article);
+      }
+    }
 
     // Delegate all in-memory sorting and filtering to sortArticles
     if (

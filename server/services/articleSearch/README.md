@@ -559,6 +559,12 @@ independent of Recommended. Top Stories deliberately
 ignores personal interest and ranks event importance alongside freshness and
 Quality. Both are product-level judgments rather than synonyms for recency.
 
+Recommended search loads one plain ranking row per eligible Article. A scoped
+existence check supplies the rule Tag boost even when several rules match.
+Search uses one freshness timestamp for the candidate list and the same decay
+formula as the Article model. Ranking diagnostics reuse the scores used for
+ordering. Article details are loaded separately for the requested page.
+
 In combined-feed Recommended results, a soft ordering rule allows two consecutive
 articles from a feed, then selects the highest-ranked remaining article from a
 different feed. Each feed retains its internal ranking. If no alternative remains,

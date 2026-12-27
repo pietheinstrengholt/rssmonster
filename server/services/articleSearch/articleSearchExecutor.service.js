@@ -6,7 +6,7 @@ import { applyBriefingEligibility } from './briefingEligibility.service.js';
 import { applyDevelopingStoryEligibility } from './developingStoryEligibility.service.js';
 
 // Provides the shared dependencies used by this service.
-const { Article, Event, Feed, Tag } = db;
+const { Article, Event, Feed } = db;
 
 // Converts search-language sort values to the SQL directions Sequelize expect.
 const toSqlSortDirection = sort => (
@@ -119,7 +119,7 @@ export const buildArticleSearchQuery = ({
     articleQuery.include = [
       {
         model: Feed,
-        attributes: ['id', 'feedTrust', 'feedDuplicationRate', 'feedAttentionSampleSize'],
+        attributes: sortRecommended ? ['feedTrust'] : ['id', 'feedTrust', 'feedDuplicationRate', 'feedAttentionSampleSize'],
         required: false
       }
     ];
@@ -129,18 +129,22 @@ export const buildArticleSearchQuery = ({
       articleQuery.include.unshift({
         model: Event,
         as: 'event',
-        attributes: ['id', 'name', 'generatedName', 'articleCount', 'eventStrength', 'sourceDiversityScore', 'sourceCount'],
+        attributes: sortRecommended
+          ? ['id', 'articleCount', 'sourceCount', ...(process.env.NODE_ENV === 'development' ? ['name'] : [])]
+          : ['id', 'name', 'generatedName', 'articleCount', 'eventStrength', 'sourceDiversityScore', 'sourceCount'],
         required: false
       });
     }
 
-    // Recommended alone needs rule tags for its bounded relevance boost.
+    // A rule boost applies once. Joining every Tag multiplies ranking rows.
     if (sortRecommended) {
-      articleQuery.include.push({
-        model: Tag,
-        attributes: ['id', 'tagType'],
-        required: false
-      });
+      articleQuery.raw = true;
+      queryAttributes.push([Article.sequelize.literal(`EXISTS (
+        SELECT 1 FROM tags rule_tag
+        WHERE rule_tag."articleId" = articles.id
+          AND rule_tag."userId" = articles."userId"
+          AND rule_tag."tagType" = 'rule'
+      )`), 'hasRuleTag']);
     }
   }
 
@@ -299,7 +303,8 @@ export const buildArticleSearchQuery = ({
 };
 
 // Executes the prepared article query against the Article model.
-export const executeSearch = async ({ where, include, attributes, order, limit }) => Article.findAll({
+export const executeSearch = async ({ where, include, attributes, order, limit, raw }) => Article.findAll({
+  ...(raw ? { raw: true, nest: true } : {}),
   where,
   include,
   attributes,

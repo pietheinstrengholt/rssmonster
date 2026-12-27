@@ -14,6 +14,7 @@ const normalizeInterestScore = rawInterestScore => {
 
 // Returns whether any user rule matched without allowing multiple rule tags to stack.
 const hasMatchingRuleTag = article => {
+  if (typeof article?.hasRuleTag === 'boolean') return article.hasRuleTag;
   const tags = article?.get?.('Tags') ?? article?.get?.('tags') ?? article?.Tags ?? article?.tags ?? [];
   return tags.some(tag => tag.tagType === 'rule');
 };

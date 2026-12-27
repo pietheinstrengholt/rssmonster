@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocked = vi.hoisted(() => ({
   computeRecommended: vi.fn(),
@@ -146,9 +146,20 @@ describe('articleSort.service', () => {
     }
   );
 
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('skips development diagnostics for ordinary Recommended results', () => {
+    mocked.computeRecommended.mockImplementation(article => article.rank);
+    const articles = [{ id: 1, rank: 0.1 }, { id: 2, rank: 0.9 }];
+    expect(sortArticles(articles, { sortRecommended: true })).toEqual([articles[1], articles[0]]);
+    expect(mocked.debugRecommendedScores).not.toHaveBeenCalled();
+  });
+
   // Sorts recommended articles and sends the same scores to development diagnostics.
   it('sorts by recommended score and reports the breakdown input', () => {
-    mocked.computeRecommended.mockImplementation(article => article.rank);
+    vi.stubEnv('NODE_ENV', 'development');
+    // Simulate a changing freshness signal. Diagnostics must use the ranking scores.
+    mocked.computeRecommended.mockReturnValueOnce(0.2).mockReturnValueOnce(0.9).mockReturnValue(0);
     const articles = [{ id: 1, rank: 0.2 }, { id: 2, rank: 0.9 }];
 
     const result = sortArticles(articles, { sortRecommended: true });
