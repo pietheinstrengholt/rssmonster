@@ -1,24 +1,11 @@
 import { normalizeSrcset } from './srcset.js';
 
-// Defines the url attributes enforced by this service.
-const URL_ATTRIBUTES = [
-  { selector: 'a[href]', attribute: 'href', link: true, preserveFragment: true },
-  { selector: 'area[href]', attribute: 'href', link: true },
-  { selector: 'img[src]', attribute: 'src' },
-  { selector: 'img[longdesc]', attribute: 'longdesc' },
-  { selector: 'source[src]', attribute: 'src' },
-  { selector: 'video[src]', attribute: 'src' },
-  { selector: 'video[poster]', attribute: 'poster' },
-  { selector: 'audio[src]', attribute: 'src' },
-  { selector: 'track[src]', attribute: 'src' },
-  { selector: 'blockquote[cite], q[cite], del[cite], ins[cite]', attribute: 'cite' }
-];
-
-// Defines the srcset attributes enforced by this service.
-const SRCSET_ATTRIBUTES = [
-  { selector: 'img[srcset]', attribute: 'srcset' },
-  { selector: 'source[srcset]', attribute: 'srcset' }
-];
+const URL_ATTRIBUTES = new Map([
+  ['a', ['href']], ['area', ['href']], ['img', ['src', 'longdesc', 'srcset']],
+  ['source', ['src', 'srcset']], ['video', ['src', 'poster']], ['audio', ['src']],
+  ['track', ['src']], ['blockquote', ['cite']], ['q', ['cite']], ['del', ['cite']], ['ins', ['cite']]
+]);
+const URL_ELEMENTS = [...URL_ATTRIBUTES.keys()].join(',');
 
 // This function validates the article URL for use as a resolution base.
 function validBaseUrl(baseUrl) {
@@ -64,41 +51,19 @@ function normalizeHtmlUrls($, baseUrl) {
   // Derives the base through valid base url while normalizing html url.
   const base = validBaseUrl(baseUrl);
 
-  // Processes each url attributes entry in turn.
-  for (const { selector, attribute, link, preserveFragment } of URL_ATTRIBUTES) {
-    // Runs the callback required while normalizing html url.
-    $(selector).each((_, el) => {
-      // Derives the node through $ while normalizing html url.
-      const node = $(el);
-      // Resolves the url while normalizing html url.
-      const resolved = resolveUrl(node.attr(attribute), base, { link, preserveFragment });
-
-      // Handles the case where resolved is available.
-      if (resolved) {
-        node.attr(attribute, resolved);
-      } else {
-        node.removeAttr(attribute);
-      }
-    });
-  }
-
-  // Processes each srcset attributes entry in turn.
-  for (const { selector, attribute } of SRCSET_ATTRIBUTES) {
-    // Runs the callback required while normalizing html url.
-    $(selector).each((_, el) => {
-      // Derives the node through $ while normalizing html url.
-      const node = $(el);
-      // Normalizes the normalized before normalizing html url.
-      const normalized = normalizeSrcset(node.attr(attribute), base);
-
-      // Handles the case where normalized is available.
-      if (normalized) {
-        node.attr(attribute, normalized);
-      } else {
-        node.removeAttr(attribute);
-      }
-    });
-  }
+  $(URL_ELEMENTS).each((_, el) => {
+    const attributes = URL_ATTRIBUTES.get(el.name.toLowerCase());
+    const node = $(el);
+    for (const attribute of attributes) {
+      if (!Object.hasOwn(el.attribs, attribute)) continue;
+      const value = node.attr(attribute);
+      const normalized = attribute === 'srcset'
+        ? normalizeSrcset(value, base)
+        : resolveUrl(value, base, { link: attribute === 'href', preserveFragment: el.name === 'a' });
+      if (normalized) node.attr(attribute, normalized);
+      else node.removeAttr(attribute);
+    }
+  });
 }
 
 export default normalizeHtmlUrls;

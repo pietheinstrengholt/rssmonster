@@ -106,3 +106,10 @@ describe('conservative dirty XML cleanup', () => {
     );
   });
 });
+
+it('resumes named entity conversion after protected XML tokens', () => {
+  const block = '<!-- &nbsp; --><![CDATA[&nbsp;]]><?note &nbsp;?>';
+  expect(replaceHtmlNamedEntities(`&nbsp;${block}&nbsp;`)).toBe(`&#160;${block}&#160;`);
+  expect(() => prepareFeedSource(rss(`${block}<!DOCTYPE rss [<!ENTITY x "x">]>`)))
+    .toThrow('DTD entity declarations are not allowed');
+});

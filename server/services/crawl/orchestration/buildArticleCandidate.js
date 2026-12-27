@@ -160,7 +160,9 @@ const buildArticleCandidate = async ({
       fields.title
     ];
     contentArguments.push(fields.contentKind, media);
-    if (execution.recordFailure) contentArguments.push(execution);
+    if (fields.languageHint && fields.languageHint !== 'unknown') {
+      contentArguments.push({ recordFailure: execution.recordFailure, languageHint: fields.languageHint });
+    } else if (execution.recordFailure) contentArguments.push(execution);
     const htmlResult = processHtmlContent(...contentArguments);
     // Handles the case where html result is available.
     if (htmlResult) {

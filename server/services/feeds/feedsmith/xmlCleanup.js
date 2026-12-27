@@ -64,7 +64,7 @@ export const removeDoctypeDeclarations = source => {
   let result = '';
   let start = 0;
   let index = 0;
-  while (index < source.length) {
+  while ((index = source.indexOf('<!', index)) !== -1) {
     if (source.startsWith('<![CDATA[', index)) {
       const end = source.indexOf(']]>', index + 9);
       const next = end < 0 ? source.length : end + 3;
@@ -96,7 +96,7 @@ export const removeDoctypeDeclarations = source => {
 // Reports whether a dangerous declaration remains outside comments and CDATA.
 export const containsUnsafeXmlDeclaration = source => {
   let index = 0;
-  while (index < source.length) {
+  while ((index = source.indexOf('<!', index)) !== -1) {
     if (source.startsWith('<![CDATA[', index)) {
       const end = source.indexOf(']]>', index + 9);
       index = end < 0 ? source.length : end + 3;
@@ -176,7 +176,12 @@ export const replaceHtmlNamedEntities = source => {
   let result = '';
   let start = 0;
   let index = 0;
+  const tokens = /<!(?:\[CDATA\[|--)|<\?|&[A-Za-z][A-Za-z0-9]+;/g;
   while (index < source.length) {
+    tokens.lastIndex = index;
+    const token = tokens.exec(source);
+    if (!token) break;
+    index = token.index;
     const protectedToken = source.startsWith('<![CDATA[', index)
       ? ']]>'
       : source.startsWith('<!--', index)
@@ -190,7 +195,7 @@ export const replaceHtmlNamedEntities = source => {
       index = next;
       continue;
     }
-    const entity = source.slice(index).match(/^&[A-Za-z][A-Za-z0-9]+;/)?.[0];
+    const entity = token[0];
     if (entity) {
       const replacement = replaceNamedEntity(entity);
       if (replacement !== entity) {

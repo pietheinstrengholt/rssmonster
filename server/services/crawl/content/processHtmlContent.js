@@ -39,6 +39,7 @@ function shouldDetectLanguage(text) {
 // This function detects language consistently for plain-text and HTML content.
 function detectLanguage(text, feed, entryTitle, processingContext = {}) {
   // Returns early when should detect language is unavailable.
+  if (processingContext.languageHint) return processingContext.languageHint;
   if (!shouldDetectLanguage(text)) return 'unknown';
 
   try {

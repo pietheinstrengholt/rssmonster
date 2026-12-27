@@ -84,7 +84,9 @@ function extractHtmlCandidates(html, articleUrl, source) {
   // Returns an empty result when html is not string or trim is unavailable.
   if (typeof html !== 'string' || !html.trim()) return [];
 
-  // Performs the load operation while extracting html candidates.
+  // The HTML parser treats legacy <image> tags as <img> outside SVG.
+  if (!/<(?:img|image)/i.test(html)) return [];
+
   const $ = load(html);
   // Collects the candidates while extracting html candidates.
   const candidates = [];

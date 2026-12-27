@@ -221,13 +221,13 @@ export const transformVimeoContent = ($) => {
 
     // Derives the anchor through $ while performing transform vimeo content.
     const anchor = $(el);
-    // Skips the current entry when anchor is canonical context.
-    if (isCanonicalContext(anchor)) continue;
-
     // Parses the vimeo url while performing transform vimeo content.
     const vimeo = parseVimeoUrl(anchor.attr('href'));
     // Skips the current entry when vimeo is unavailable.
     if (!vimeo) continue;
+    // Skips the current entry when anchor is canonical context.
+    if (isCanonicalContext(anchor)) continue;
+
     // Skips the current entry when $ is not vimeo thumbnail anchor and anchor is not vimeo url only anchor.
     if (!isVimeoThumbnailAnchor($, anchor) && !isVimeoUrlOnlyAnchor(anchor, vimeo)) continue;
 
