@@ -48,7 +48,7 @@ if denied=$(DB_DATABASE=rssmonster_candidate npm run db 2>&1) ||
   echo 'Expected migration to fail without CREATE permission on the public schema.' >&2
   exit 1
 fi
-DB_DATABASE=rssmonster_candidate npm run db:status -- --json | grep -F '"applied":0,"pending":5'
+DB_DATABASE=rssmonster_candidate npm run db:status -- --json | grep -F '"applied":0,"pending":6'
 
 RSSMONSTER_TEST_MIGRATIONS=1 npm test -- tests/migrations/postgres.test.js
 npm run db
@@ -82,17 +82,24 @@ npm run db
     psql_upgrade <<'SQL'
 INSERT INTO users (username, "lastLogin", "createdAt", "updatedAt")
 VALUES ('one', now(), now(), now()), ('two', now(), now(), now());
+INSERT INTO categories ("userId", name, "createdAt", "updatedAt") VALUES (1, 'News', now(), now());
+INSERT INTO feeds ("userId", "categoryId", "feedName", url, "feedTags", "createdAt", "updatedAt")
+VALUES (1, 1, 'Source', 'https://example.test/feed', '[]', now(), now());
+INSERT INTO articles ("userId", "feedId", title, "publishedAt", "createdAt", "updatedAt")
+VALUES (1, 1, 'Existing Article', now(), now(), now());
 SQL
     cp migrations/*.mjs "$fixture/migrations/"
     node "$fixture/scripts/migrateDatabase.js"
     psql_upgrade -c 'SELECT count(DISTINCT "accountKey") FROM users' | grep -Fx 2
+    psql_upgrade -c "SELECT 'articles_visible_overview_idx'::regclass" | grep -Fx articles_visible_overview_idx
+    psql_upgrade -c "SELECT title FROM articles WHERE status = 'unread'" | grep -Fx 'Existing Article'
     keys=$(psql_upgrade -c 'SELECT "accountKey" FROM users ORDER BY id')
     node "$fixture/scripts/migrateDatabase.js"
     test "$keys" = "$(psql_upgrade -c 'SELECT "accountKey" FROM users ORDER BY id')"
   )
   echo 'export const sql = "CREATE TABLE forward_probe (id integer PRIMARY KEY)";' > "$fixture/migrations/9999-test-only.mjs"
-  node "$fixture/scripts/databaseStatus.js" --json | grep -F '"applied":5,"pending":1'
+  node "$fixture/scripts/databaseStatus.js" --json | grep -F '"applied":6,"pending":1'
   node "$fixture/scripts/migrateDatabase.js"
   node "$fixture/scripts/migrateDatabase.js"
-  node "$fixture/scripts/databaseStatus.js" --json | grep -F '"applied":6,"pending":0'
+  node "$fixture/scripts/databaseStatus.js" --json | grep -F '"applied":7,"pending":0'
 )

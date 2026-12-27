@@ -4,6 +4,10 @@ import { Op } from 'sequelize';
 // Provides the Article model used to construct shared SQL predicates.
 const { Article } = db;
 
+export const developingArticleSql = event => `${event}."developingArticleId" IS NOT NULL
+      AND ${event}."developingArticleId" <> ${event}."representativeArticleId"
+      AND ${event}."developingArticleId" = articles.id`;
+
 // Defines the persisted conditions represented by the Article isDevelopingStory virtual field.
 export const DEVELOPING_STORY_ELIGIBILITY_SQL = `(
   articles.status = 'unread'
@@ -12,9 +16,7 @@ export const DEVELOPING_STORY_ELIGIBILITY_SQL = `(
     FROM events developing_story_event
     WHERE developing_story_event.id = articles."eventId"
       AND developing_story_event."userId" = articles."userId"
-      AND developing_story_event."developingArticleId" IS NOT NULL
-      AND developing_story_event."developingArticleId" <> developing_story_event."representativeArticleId"
-      AND developing_story_event."developingArticleId" = articles.id
+      AND ${developingArticleSql('developing_story_event')}
   )
 )`;
 

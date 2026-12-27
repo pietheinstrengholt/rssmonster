@@ -1,22 +1,24 @@
 import db from '../../models/index.js';
 import { Op } from 'sequelize';
-import { DEVELOPING_STORY_ELIGIBILITY_SQL } from './developingStoryEligibility.service.js';
+import { developingArticleSql, DEVELOPING_STORY_ELIGIBILITY_SQL } from './developingStoryEligibility.service.js';
 
 // Provides the shared dependencies used by this service.
 const { Article } = db;
 
 // Defines the briefing eligibility sql enforced by this service.
-export const BRIEFING_ELIGIBILITY_SQL = `(
+const briefingUnionSql = multiArticleEvent => `(
   articles."hotInd" = 1
   OR articles."interestScore" <> 0
-  OR EXISTS (
+  OR ${multiArticleEvent}
+)`;
+
+export const BRIEFING_ELIGIBILITY_SQL = briefingUnionSql(`EXISTS (
     SELECT 1
     FROM events briefing_event
     WHERE briefing_event.id = articles."eventId"
       AND briefing_event."userId" = articles."userId"
       AND briefing_event."articleCount" > 1
-  )
-)`;
+  )`);
 
 // Defines the interest matched eligibility sql enforced by this service.
 const INTEREST_MATCHED_ELIGIBILITY_SQL = 'articles."interestScore" <> 0';
@@ -36,15 +38,22 @@ export function briefingEligibilitySql({
   minDistinctSources = 1,
   showOnlyInterestMatchedArticles = false,
   showOnlyDevelopingEventArticles = false
-} = {}) {
+} = {}, { joinedEvent } = {}) {
   // Normalizes the minimum sources before performing briefing eligibility sql.
   const minimumSources = normalizeMinimumDistinctSources(minDistinctSources);
-  // Selects the base eligibility sql based on whether show only interest matched articles is available.
-  const baseEligibilitySql = showOnlyInterestMatchedArticles
-    ? INTEREST_MATCHED_ELIGIBILITY_SQL
-    : (showOnlyDevelopingEventArticles
-      ? DEVELOPING_STORY_ELIGIBILITY_SQL
-      : BRIEFING_ELIGIBILITY_SQL);
+  // The overview already joins the owner's Event. List searches use the standalone predicates.
+  let baseEligibilitySql;
+  if (showOnlyInterestMatchedArticles) {
+    baseEligibilitySql = INTEREST_MATCHED_ELIGIBILITY_SQL;
+  } else if (showOnlyDevelopingEventArticles) {
+    baseEligibilitySql = joinedEvent
+      ? `(articles.status = 'unread' AND ${developingArticleSql(joinedEvent)})`
+      : DEVELOPING_STORY_ELIGIBILITY_SQL;
+  } else {
+    baseEligibilitySql = joinedEvent
+      ? briefingUnionSql(`${joinedEvent}."articleCount" > 1`)
+      : BRIEFING_ELIGIBILITY_SQL;
+  }
   // Collects the conditions while performing briefing eligibility sql.
   const conditions = [baseEligibilitySql];
   if (!includeHotArticles) conditions.push('COALESCE(articles."hotInd", 0) = 0');

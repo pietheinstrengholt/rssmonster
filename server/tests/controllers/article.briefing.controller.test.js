@@ -321,6 +321,8 @@ describe('GET /api/articles/briefing', () => {
     ['Hot disabled with interest', { includeHotArticles: false }, { interestScore: 0.8 }, 0],
     ['Hot disabled with an Event', { includeHotArticles: false }, {}, 0, true],
     ['Hot enabled with an Event', { includeHotArticles: true }, {}, 1, true],
+    ['non-Hot Event without interest', {}, { hotInd: 0 }, 1, true],
+    ['non-Hot standalone without interest', {}, { hotInd: 0 }, 0],
     ['old Hot article', {}, { publishedAt: hoursAgo(8 * 24) }, 0],
     ['filtered Hot article', {}, { filteredInd: 1 }, 0],
     ['unread-only preference', { includeOnlyUnreadArticles: true }, { status: 'read' }, 0],

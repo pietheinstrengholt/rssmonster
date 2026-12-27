@@ -91,10 +91,11 @@ const loadCategoriesStructure = userId => Category.findAll({
 });
 
 // The Briefing list always groups Events, even while the ordinary list is ungrouped.
+const OVERVIEW_EVENT = '"articles->event"';
 const eventSelectionSql = includeDevelopingEvents => {
-  const representative = '"articles->event"."representativeArticleId"';
+  const representative = `${OVERVIEW_EVENT}."representativeArticleId"`;
   const selected = includeDevelopingEvents
-    ? `COALESCE("articles->event"."developingArticleId", ${representative})`
+    ? `COALESCE(${OVERVIEW_EVENT}."developingArticleId", ${representative})`
     : representative;
   return `(articles."eventId" IS NULL OR articles.id = ${selected})`;
 };
@@ -146,7 +147,7 @@ const loadBriefingCountConfig = async (userId, includeDevelopingEvents) => {
       Number(briefingPreferences?.showOnlyInterestMatchedArticles)
     ),
     showOnlyDevelopingEventArticles: briefingShowOnlyDevelopingEventArticles
-  });
+  }, { joinedEvent: OVERVIEW_EVENT });
 
   return {
     briefingSelectionPeriod,

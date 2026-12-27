@@ -14,7 +14,7 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
     if (options.database !== 'rssmonstertest' || options.host !== '127.0.0.1') {
       throw new Error('Use an isolated local rssmonstertest database.');
     }
-    expect(await databaseStatus(options)).toMatchObject({ applied: 0, pending: 5 });
+    expect(await databaseStatus(options)).toMatchObject({ applied: 0, pending: 6 });
   });
 
   it('refuses another application schema without writing metadata', async () => {
@@ -54,7 +54,7 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
         ['0002-indexes-and-references.mjs', '22d7dc8b64967825097a16a5b1d4a858887419d5f8aeab7f670b711f6f2bf3e0'],
         ['0003-taxonomy.mjs', '28071b0ca8950212a04239e70cd996590c03bf09ddb4903ca04e72441059d5eb']
       ]);
-      expect(await databaseStatus(options)).toMatchObject({ applied: 5, pending: 0 });
+      expect(await databaseStatus(options)).toMatchObject({ applied: 6, pending: 0 });
       await migrateDatabase(options);
       expect(await ledger()).toEqual(before);
       expect(await User.count()).toBe(0);
@@ -79,11 +79,11 @@ describe.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('PostgreSQL 3.0 o
       const indexes = await query(`SELECT i.indisunique, i.indexrelid::regclass::text AS name
         FROM pg_index i JOIN pg_class c ON c.oid = i.indrelid
         WHERE c.relnamespace = 'public'::regnamespace AND NOT i.indisprimary`);
-      expect(indexes).toHaveLength(137);
+      expect(indexes).toHaveLength(138);
       const partial = await query(`SELECT indexrelid::regclass::text AS name FROM pg_index
         WHERE indrelid = 'articles'::regclass AND indpred IS NOT NULL AND indisvalid`);
       expect(partial.map(index => index.name)).toEqual(expect.arrayContaining([
-        'articles_visible_unread_page_idx', 'articles_visible_saved_page_idx'
+        'articles_visible_unread_page_idx', 'articles_visible_saved_page_idx', 'articles_visible_overview_idx'
       ]));
       expect(indexes.filter(i => i.indisunique)).toHaveLength(27);
       expect(indexes.map(i => i.name)).toEqual(expect.arrayContaining([
