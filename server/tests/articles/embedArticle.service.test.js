@@ -27,6 +27,56 @@ describe('embedArticle token limit guard', () => {
     vi.unstubAllEnvs();
   });
 
+  it('overlaps only the next request with a pending write and preserves batch order', async () => {
+    const { default: db } = await import('../../models/index.js');
+    const { embedArticleBatch } = await import('../../services/articles/embedArticle.js');
+    const articles = [1, 2, 3, 4, 5, 6].map(id => db.Article.build({
+      id, title: 'A sufficiently long news headline for an Article embedding with index ' + id
+    }, { isNewRecord: false }));
+    getEmbeddingInfo.mockResolvedValue({ supportsIndependentInputs: true, maxBatchSize: 2 });
+    const firstWrite = Promise.withResolvers();
+    const writes = vi.spyOn(db.sequelize, 'query')
+      .mockReturnValueOnce(firstWrite.promise)
+      .mockResolvedValueOnce([{ id: 4 }, { id: 3 }])
+      .mockResolvedValueOnce([{ id: 6 }, { id: 5 }]);
+    const response = id => ({ model: 'model', embeddings: [[id], [id + 1]] });
+    embedTextsMock.mockResolvedValueOnce(response(1))
+      .mockResolvedValueOnce(response(3))
+      .mockResolvedValueOnce(response(5));
+
+    const processing = embedArticleBatch(articles, { userId: 7 });
+    try {
+      await vi.waitFor(() => expect(writes).toHaveBeenCalledOnce());
+      expect(embedTextsMock).toHaveBeenCalledTimes(2);
+    } finally {
+      firstWrite.resolve([{ id: 2 }, { id: 1 }]);
+    }
+    const results = await processing;
+    expect(results.map(row => row.eventVector)).toEqual([[1], [2], [3], [4], [5], [6]]);
+    expect(writes).toHaveBeenCalledTimes(3);
+    expect(embedTextsMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries only the rows of a failed prefetched batch without repeating the batch request', async () => {
+    const { default: db } = await import('../../models/index.js');
+    const { embedArticleBatch } = await import('../../services/articles/embedArticle.js');
+    const articles = [1, 2, 3, 4].map(id => db.Article.build({
+      id, title: 'A sufficiently long news headline for an Article embedding with index ' + id
+    }, { isNewRecord: false }));
+    for (const article of articles) vi.spyOn(article, 'update').mockResolvedValue(article);
+    vi.spyOn(db.sequelize, 'query').mockResolvedValueOnce([{ id: 1 }, { id: 2 }]);
+    getEmbeddingInfo.mockResolvedValue({ supportsIndependentInputs: true, maxBatchSize: 2 });
+    embedTextsMock.mockResolvedValueOnce({ model: 'model', embeddings: [[1], [2]] })
+      .mockRejectedValueOnce(new Error('batch unavailable'))
+      .mockResolvedValueOnce({ model: 'model', embeddings: [[3]] })
+      .mockResolvedValueOnce({ model: 'model', embeddings: [[4]] });
+
+    const results = await embedArticleBatch(articles, { userId: 7 });
+    expect(embedTextsMock.mock.calls.map(([texts]) => texts.length)).toEqual([2, 2, 1, 1]);
+    expect(results.map(row => row.eventVector)).toEqual([[1], [2], [3], [4]]);
+    expect(articles.map(article => article.update.mock.calls.length)).toEqual([0, 0, 1, 1]);
+  });
+
   it('falls back to individual writes without repeating inference after a batch statement fails', async () => {
     const { default: db } = await import('../../models/index.js');
     const { embedArticleBatch } = await import('../../services/articles/embedArticle.js');

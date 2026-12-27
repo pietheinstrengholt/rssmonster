@@ -365,14 +365,22 @@ export async function embedArticleBatch(articles, options = {}) {
   const info = pending.length > 1 ? await getEmbeddingInfo().catch(() => null) : null;
   const size = info?.supportsIndependentInputs && Number.isSafeInteger(info.maxBatchSize) && info.maxBatchSize > 0
     ? Math.min(info.maxBatchSize, 8) : 1;
+  // Failed requests fall back to individual calls when their turn arrives.
+  const requestBatch = batch => batch.length > 1
+    ? embedTexts(batch.map(item => item.text), { independent: true }).catch(() => null)
+    : null;
+
+  let nextRequest;
   for (let offset = 0; offset < pending.length; offset += size) {
     const batch = pending.slice(offset, offset + size);
-    // Fall back to the existing per-Article error handling if a batch fails.
-    const response = batch.length > 1
-      ? await embedTexts(batch.map(item => item.text), { independent: true }).catch(() => null)
-      : null;
+    const response = await (nextRequest ?? requestBatch(batch));
+    nextRequest = null;
     let written;
     if (response && options.userId && options.persist !== false) {
+      // Overlap one inference request with one write. Never run two writes
+      // or two model requests concurrently, even during individual retries.
+      nextRequest = requestBatch(pending.slice(offset + size, offset + 2 * size));
+
       // A failed statement is atomic. Retry rows independently using the same
       // provider response so one bad write retains per-Article failure reporting.
       try {
