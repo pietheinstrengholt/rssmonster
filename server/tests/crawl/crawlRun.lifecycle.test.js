@@ -3,6 +3,10 @@ import bcrypt from 'bcryptjs';
 import crawlController from '../../controllers/crawl.js';
 import db from '../../models/index.js';
 
+vi.mock('../../services/feeds/feedAcquisition.js', () => ({
+  acquireFeed: async () => ({ type: 'changed', parsedFeed: { format: 'rss', entries: [{ title: 'Entry' }] } })
+}));
+
 const { sequelize, CrawlRun, User } = db;
 
 const uniqueName = prefix => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2)}`;

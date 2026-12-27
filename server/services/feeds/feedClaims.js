@@ -142,12 +142,12 @@ export const createFeedLeaseLostError = feedId => {
 // Verifies and locks the current lease owner before a transactional crawl write.
 export const assertFeedLeaseOwnership = async (
   { feedId, leaseOwner } = {},
-  { transaction = null, now = new Date() } = {}
+  { transaction = null, now = new Date(), additionalAttributes = [] } = {}
 ) => {
   if (!feedId || !leaseOwner) return true;
 
   const feed = await Feed.findOne({
-    attributes: ['id', 'leaseOwner', 'leaseUntil'],
+    attributes: ['id', 'leaseOwner', 'leaseUntil', ...additionalAttributes],
     where: {
       id: feedId,
       leaseOwner,

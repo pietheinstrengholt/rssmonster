@@ -109,6 +109,9 @@ describe('updateArticle', () => {
     const { default: updateArticle } = await import('../../services/crawl/persistence/updateArticle.js');
     const result = await updateArticle({ id: 7, userId: 42 }, incomingArticle());
 
+    expect(mocked.articleFindOne).toHaveBeenCalledWith(expect.objectContaining({
+      attributes: { exclude: ['articleVector'] }
+    }));
     expect(result).toMatchObject({
       matched: true,
       changed: false,

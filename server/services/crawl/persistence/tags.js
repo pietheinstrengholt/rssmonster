@@ -94,16 +94,9 @@ export const saveArticleTags = async ({
     return;
   }
 
-  // Maps source values into the result produced while performing save article tags.
-  await Promise.all(
-    tags.map(tag =>
-      Tag.create({
-        articleId,
-        userId,
-        name: tag.name,
-        tagType: tag.tagType
-      }, { transaction })
-    )
+  await Tag.bulkCreate(
+    tags.map(tag => ({ articleId, userId, name: tag.name, tagType: tag.tagType })),
+    { transaction, validate: true, returning: false }
   );
 };
 

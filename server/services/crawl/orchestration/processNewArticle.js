@@ -1,5 +1,5 @@
 import { getInferenceEnvironment } from '../../inference/runtimeConfiguration.js';
-import { isInferenceConfigured } from '../../inference/configuration.js';
+import { readNewArticleSettings } from './newArticleSettings.js';
 import applyActions from '../enrichment/applyActions.js';
 import {
   applyAnalysisScoreOverrides,
@@ -56,9 +56,11 @@ const processNewArticle = async ({
   // Derives the action result through apply actions while processing new article.
   const actionResult = applyActions(actions, actionArticle);
 
-  const shouldEnqueueAnalysis = !actionResult.shouldDiscard &&
+  const analysisEnabled = !actionResult.shouldDiscard &&
     feed?.applyAiAnalysis !== false &&
-    !shouldSkipArticleClassification(await getInferenceEnvironment()) && await isInferenceConfigured();
+    !shouldSkipArticleClassification(await getInferenceEnvironment());
+  const settings = analysisEnabled ? await readNewArticleSettings(feed.userId) : null;
+  const shouldEnqueueAnalysis = settings?.inferenceConfigured ?? false;
   let analysis = null;
   let hotlinkCount = 0;
   // Handles the case where action result should discard is unavailable.
@@ -78,7 +80,7 @@ const processNewArticle = async ({
   // Selects the official source based on whether action result should discard is available.
   const officialSource = actionResult.shouldDiscard
     ? createEmptyOfficialSource()
-    : await resolveOfficialSourceForArticle(feed.userId, articleData.link);
+    : await resolveOfficialSourceForArticle(feed.userId, articleData.link, settings?.sources);
   throwIfExecutionExpired(execution);
   // Builds the persistence data assembled while processing new article.
   const persistenceData = {

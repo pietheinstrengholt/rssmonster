@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
 import { createServer } from 'node:http';
 import db from '../../models/index.js';
+import { assertFeedLeaseOwnership } from '../../services/feeds/feedClaims.js';
 import saveArticle from '../../services/crawl/persistence/saveArticle.js';
 import { enqueueMatchingWebhooks } from '../../services/webhookMatching.js';
 import {
@@ -64,6 +65,36 @@ describe('Webhook ingestion and delivery', () => {
       expect(await WebhookDelivery.count({ where: { webhookId: webhook.id } })).toBe(1);
     } finally {
       await user.destroy();
+    }
+  });
+
+  it('checks enabled webhooks for the leased Feed owner in each Article transaction', async () => {
+    const { user, feed, webhook } = await fixture({ enabled: false });
+    const other = await fixture();
+    const lease = { feedId: feed.id, leaseOwner: 'webhook-test' };
+    const execution = {
+      lease,
+      deadlineAt: Date.now() + 60_000,
+      assertLeaseOwnership: options => assertFeedLeaseOwnership(lease, options)
+    };
+    const save = suffix => saveArticle(feed, articleData(suffix), { tags: [] }, { status: 'unread' }, execution);
+    const lookup = vi.spyOn(Webhook, 'findAll');
+    try {
+      await feed.update({ leaseOwner: lease.leaseOwner, leaseUntil: new Date(execution.deadlineAt) });
+      await save('disabled');
+      expect(lookup).not.toHaveBeenCalled();
+      await webhook.update({ enabled: true });
+      const { article } = await save('enabled');
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(await WebhookDelivery.count({ where: { webhookId: webhook.id, articleId: article.id } })).toBe(1);
+      await webhook.update({ enabled: false });
+      await save('disabled-again');
+      expect(lookup).toHaveBeenCalledTimes(1);
+      expect(await WebhookDelivery.count({ where: { webhookId: other.webhook.id } })).toBe(0);
+    } finally {
+      lookup.mockRestore();
+      await user.destroy();
+      await other.user.destroy();
     }
   });
 

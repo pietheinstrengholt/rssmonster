@@ -77,6 +77,10 @@ vi.mock('../../services/crawl/persistence/updateArticle.js', () => ({
   applyArticleUpdate: mocked.applyArticleUpdate
 }));
 
+vi.mock('../../services/crawl/orchestration/newArticleSettings.js', () => ({
+  readNewArticleSettings: async () => ({ sources: [], inferenceConfigured: true })
+}));
+
 vi.mock('../../services/crawl/enrichment/officialSource.js', () => ({
   createEmptyOfficialSource: () => ({
     isOfficialSource: false,
@@ -300,7 +304,8 @@ describe('processArticle AI analysis controls', () => {
     );
     expect(mocked.resolveOfficialSourceForArticle).toHaveBeenCalledWith(
       42,
-      'https://example.com/article'
+      'https://example.com/article',
+      undefined
     );
     expect(mocked.saveArticle).toHaveBeenCalledWith(
       expect.any(Object),

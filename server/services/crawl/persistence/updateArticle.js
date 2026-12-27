@@ -316,6 +316,7 @@ const findLegacyIdentityAlias = async (feed, data) => {
 
   // First recovers rows stored under the parser's former normalized-URL fallback.
   const normalizedUrlArticle = await Article.findOne({
+    attributes: { exclude: ['articleVector'] },
     where: {
       userId: feed.userId,
       feedId: feed.id,
@@ -332,6 +333,7 @@ const findLegacyIdentityAlias = async (feed, data) => {
   if (!suffixIdentity) return null;
   // Loads the suffix article needed while finding legacy identity alias.
   const suffixArticle = await Article.findOne({
+    attributes: { exclude: ['articleVector'] },
     where: {
       userId: feed.userId,
       feedId: feed.id,
@@ -555,6 +557,7 @@ async function updateArticle(feed, data, options = {}) {
     }
 
     article = await Article.findOne({
+      attributes: { exclude: ['articleVector'] },
       where: {
         userId: feed.userId,
         feedId: feed.id,

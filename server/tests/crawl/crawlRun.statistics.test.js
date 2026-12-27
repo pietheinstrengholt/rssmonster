@@ -473,7 +473,9 @@ describe('crawl run article statistics', () => {
         }
       });
 
+      const reads = [db.Article, db.Hotlink, db.Action].map(model => vi.spyOn(model, 'findAll'));
       const result = await crawlController.performCrawl(user.id);
+      for (const read of reads) expect(read).not.toHaveBeenCalled();
       await feed.reload();
 
       expect(result).toMatchObject({ processed: 1, errors: 0 });

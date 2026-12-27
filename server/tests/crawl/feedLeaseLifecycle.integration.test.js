@@ -315,8 +315,32 @@ describe('crawl feed-lease lifecycle integration', () => {
     expect(feeds[0].leaseOwner).toBeNull();
   });
 
+  it('checks lease ownership once between consecutive entries', async () => {
+    const { user, feeds } = await createFixture(1);
+    const outcome = successfulOutcome(feeds[0]);
+    outcome.parsedFeed.entries.push({ externalId: 'second' });
+    mocked.acquireFeed.mockResolvedValue(outcome);
+    const lookups = vi.spyOn(Feed, 'findOne');
+    try {
+      const result = await crawlController.performCrawl(user.id, { parallel: false });
+      expect(result.errors).toBe(0);
+      expect(mocked.processArticle).toHaveBeenCalledTimes(2);
+      const [first, second] = mocked.processArticle.mock.invocationCallOrder;
+      const checks = lookups.mock.calls.filter(([options], index) => {
+        const order = lookups.mock.invocationCallOrder[index];
+        return order > first && order < second && options.where?.leaseOwner;
+      });
+      expect(checks).toHaveLength(1);
+    } finally {
+      lookups.mockRestore();
+    }
+  });
+
   it('stops terminal persistence after lease ownership is lost during processing', async () => {
     const { user, feeds } = await createFixture(1);
+    const outcome = successfulOutcome(feeds[0]);
+    outcome.parsedFeed.entries.push({ externalId: 'second' });
+    mocked.acquireFeed.mockResolvedValue(outcome);
     mocked.processArticle.mockImplementation(async feed => {
       await Feed.update({
         leaseOwner: 'replacement-worker',
@@ -332,6 +356,7 @@ describe('crawl feed-lease lifecycle integration', () => {
       parallel: false
     });
 
+    expect(mocked.processArticle).toHaveBeenCalledTimes(1);
     await feeds[0].reload();
     expect(result).toMatchObject({ processed: 1, errors: 1, failedFeeds: 1 });
     expect(feeds[0]).toMatchObject({

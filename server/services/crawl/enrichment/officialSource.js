@@ -35,22 +35,21 @@ export function normalizeSourceHostname(value) {
   }
 }
 
-// This function checks if an article hostname belongs to an official source domain.
-export function doesHostnameMatchSourceDomain(hostname, sourceDomain) {
-  // Normalizes the hostname before performing does hostname match source domain.
-  const normalizedHostname = normalizeSourceHostname(hostname);
-  // Normalizes the domain before performing does hostname match source domain.
+const matchesDomain = (normalizedHostname, sourceDomain) => {
   const normalizedDomain = normalizeSourceHostname(sourceDomain);
-
-  // Rejects the value when normalized hostname is unavailable or normalized domain is unavailable.
   if (!normalizedHostname || !normalizedDomain) return false;
 
   return normalizedHostname === normalizedDomain ||
     normalizedHostname.endsWith(`.${normalizedDomain}`);
+};
+
+// This function checks if an article hostname belongs to an official source domain.
+export function doesHostnameMatchSourceDomain(hostname, sourceDomain) {
+  return matchesDomain(normalizeSourceHostname(hostname), sourceDomain);
 }
 
 // This function resolves official-source metadata for an article URL.
-export async function resolveOfficialSourceForArticle(userId, articleUrl) {
+export async function resolveOfficialSourceForArticle(userId, articleUrl, preloadedSources) {
   // Returns early when user id is unavailable or article url is unavailable.
   if (!userId || !articleUrl) {
     return createEmptyOfficialSource();
@@ -64,7 +63,7 @@ export async function resolveOfficialSourceForArticle(userId, articleUrl) {
   }
 
   // Loads the sources needed while resolving official source for article.
-  const sources = await OfficialSource.findAll({
+  const sources = preloadedSources ?? await OfficialSource.findAll({
     attributes: ['entity', 'domain'],
     where: {
       userId,
@@ -74,8 +73,9 @@ export async function resolveOfficialSourceForArticle(userId, articleUrl) {
   });
 
   // Filters source values to the entries eligible while resolving official source for article.
+  const normalizedHostname = normalizeSourceHostname(articleHostname);
   const matchingSource = sources
-    .filter(source => doesHostnameMatchSourceDomain(articleHostname, source.domain))
+    .filter(source => matchesDomain(normalizedHostname, source.domain))
     .sort((left, right) => right.domain.length - left.domain.length)[0];
 
   // Returns early when matching source is unavailable.

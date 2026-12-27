@@ -137,7 +137,7 @@ export const assertExecutionLeaseOwnership = async (
     });
   }
   throwIfExecutionExpired(execution);
-  return true;
+  return options.additionalAttributes ? ownedFeed : true;
 };
 
 export default {

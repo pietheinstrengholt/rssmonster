@@ -6,7 +6,7 @@ const mocked = vi.hoisted(() => ({
   feedUpdate: vi.fn(),
   articleFindOne: vi.fn(),
   officialSourceFindAll: vi.fn(),
-  tagCreate: vi.fn(),
+  tagBulkCreate: vi.fn(),
   webhookFindAll: vi.fn(),
   enqueueArticleEnrichmentJob: vi.fn(),
   sequelizeTransaction: vi.fn(),
@@ -27,7 +27,7 @@ vi.mock('../../models/index.js', () => ({
       findAll: mocked.officialSourceFindAll
     },
     Tag: {
-      create: mocked.tagCreate
+      bulkCreate: mocked.tagBulkCreate
     },
     Webhook: { findAll: mocked.webhookFindAll }
   }
@@ -91,14 +91,14 @@ describe('saveArticle feed tags', () => {
     mocked.feedUpdate.mockReset();
     mocked.articleFindOne.mockReset();
     mocked.officialSourceFindAll.mockReset();
-    mocked.tagCreate.mockReset();
+    mocked.tagBulkCreate.mockReset();
     mocked.webhookFindAll.mockReset();
     mocked.enqueueArticleEnrichmentJob.mockReset();
     mocked.sequelizeTransaction.mockReset();
     mocked.articleCreate.mockResolvedValue({ id: 123 });
     mocked.articleFindOne.mockResolvedValue(null);
     mocked.officialSourceFindAll.mockResolvedValue([]);
-    mocked.tagCreate.mockResolvedValue({});
+    mocked.tagBulkCreate.mockResolvedValue({});
     mocked.webhookFindAll.mockResolvedValue([]);
     mocked.enqueueArticleEnrichmentJob.mockResolvedValue({});
     mocked.sequelizeTransaction.mockImplementation(callback => callback(mocked.transaction));
@@ -178,49 +178,16 @@ describe('saveArticle feed tags', () => {
       }
     );
 
-    expect(mocked.tagCreate).toHaveBeenCalledWith({
-      articleId: 123,
-      userId: 42,
-      name: 'inferred',
-      tagType: 'inferred'
-    }, { transaction: mocked.transaction });
-    expect(mocked.tagCreate).toHaveBeenCalledWith({
-      articleId: 123,
-      userId: 42,
-      name: 'provider topic',
-      tagType: 'provider'
-    }, { transaction: mocked.transaction });
-    expect(mocked.tagCreate).toHaveBeenCalledWith({
-      articleId: 123,
-      userId: 42,
-      name: 'ai',
-      tagType: 'feed'
-    }, { transaction: mocked.transaction });
-    expect(mocked.tagCreate).toHaveBeenCalledWith({
-      articleId: 123,
-      userId: 42,
-      name: 'security',
-      tagType: 'feed'
-    }, { transaction: mocked.transaction });
-    expect(mocked.tagCreate).toHaveBeenCalledWith({
-      articleId: 123,
-      userId: 42,
-      name: 'must-read',
-      tagType: 'feed'
-    }, { transaction: mocked.transaction });
-    expect(mocked.tagCreate).toHaveBeenCalledWith({
-      articleId: 123,
-      userId: 42,
-      name: 'hardware',
-      tagType: 'rule'
-    }, { transaction: mocked.transaction });
-    expect(mocked.tagCreate).toHaveBeenCalledWith({
-      articleId: 123,
-      userId: 42,
-      name: 'rule-tag',
-      tagType: 'rule'
-    }, { transaction: mocked.transaction });
-    expect(mocked.tagCreate).toHaveBeenCalledTimes(7);
+    expect(mocked.tagBulkCreate).toHaveBeenCalledTimes(1);
+    expect(mocked.tagBulkCreate).toHaveBeenCalledWith([
+      { articleId: 123, userId: 42, name: 'inferred', tagType: 'inferred' },
+      { articleId: 123, userId: 42, name: 'hardware', tagType: 'rule' },
+      { articleId: 123, userId: 42, name: 'provider topic', tagType: 'provider' },
+      { articleId: 123, userId: 42, name: 'ai', tagType: 'feed' },
+      { articleId: 123, userId: 42, name: 'security', tagType: 'feed' },
+      { articleId: 123, userId: 42, name: 'must-read', tagType: 'feed' },
+      { articleId: 123, userId: 42, name: 'rule-tag', tagType: 'rule' }
+    ], { transaction: mocked.transaction, validate: true, returning: false });
     expect(mocked.articleCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         externalId: 'article-6402680',
@@ -321,7 +288,7 @@ describe('saveArticle feed tags', () => {
     );
 
     expect(mocked.officialSourceFindAll).not.toHaveBeenCalled();
-    expect(mocked.tagCreate).not.toHaveBeenCalled();
+    expect(mocked.tagBulkCreate).not.toHaveBeenCalled();
     expect(mocked.articleCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         status: 'unread',
@@ -342,7 +309,7 @@ describe('saveArticle feed tags', () => {
 
   it('propagates tag unique failures without misclassifying them as article races', async () => {
     const tagError = uniqueConstraintError('tags_articleId_name_unique');
-    mocked.tagCreate.mockRejectedValue(tagError);
+    mocked.tagBulkCreate.mockRejectedValue(tagError);
 
     const { default: saveArticle } = await import('../../services/crawl/persistence/saveArticle.js');
 
@@ -351,9 +318,9 @@ describe('saveArticle feed tags', () => {
       expect.any(Object),
       { transaction: mocked.transaction }
     );
-    expect(mocked.tagCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ articleId: 123, name: 'inferred' }),
-      { transaction: mocked.transaction }
+    expect(mocked.tagBulkCreate).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ articleId: 123, name: 'inferred' })]),
+      { transaction: mocked.transaction, validate: true, returning: false }
     );
     expect(mocked.articleFindOne).not.toHaveBeenCalled();
   });
@@ -374,7 +341,7 @@ describe('saveArticle feed tags', () => {
         urlHash: hashUrl('https://example.com/transaction-article')
       }
     });
-    expect(mocked.tagCreate).not.toHaveBeenCalled();
+    expect(mocked.tagBulkCreate).not.toHaveBeenCalled();
     expect(result).toEqual({
       article: winner,
       created: false,

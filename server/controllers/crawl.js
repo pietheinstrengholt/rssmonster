@@ -742,20 +742,6 @@ const runCrawl = async (userId = null, options = {}) => {
       );
       if (!attemptUpdated) throw createFeedLeaseLostError(feed.id);
 
-      let actionsByUserId;
-      let duplicateCachesByFeedId;
-      let hotlinkCountCachesByUserId;
-      try {
-        [actionsByUserId, duplicateCachesByFeedId, hotlinkCountCachesByUserId] =
-          await Promise.all([
-            getActionsByUserId([feed]),
-            getDuplicateCachesByFeedId([feed]),
-            getHotlinkCountCachesByUserId([feed])
-          ]);
-      } catch (error) {
-        error.crawlSetupError = true;
-        throw error;
-      }
       await assertFeedLeaseOwnership(execution.lease);
       emitProgress({
         type: 'feed_started',
@@ -912,19 +898,33 @@ const runCrawl = async (userId = null, options = {}) => {
           : retentionCutoff || admissionCutoff;
       }
 
+      // Only parsed responses need Article data. Discovery can change the surviving Feed.
+      let actionsByUserId;
+      let duplicateCachesByFeedId;
+      let hotlinkCountCachesByUserId;
+      try {
+        [actionsByUserId, duplicateCachesByFeedId, hotlinkCountCachesByUserId] =
+          await Promise.all([
+            getActionsByUserId([activeFeed]),
+            getDuplicateCachesByFeedId([activeFeed]),
+            getHotlinkCountCachesByUserId([activeFeed])
+          ]);
+      } catch (error) {
+        error.crawlSetupError = true;
+        throw error;
+      }
+
       // Process each article entry. This will add newly discovered articles to the database
       const preloadedActions = actionsByUserId.get(activeFeed.userId) || [];
-      const duplicateCache = activeFeed.id === feed.id
-        ? duplicateCachesByFeedId.get(feed.id)
-        : (await getDuplicateCachesByFeedId([activeFeed])).get(activeFeed.id);
+      const duplicateCache = duplicateCachesByFeedId.get(activeFeed.id);
       const hotlinkCountCache = hotlinkCountCachesByUserId.get(activeFeed.userId);
       const hotlinkBatcher = createHotlinkBatcher(activeFeed, { execution });
       const publicationTimestamps = entries
         .map(entry => entry.publishedAt)
         .filter(publishedAt => publishedAt !== null && publishedAt !== undefined);
       try {
+        await assertFeedLeaseOwnership(execution.lease);
         for (const entry of entries) {
-          await assertFeedLeaseOwnership(execution.lease);
           const articleResult = await processArticle(
             activeFeed,
             entry,
@@ -959,6 +959,7 @@ const runCrawl = async (userId = null, options = {}) => {
           crawlStats.filteredArticles = totalFilteredArticles;
           crawlStats.articleErrors = totalArticleErrors;
           throwIfAborted(signal);
+          // No asynchronous work separates this check from the next entry.
           await assertFeedLeaseOwnership(execution.lease);
         }
       } finally {

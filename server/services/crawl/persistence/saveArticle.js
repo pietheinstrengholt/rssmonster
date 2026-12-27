@@ -1,4 +1,4 @@
-import { Op } from 'sequelize';
+import { literal, Op } from 'sequelize';
 import db from '../../../models/index.js';
 import { saveArticleTags } from './tags.js';
 import buildArticlePersistenceValues from './buildArticlePersistenceValues.js';
@@ -154,7 +154,14 @@ async function saveArticle(
     // Derives the article through transaction while performing save article.
     const article = await sequelize.transaction(async transaction => {
       throwIfExecutionExpired(execution);
-      await assertExecutionLeaseOwnership(execution, { transaction });
+      // Check for enabled webhooks while locking the Feed. Standalone saves without
+      // a lease still use the full transactional lookup.
+      const lockedFeed = await assertExecutionLeaseOwnership(execution, {
+        transaction,
+        additionalAttributes: [[literal(
+          'EXISTS (SELECT 1 FROM webhooks w WHERE w."userId" = "feeds"."userId" AND w.enabled)'
+        ), 'hasWebhooks']]
+      });
       // Performs the create operation while performing save article.
       const createdArticle = await Article.create(articleValues, { transaction });
       throwIfExecutionExpired(execution);
@@ -183,7 +190,7 @@ async function saveArticle(
         throwIfExecutionExpired(execution);
       }
 
-      if (!isDiscardMatch) {
+      if (!isDiscardMatch && lockedFeed?.getDataValue?.('hasWebhooks') !== false) {
         await enqueueMatchingWebhooks({ article: createdArticle, feed, transaction });
         throwIfExecutionExpired(execution);
       }
