@@ -79,9 +79,10 @@ to mount. The mobile toolbar, menu overlay and pull-to-refresh control
 share one lazy import, so a touch layout using only pull-to-refresh also
 downloads the other two controls.
 
-For a saved token, the root starts login configuration, identity validation
-and a startup settings request in parallel with loading the shell. Guests
-and OIDC callbacks still wait for login configuration. The settings request
+For a saved token, the root starts identity validation and a startup settings
+request in parallel with loading the shell. Login options load on logout or
+failed validation. Guests, password resets and OIDC callbacks still wait for
+login configuration. The settings request
 uses its own bearer header. Only a validated session can hand the response
 to the selection store, once, for the matching user ID. Failure or a
 different ID falls back to the active session's settings request. Session
@@ -101,7 +102,10 @@ the shell retries recovery even if no offline changes are queued. This also
 covers a server returning while the browser stays online.
 Recovery validates the active identity before synchronizing and loading
 the overview. A notification from another account cannot initiate recovery.
-The initial overview waits for settings and structure before applying them.
+Initial overview counts start once settings establish grouping. Smart Folder
+counts start alongside folder definitions. Each count response waits for its
+matching structure before updating badges. Optional capability discovery waits
+for the initial overview structure request to settle.
 
 ## Authentication and session isolation
 

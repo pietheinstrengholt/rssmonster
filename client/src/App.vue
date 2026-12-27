@@ -224,6 +224,7 @@ export default {
       resetPassword: '',
       resetPasswordRepeat: '',
       registrationEmailEnabled: false,
+      authConfigurationDeferred: false,
       registrationEnabled: false,
       localAuthEnabled: true,
       developmentLoginEnabled: false,
@@ -246,12 +247,13 @@ export default {
 
     await this.confirmEmailFromLocation?.();
     this.loadPasswordResetFromLocation?.();
-    const configuration = this.loadAuthConfiguration?.();
-    // Saved sessions need no login options. Preserve configuration ordering for provider callbacks.
+    // Guests and provider callbacks need login options before authentication.
     const hash = new URLSearchParams(window.location.hash.slice(1));
-    if (!Cookies.get(SESSION_COOKIE) || hash.has('oidc-code') || hash.has('oidc-error')) await configuration;
+    this.authConfigurationDeferred = Boolean(Cookies.get(SESSION_COOKIE)) &&
+      !hash.has('oidc-code') && !hash.has('oidc-error') && !this.passwordResetMode;
+    if (!this.authConfigurationDeferred) await this.loadAuthConfiguration?.();
     if (!await this.completeOidcFromLocation?.()) await this.checkSession();
-    if (!this.isAuthenticated) await configuration;
+    if (!this.isAuthenticated && this.authConfigurationDeferred) await this.loadAuthConfiguration();
     this.isLoading = false;
   },
   beforeUnmount() {
@@ -330,6 +332,7 @@ export default {
       return true;
     },
     async loadAuthConfiguration() {
+      this.authConfigurationDeferred = false;
       try {
         const configuration = await authApi.getAuthConfiguration();
         this.registrationEmailEnabled = configuration.emailEnabled === true;
@@ -742,6 +745,10 @@ export default {
       this.authStore.clearSession({ localOnly: remote || replaced });
       if (!remote && !replaced) Cookies.remove(SESSION_COOKIE);
 
+      if (this.isAuthenticated && this.authConfigurationDeferred) {
+        this.isLoading = true;
+        void this.loadAuthConfiguration().finally(() => { this.isLoading = false; });
+      }
       this.isAuthenticated = false;
       this.username = '';
       this.email = '';

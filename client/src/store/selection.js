@@ -214,7 +214,7 @@ export const useSelectionStore = defineStore('selection', {
     },
 
     // This action applies persisted selection settings and delegates theme ownership to the UI store.
-    async fetchSettings() {
+    async fetchSettings({ deferCapabilitiesUntil } = {}) {
       const requestId = ++this.settingsRequestId;
       const uiStore = useUiStore();
       const selectionRevision = this.selectionRevision;
@@ -257,7 +257,7 @@ export const useSelectionStore = defineStore('selection', {
         } : data);
         this.onboardingCompleted = this.onboardingCompleted || Boolean(data.onboardingCompleted);
         this.settingsStatus = 'success';
-        if (data.capabilitiesPending) void this.loadReadingCapabilities(requestId);
+        if (data.capabilitiesPending) void this.loadReadingCapabilities(requestId, deferCapabilitiesUntil);
         return true;
       } catch (error) {
         if (requestId === this.settingsRequestId) {
@@ -268,8 +268,11 @@ export const useSelectionStore = defineStore('selection', {
       }
     },
 
-    async loadReadingCapabilities(requestId) {
+    async loadReadingCapabilities(requestId, deferUntil) {
       try {
+        // Leave the initial connections available for Articles and counts.
+        if (deferUntil) await deferUntil.catch(() => {});
+        if (requestId !== this.settingsRequestId) return;
         const { data } = await fetchReadingCapabilities();
         if (requestId !== this.settingsRequestId) return;
         // A late capability response must never restore a previous selection.

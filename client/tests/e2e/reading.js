@@ -46,6 +46,33 @@ test('independent browser storage receives Article and bulk changes before polli
   await remote.getByText('Your briefing is clear', { exact: true }).waitFor({ timeout: 7000 });
 });
 
+test('saved startup loads counts and Articles while sidebar definitions are in flight', async t => {
+  const s = await session(t, { size: 12, scroll: false });
+  const { page } = s;
+  await check(s);
+  const gate = Promise.withResolvers();
+  let capabilitiesRequested = false;
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/setting/capabilities') capabilitiesRequested = true;
+  });
+  await page.route(/\/api\/(manager\/overview-lite|smartfolders\?withCounts=false)$/, async route => {
+    await gate.promise;
+    await route.continue();
+  });
+  const counts = ['/api/manager/overview-counts', '/api/smartfolders/counts'].map(path =>
+    page.waitForResponse(response => new URL(response.url()).pathname === path, { timeout: 3000 }));
+  try {
+    await Promise.all([page.reload(), ...counts]);
+    await row(page, 0).waitFor();
+    assert.equal(await page.locator('.sidebar-count-value').count(), 0);
+    assert.equal(capabilitiesRequested, false);
+  } finally {
+    gate.resolve();
+  }
+  await check(s);
+  await eventually(() => assert.equal(capabilitiesRequested, true));
+});
+
 test('last unread, saved and restored', async t => {
   const s = await session(t, { size: 2 });
   const both = ids(s.articles);

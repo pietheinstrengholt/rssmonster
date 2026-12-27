@@ -330,25 +330,26 @@ export const useOverviewStore = defineStore('overview', {
       this.overviewCountsError = null;
 
       try {
-        const overviewStructurePromise = fetchOverviewLiteAPI();
-        if (initial) {
-          await Promise.all([
-            selectionStore.fetchSettings(),
-            overviewStructurePromise
-          ]);
+        const structure = fetchOverviewLiteAPI();
+        const settings = initial ? selectionStore.fetchSettings({ deferCapabilitiesUntil: structure }) : null;
+        const structureReady = Promise.all([structure, settings]).then(([{ data }]) => {
           if (requestId !== this.overviewStructureRequestId) return false;
-          if (topTagsRequestId === this.topTagsRequestId) {
-            void this.fetchTopTags();
-          }
-        }
-        if (requestId !== this.overviewStructureRequestId) return false;
+          this.updateOverviewStructure(data, { initial, forceUpdate });
+          this.overviewStructureStatus = 'success';
+          return true;
+        });
 
-        const { data } = await overviewStructurePromise;
+        // Settings determine grouping. Fetch counts immediately, but only apply
+        // them once their matching Category and Feed rows have been installed.
+        let countsRequest;
+        const startCounts = () => {
+          if (requestId !== this.overviewStructureRequestId || this.overviewStructureStatus === 'error') return;
+          countsRequest = this.fetchOverviewCounts({ initial, forceUpdate, structureReady, checkFolders: !initial && !forceUpdate });
+        };
+        if (initial) await Promise.all([structureReady, settings.then(startCounts)]);
+        else if (await structureReady) startCounts();
         if (requestId !== this.overviewStructureRequestId) return false;
-
-        this.updateOverviewStructure(data, { initial, forceUpdate });
-        this.overviewStructureStatus = 'success';
-        const countsRequest = this.fetchOverviewCounts({ initial, forceUpdate, checkFolders: !initial && !forceUpdate });
+        if (initial && topTagsRequestId === this.topTagsRequestId) void this.fetchTopTags();
         // Initial Briefing content must wait until its server-owned filters stabilize selection.
         if (initial && selectionStore.currentSelection.status === 'briefing') {
           await countsRequest;
@@ -507,7 +508,7 @@ export const useOverviewStore = defineStore('overview', {
     },
 
     // This action fetches smart-folder structure with request-ordered background counts.
-    async fetchSmartFolders() {
+    async fetchSmartFolders({ initial = false } = {}) {
       const requestId = ++this.smartFoldersRequestId;
       ++this.smartFolderCountsRequestId;
       this.smartFoldersStatus = 'loading';
@@ -516,13 +517,16 @@ export const useOverviewStore = defineStore('overview', {
       this.smartFolderCountsError = null;
 
       try {
-        const { data } = await fetchSmartFoldersAPI();
-        if (requestId !== this.smartFoldersRequestId) return false;
-
-        this.smartFoldersRevision = data.revision;
-        this.setSmartFolders(data.smartFolders || []);
-        this.smartFoldersStatus = 'success';
-        void this.fetchSmartFolderCounts();
+        const structureReady = fetchSmartFoldersAPI().then(({ data }) => {
+          if (requestId !== this.smartFoldersRequestId) return false;
+          this.smartFoldersRevision = data.revision;
+          this.setSmartFolders(data.smartFolders || []);
+          this.smartFoldersStatus = 'success';
+          return true;
+        });
+        if (initial) void this.fetchSmartFolderCounts({ structureReady });
+        if (!await structureReady) return false;
+        if (!initial) void this.fetchSmartFolderCounts();
         return true;
       } catch (error) {
         if (requestId === this.smartFoldersRequestId) {
@@ -542,7 +546,7 @@ export const useOverviewStore = defineStore('overview', {
     },
 
     // This action refreshes Smart Folder counts without hiding cached folders.
-    async fetchSmartFolderCounts({ progress = false, background = false, reconciling = false } = {}) {
+    async fetchSmartFolderCounts({ structureReady, progress = false, background = false, reconciling = false } = {}) {
       const runtime = getSmartFolderCountRefreshRuntime(this);
       this.cancelScheduledSmartFolderCountsRefresh();
       const requestId = ++this.smartFolderCountsRequestId;
@@ -560,6 +564,7 @@ export const useOverviewStore = defineStore('overview', {
         getSmartFolderCountRefreshRuntime(this).lastCountRequest = Date.now();
         const account = (progress || background || reconciling) && useOfflineReadingStore().account;
         const { data } = await (account ? fetchSmartFolderCountsAPI(account) : fetchSmartFolderCountsAPI());
+        if (structureReady && !await structureReady) return false;
         if (requestId !== this.smartFolderCountsRequestId) return false;
 
         // Counts from another device can describe different queries for the same IDs.
@@ -722,7 +727,7 @@ export const useOverviewStore = defineStore('overview', {
     },
 
     // This action refreshes overview counts while preserving the last successful snapshot.
-    async fetchOverviewCounts({ progress = false, initial = false, forceUpdate = false, background = false, reconciling = false, checkArrivals = true, checkFolders = false } = {}) {
+    async fetchOverviewCounts({ structureReady, progress = false, initial = false, forceUpdate = false, background = false, reconciling = false, checkArrivals = true, checkFolders = false } = {}) {
       clearTimeout(getSmartFolderCountRefreshRuntime(this).overviewTimer);
       const requestId = ++this.overviewCountsRequestId;
       const selectionStore = useSelectionStore();
@@ -738,6 +743,7 @@ export const useOverviewStore = defineStore('overview', {
         const account = (background || reconciling) && useOfflineReadingStore().account;
         const { data } = await (account ? fetchOverviewCountsAPI(selectionStore.currentSelection, account)
           : fetchOverviewCountsAPI(selectionStore.currentSelection));
+        if (structureReady && !await structureReady) return false;
         if (requestId !== this.overviewCountsRequestId) return false;
 
         if (!progress) getSmartFolderCountRefreshRuntime(this).localReads.clear();

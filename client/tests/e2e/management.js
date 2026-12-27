@@ -5,6 +5,19 @@ import { session } from './session.js';
 import { check, eventually } from './counts.js';
 import { action, button, row, search, select, settings } from './controls.js';
 
+test('saved startup requests login options only when returning to sign in', async t => {
+  const { page } = await session(t);
+  const requests = [];
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  await page.reload();
+  await row(page, 0).waitFor();
+  assert.equal(requests.filter(path => path === '/api/auth/validate').length, 1);
+  assert.equal(requests.includes('/api/auth/configuration'), false);
+  await button(page, 'Logout').click();
+  await page.getByPlaceholder('Enter your password').waitFor();
+  assert.equal(requests.filter(path => path === '/api/auth/configuration').length, 1);
+});
+
 test('logout removes access after navigation and reload', async t => {
   const { page } = await session(t);
   await button(page, 'Logout').click();

@@ -823,7 +823,7 @@ export default {
     async getOverview(initial) {
       const isCurrent = sessionGuard(this);
       if (initial) {
-        void this.overviewStore.fetchSmartFolders().catch(error => {
+        void this.overviewStore.fetchSmartFolders({ initial: true }).catch(error => {
           console.error('Error loading Smart Folders:', error);
         });
       }
