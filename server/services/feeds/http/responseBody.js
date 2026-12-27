@@ -1,21 +1,18 @@
-import { getCrawlEnvironment } from '../../../config/crawlSettings.js';
+import { getCrawlSetting } from '../../../config/crawlSettings.js';
 // Reads neutral HTTP body streams while retaining bounded bytes for deterministic decoding.
 
 import { createHash } from 'node:crypto';
 
 import { createHttpError } from './contracts.js';
 import { decodeResponseBytes } from './bodyDecoding.js';
-import {
-  remainingDeadlineMs,
-  throwIfExecutionExpired
-} from '../executionDeadline.js';
+import { remainingDeadlineMs } from '../executionDeadline.js';
 
 export const DEFAULT_FEED_RESPONSE_MAX_BYTES = 32 * 1024 * 1024;
 
 // Resolves the shared feed and discovery response limit from configuration.
 export const getFeedResponseMaxBytes = () => {
   const configured = Number.parseInt(
-    getCrawlEnvironment().FEED_RESPONSE_MAX_BYTES || '',
+    getCrawlSetting('FEED_RESPONSE_MAX_BYTES') || '',
     10
   );
 
@@ -98,77 +95,59 @@ export const readResponseText = async (
     ? Math.min(configuredBodyDeadlineAt, overallDeadlineAt)
     : configuredBodyDeadlineAt || overallDeadlineAt;
 
-  while (true) {
-    try {
-      throwIfExecutionExpired({ deadlineAt: bodyDeadlineAt, signal });
-    } catch {
-      void Promise.resolve(response.body.cancel(createHttpError({
-        type: 'timed_out',
-        message: 'The fetch operation timed out',
-        code: 'BODY_TIMEOUT'
-      }))).catch(() => {});
-      return {
-        error: createHttpError({
-          type: 'timed_out',
-          message: 'The fetch operation timed out',
-          code: 'BODY_TIMEOUT'
-        })
-      };
-    }
+  // Race the whole stream once. A stalled read must still time out, and a
+  // late chunk after cancellation must never trigger another read.
+  const deadline = Promise.withResolvers();
+  let expired = false;
+  const abortBody = () => {
+    expired = true;
+    deadline.resolve();
+  };
+  const readChunks = async () => {
+    while (!expired) {
+      if (bodyDeadlineAt && Date.now() >= bodyDeadlineAt) {
+        expired = true;
+        return;
+      }
+      const result = await response.body.read();
+      if (expired) return;
+      if (result.error?.type === 'timed_out') {
+        return {
+          error: createHttpError({
+            type: 'timed_out',
+            message: result.error.message || 'The fetch operation timed out',
+            code: 'BODY_TIMEOUT'
+          })
+        };
+      }
+      if (result.error) return { error: result.error };
+      if (result.done) return;
 
-    let timeoutId;
-    let abortBody;
-    const readPromise = Promise.resolve().then(() => response.body.read());
-    const deadlinePromise = new Promise(resolve => {
-      const resolveTimeout = () => resolve({ deadlineExpired: true });
-      if (signal) {
-        abortBody = resolveTimeout;
-        signal.addEventListener('abort', abortBody, { once: true });
-      }
-      if (
-        bodyDeadlineAt !== null &&
-        bodyDeadlineAt !== undefined &&
-        Number.isFinite(Number(bodyDeadlineAt)) &&
-        Number(bodyDeadlineAt) > 0
-      ) {
-        timeoutId = setTimeout(
-          resolveTimeout,
-          Math.max(1, remainingDeadlineMs(bodyDeadlineAt))
-        );
-      }
-    });
-    const result = await Promise.race([readPromise, deadlinePromise]);
-    clearTimeout(timeoutId);
-    if (abortBody) signal.removeEventListener('abort', abortBody);
-    if (result.deadlineExpired) {
-      void readPromise.catch(() => {});
+      rawBytes += result.chunk.byteLength;
+      if (rawBytes > maxBytes) return rejectOversizedResponse(response, maxBytes);
+      contentHasher.update(result.chunk);
+      byteChunks.push(result.chunk);
+    }
+  };
+
+  if (signal?.aborted) abortBody();
+  else signal?.addEventListener('abort', abortBody, { once: true });
+  const timeoutId = bodyDeadlineAt ? setTimeout(abortBody, remainingDeadlineMs(bodyDeadlineAt)) : null;
+  try {
+    const failure = await Promise.race([readChunks(), deadline.promise]);
+    if (failure) return failure;
+    if (expired) {
       const error = createHttpError({
         type: 'timed_out',
         message: 'The fetch operation timed out',
         code: 'BODY_TIMEOUT'
       });
-      void Promise.resolve(response.body.cancel(error)).catch(() => {});
+      cancelResponseBody(response, error);
       return { error };
     }
-    if (result.error?.type === 'timed_out') {
-      return {
-        error: createHttpError({
-          type: 'timed_out',
-          message: result.error.message || 'The fetch operation timed out',
-          code: 'BODY_TIMEOUT'
-        })
-      };
-    }
-    if (result.error) return { error: result.error };
-    if (result.done) break;
-
-    rawBytes += result.chunk.byteLength;
-    if (rawBytes > maxBytes) {
-      return rejectOversizedResponse(response, maxBytes);
-    }
-
-    contentHasher.update(result.chunk);
-    byteChunks.push(result.chunk);
+  } finally {
+    clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', abortBody);
   }
 
   const bytes = new Uint8Array(rawBytes);

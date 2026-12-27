@@ -19,6 +19,15 @@ const rss = (encoding, title) =>
   `<rss version="2.0"><channel><title>${title}</title></channel></rss>`;
 
 describe('feed response charset decoding', () => {
+  it('decodes only the supplied Latin-1 view and preserves all byte values', () => {
+    const bytes = Uint8Array.from({ length: 258 }, (_, index) => index - 1);
+    const result = decodeResponseBytes(bytes.subarray(1, 257), {
+      'content-type': 'application/xml; charset=iso-8859-1'
+    });
+    expect(result.text).toBe(String.fromCharCode(...bytes.subarray(1, 257)));
+    expect(result.charsetSource).toBe('http');
+  });
+
   it.each([
     ['without BOM', new TextEncoder().encode(rss('UTF-8', 'Café'))],
     ['with BOM', Uint8Array.from([

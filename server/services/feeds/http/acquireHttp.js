@@ -144,13 +144,8 @@ const acquireRequest = async (request, transport) => {
   }
 
   const bodyHash = bodyResult.contentHash;
-  const bodyContent = createHttpBodyContent({
-    bytes: bodyResult.bytes,
-    text: bodyResult.text,
-    charset: bodyResult.charset,
-    charsetSource: bodyResult.charsetSource,
-    contentHash: bodyHash
-  });
+  // The reader already copied transport chunks into a private, exact-size array.
+  const bodyContent = createHttpBodyContent(bodyResult, { copyBytes: false });
   const type = request.previousContentHash === bodyHash
     ? FETCH_OUTCOMES.UNCHANGED
     : FETCH_OUTCOMES.CHANGED;

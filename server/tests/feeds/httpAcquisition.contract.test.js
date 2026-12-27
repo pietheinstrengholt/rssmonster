@@ -68,6 +68,20 @@ const withFeedPhaseTimeouts = (connectValue, bodyValue, assertion) => {
 };
 
 describe('feed HTTP acquisition contract', () => {
+  it('isolates concurrent crawl timeouts while honoring explicit environments', async () => {
+    const read = value => withCrawlConfiguration({
+      FEED_CONNECT_TIMEOUT_MS: value, FEED_BODY_TIMEOUT_MS: value * 2
+    }, async () => {
+      await Promise.resolve();
+      expect(resolveFeedBodyTimeoutMs({})).toBe(30000);
+      return createHttpRequest({ url: 'https://example.com/feed.xml' });
+    });
+    expect(await Promise.all([read(111), read(222)])).toMatchObject([
+      { connectTimeoutMs: 111, bodyTimeoutMs: 222 },
+      { connectTimeoutMs: 222, bodyTimeoutMs: 444 }
+    ]);
+  });
+
   it('separates coalesced responses by credentials and keeps authorization out of outcomes', async () => {
     const url = 'https://private.example.test/partitioned';
     const authentication = password => buildFeedRequestAuthentication(url, { authenticationType: 'basic', authenticationUsername: 'test', authenticationPassword: password });
@@ -509,10 +523,11 @@ describe('feed HTTP acquisition contract', () => {
   });
 
   it('consumes a neutral response body only once while retaining its bytes', async () => {
+    const chunk = new TextEncoder().encode('single read body');
     const read = vi.fn()
       .mockResolvedValueOnce({
         done: false,
-        chunk: new TextEncoder().encode('single read body')
+        chunk
       })
       .mockResolvedValueOnce({ done: true, chunk: null });
     const response = createHttpResponse({
@@ -527,6 +542,7 @@ describe('feed HTTP acquisition contract', () => {
     );
 
     expect(read).toHaveBeenCalledTimes(2);
+    chunk.fill(0);
     expect(outcome.bodyText).toBe('single read body');
     expect(outcome.bodyContent).toMatchObject({
       text: 'single read body',

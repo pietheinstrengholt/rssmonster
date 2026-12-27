@@ -53,6 +53,62 @@ afterEach(() => {
 });
 
 describe('neutral response body reader', () => {
+  it('keeps the original deadline across chunks and cancels a stalled read once', async () => {
+    vi.useFakeTimers();
+    try {
+      const read = vi.fn()
+        .mockImplementationOnce(() => new Promise(resolve => {
+          setTimeout(() => resolve({ chunk: Uint8Array.of(65) }), 75);
+        }))
+        .mockImplementationOnce(() => new Promise(() => {}));
+      const cancel = vi.fn();
+      const pending = readResponseText({ body: { read, cancel } }, {
+        timeoutMs: 200, deadlineAt: Date.now() + 100
+      });
+      await vi.advanceTimersByTimeAsync(99);
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(cancel).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await pending).error).toMatchObject({ type: 'timed_out', code: 'BODY_TIMEOUT' });
+      expect(cancel).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('uses one cancellation listener for a fragmented response and removes it after completion', async () => {
+    const controller = new AbortController();
+    const add = vi.spyOn(controller.signal, 'addEventListener');
+    const remove = vi.spyOn(controller.signal, 'removeEventListener');
+    const bytes = new TextEncoder().encode('split € and 🐈');
+    const chunks = Array.from(bytes, byte => Uint8Array.of(byte));
+    const result = await readResponseText(responseWithChunks({ chunks }), {
+      signal: controller.signal, timeoutMs: 2000
+    });
+    expect(result.text).toBe('split € and 🐈');
+    expect(result.bytes).toEqual(bytes);
+    expect(add).toHaveBeenCalledOnce();
+    expect(remove).toHaveBeenCalledWith('abort', add.mock.calls[0][1]);
+  });
+
+  it('stops reading after cancellation even if a pending chunk arrives later', async () => {
+    const controller = new AbortController();
+    const pending = Promise.withResolvers();
+    const read = vi.fn().mockResolvedValueOnce({ chunk: Uint8Array.of(65) })
+      .mockImplementationOnce(() => {
+        controller.abort();
+        return pending.promise;
+      }).mockResolvedValue({ done: true });
+    const cancel = vi.fn();
+    const result = await readResponseText({ body: { read, cancel } }, { signal: controller.signal });
+    expect(result.error).toMatchObject({ type: 'timed_out', code: 'BODY_TIMEOUT' });
+    pending.resolve({ chunk: Uint8Array.of(66) });
+    await pending.promise;
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it('reads valid bodies and honors configuration', async () => {
     process.env.FEED_RESPONSE_MAX_BYTES = '12';
     const response = responseWithChunks({

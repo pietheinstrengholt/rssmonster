@@ -1,4 +1,4 @@
-import { getCrawlEnvironment } from '../../../config/crawlSettings.js';
+import { getCrawlSetting } from '../../../config/crawlSettings.js';
 // Defines the HTTP-client-independent contracts used by feed acquisition.
 
 export const FETCH_OUTCOMES = Object.freeze({
@@ -27,16 +27,16 @@ const resolvePositiveTimeoutMs = (value, fallback) => {
 };
 
 // Resolves the connection phase timeout used by the guarded HTTP connector.
-export const resolveFeedConnectTimeoutMs = (environment = getCrawlEnvironment()) =>
+export const resolveFeedConnectTimeoutMs = environment =>
   resolvePositiveTimeoutMs(
-    environment.FEED_CONNECT_TIMEOUT_MS,
+    getCrawlSetting('FEED_CONNECT_TIMEOUT_MS', environment),
     DEFAULT_FEED_CONNECT_TIMEOUT_MS
   );
 
 // Resolves the absolute response-body download timeout after headers arrive.
-export const resolveFeedBodyTimeoutMs = (environment = getCrawlEnvironment()) =>
+export const resolveFeedBodyTimeoutMs = environment =>
   resolvePositiveTimeoutMs(
-    environment.FEED_BODY_TIMEOUT_MS,
+    getCrawlSetting('FEED_BODY_TIMEOUT_MS', environment),
     DEFAULT_FEED_BODY_TIMEOUT_MS
   );
 
@@ -96,8 +96,8 @@ export const createHttpBodyContent = ({
   charset,
   charsetSource,
   contentHash
-}) => Object.freeze({
-  bytes: Uint8Array.from(bytes || []),
+}, { copyBytes = true } = {}) => Object.freeze({
+  bytes: copyBytes ? Uint8Array.from(bytes || []) : bytes,
   text: String(text || ''),
   charset,
   charsetSource,

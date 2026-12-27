@@ -94,9 +94,7 @@ const xmlDeclarationPrefix = (bytes, inferredUtf16) => {
       return '';
     }
   }
-  let text = '';
-  for (const byte of prefix) text += String.fromCharCode(byte);
-  return text;
+  return decodeIso88591(prefix);
 };
 
 // Extracts a charset only from a syntactically plausible XML declaration.
@@ -113,15 +111,8 @@ export const extractXmlDeclarationCharset = (bytes, inferredUtf16 = null) => {
 };
 
 // Decodes ISO-8859-1 without WHATWG's implicit Windows-1252 remapping.
-const decodeIso88591 = bytes => {
-  const parts = [];
-  const chunkSize = 8192;
-  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
-    const chunk = bytes.subarray(offset, offset + chunkSize);
-    parts.push(String.fromCharCode(...chunk));
-  }
-  return parts.join('');
-};
+const decodeIso88591 = bytes =>
+  Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1');
 
 // Decodes one supported charset without replacement characters on malformed Unicode input.
 const decodeWithCharset = (bytes, charset) => {
@@ -145,7 +136,7 @@ export const decodeResponseBytes = (bytesInput, headers = {}) => {
   const withoutBom = bom ? bytes.subarray(bom.length) : bytes;
   const inferredUtf16 = inferUtf16ByteOrder(withoutBom);
   const httpCharset = extractHttpCharset(headers['content-type']);
-  const xmlCharset = extractXmlDeclarationCharset(withoutBom, inferredUtf16);
+  const xmlCharset = bom || httpCharset ? null : extractXmlDeclarationCharset(withoutBom, inferredUtf16);
 
   let charset;
   let source;

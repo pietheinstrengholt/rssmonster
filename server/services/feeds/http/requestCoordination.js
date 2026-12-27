@@ -1,4 +1,4 @@
-import { getCrawlEnvironment } from '../../../config/crawlSettings.js';
+import { getCrawlSetting } from '../../../config/crawlSettings.js';
 // Coordinates publisher requests by canonical URL and origin-wide capacity.
 
 // Produces one stable HTTP URL without a fragment for request identity.
@@ -230,10 +230,9 @@ export const createRequestCoalescer = () => {
 
 export const originRequestPolicy = createOriginRequestPolicy({
   getLimits: () => {
-    const environment = getCrawlEnvironment();
-    const spacing = Number.parseInt(environment.FEED_ORIGIN_MIN_SPACING_MS, 10);
+    const spacing = Number.parseInt(getCrawlSetting('FEED_ORIGIN_MIN_SPACING_MS'), 10);
     return {
-      maxConcurrency: Number.parseInt(environment.FEED_ORIGIN_MAX_CONCURRENCY, 10) || 2,
+      maxConcurrency: Number.parseInt(getCrawlSetting('FEED_ORIGIN_MAX_CONCURRENCY'), 10) || 2,
       minSpacingMs: Number.isInteger(spacing) && spacing >= 0 ? spacing : 250
     };
   }
