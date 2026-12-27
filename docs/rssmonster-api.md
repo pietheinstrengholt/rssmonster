@@ -293,6 +293,13 @@ object. Fetch `/api/manager/overview-counts` with the current grouping to get
 fresh totals. Daily Briefing always counts grouped Events, even when Unread
 shows individual Articles.
 
+The two overview POST endpoints share per-account counts for up to 15 seconds
+for each grouping and developing Event selection. The server checks the account's
+database revision on each overview POST request. Count changes take effect on
+commit, and the cache expires early at Daily Briefing publication boundaries.
+The full overview still fetches current Category and Feed metadata. Smart Folder
+counts are separate.
+
 The stream covers Article read, saved, opened-original and deletion actions
 handled by the same server process. It sends no Article IDs or account data.
 Connections end after 15 minutes or at session expiry, whichever comes first.

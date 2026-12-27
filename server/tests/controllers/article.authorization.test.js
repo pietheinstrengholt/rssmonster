@@ -959,6 +959,85 @@ describe('article ownership authorization', () => {
     expect(multipleSourcesResponse.body.categories[0].feeds[0].briefingCount).toBe(0);
   });
 
+  it('shares overview counts across requests only for the same account and selection', async () => {
+    const owner = await createUser(uniqueName('counts-owner'));
+    const other = await createUser(uniqueName('counts-other'));
+    const { article } = await createArticleFor(owner);
+    const counts = async (user, body = {}, endpoint = 'overview-counts') => (await request(app)
+      .post('/api/manager/' + endpoint).set('Authorization', authHeaderFor(user)).send(body).expect(200)).body;
+    const aggregate = vi.spyOn(Feed, 'findAll');
+    const [first, second] = await Promise.all([counts(owner), counts(owner)]);
+    expect(first.unreadCount).toBe(1);
+    expect(second).toEqual(first);
+    expect((await counts(owner, {}, 'overview')).unreadCount).toBe(1);
+    expect(aggregate).toHaveBeenCalledTimes(1);
+
+    expect((await counts(other)).unreadCount).toBe(0);
+    await createArticleFor(other);
+    expect((await counts(other)).unreadCount).toBe(1);
+    expect(await counts(owner)).toEqual(first);
+    expect(aggregate).toHaveBeenCalledTimes(3);
+    await counts(owner, { grouping: 'event' });
+    await counts(owner, { grouping: 'event', includeDevelopingEvents: true });
+    expect(aggregate).toHaveBeenCalledTimes(5);
+
+    await article.update({ status: 'read', savedInd: 1 });
+    expect(await counts(owner)).toMatchObject({ unreadCount: 0, readCount: 1, savedCount: 1 });
+    await article.destroy();
+    expect((await counts(owner)).total).toBe(0);
+  });
+
+  it('expires overview counts when Articles enter or leave the Briefing window without writes', async () => {
+    const owner = await createUser(uniqueName('counts-clock'));
+    const { article, feed } = await createArticleFor(owner);
+    const now = Date.now();
+    await article.update({ hotInd: 1, publishedAt: new Date(now - 7 * 86400000 + 2000) });
+    await Article.create({ userId: owner.id, feedId: feed.id, title: 'Future', hotInd: 1, publishedAt: new Date(now + 4000) });
+    const counts = async () => (await request(app).post('/api/manager/overview-counts')
+      .set('Authorization', authHeaderFor(owner)).send({}).expect(200)).body;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(now);
+      expect((await counts()).briefingCount).toBe(1);
+      vi.setSystemTime(now + 3000);
+      expect((await counts()).briefingCount).toBe(0);
+      vi.setSystemTime(now + 4000);
+      expect((await counts()).briefingCount).toBe(1);
+      const aggregate = vi.spyOn(Feed, 'findAll');
+      vi.setSystemTime(now + 20000);
+      expect((await counts()).briefingCount).toBe(1);
+      expect(aggregate).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps counts through rollback and observations, then refreshes on committed SQL and Feed moves', async () => {
+    const owner = await createUser(uniqueName('counts-transaction'));
+    const { feed, article } = await createArticleFor(owner);
+    const category = await Category.create({ userId: owner.id, name: 'Moved', categoryOrder: 2 });
+    const read = async () => (await request(app).post('/api/manager/overview-counts')
+      .set('Authorization', authHeaderFor(owner)).send({}).expect(200)).body;
+    const aggregate = vi.spyOn(Feed, 'findAll');
+    const first = await read();
+    const update = transaction => sequelize.query('UPDATE articles SET "filteredInd" = true WHERE id = $1',
+      { bind: [article.id], transaction });
+    const transaction = await sequelize.transaction();
+    try {
+      await update(transaction);
+      expect(await read()).toEqual(first);
+    } finally {
+      await transaction.rollback();
+    }
+    await article.update({ firstSeen: new Date() });
+    expect(await read()).toEqual(first);
+    expect(aggregate).toHaveBeenCalledOnce();
+    await feed.update({ categoryId: category.id });
+    expect((await read()).categories[0].id).toBe(category.id);
+    await update();
+    expect((await read()).total).toBe(0);
+  });
+
   // Verifies grouped counts use the unread developing pointer selected by the article list.
   it('manager overview counts the developing event article when enabled', async () => {
     const owner = await createUser(uniqueName('manager-developing-owner'));

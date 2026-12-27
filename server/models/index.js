@@ -25,6 +25,7 @@ sequelize.afterConnect(connection => {
 
 // ---- Import model factories ----
 import UserModel from './user.js';
+import OverviewRevisionModel from './overviewRevision.js';
 import OidcIdentityModel from './oidcIdentity.js';
 import OidcTransactionModel from './oidcTransaction.js';
 import CategoryModel from './category.js';
@@ -62,6 +63,7 @@ import WebhookDeliveryModel from './webhookDelivery.js';
 
 // ---- Initialize models ----
 const User = UserModel(sequelize);
+const OverviewRevision = OverviewRevisionModel(sequelize);
 const OidcIdentity = OidcIdentityModel(sequelize);
 const OidcTransaction = OidcTransactionModel(sequelize);
 const Category = CategoryModel(sequelize);
@@ -323,6 +325,7 @@ export default {
   sequelize,
   Sequelize,
   User,
+  OverviewRevision,
   OidcIdentity,
   OidcTransaction,
   Category,

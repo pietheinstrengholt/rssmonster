@@ -81,6 +81,7 @@ import errorController from "./controllers/error.js";
 // --------------------
 const app = express();
 app.locals.evidenceVectors = new Map();
+app.locals.overviewCounts = new Map();
 
 app.set('trust proxy', getTrustProxySetting());
 
@@ -231,6 +232,7 @@ export const startCacheRefresh = () => {
 
   cacheRefreshInterval = setInterval(() => {
     app.locals.evidenceVectors.clear();
+    app.locals.overviewCounts.clear();
     hotlink.clearCache().catch(err => {
       console.error('Error clearing hotlink cache:', err);
     });

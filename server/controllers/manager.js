@@ -160,6 +160,12 @@ const loadBriefingCountConfig = async (userId, includeDevelopingEvents) => {
       briefingPublishedFrom: formatDatabaseTimestamp(briefingPublishedFrom),
       briefingPublishedTo: formatDatabaseTimestamp(briefingPublishedTo)
     },
+    // A future publication enters the window and an older one leaves without a write.
+    nextChangeSql: `LEAST(
+      MIN(articles."publishedAt") FILTER (WHERE articles."publishedAt" > :briefingPublishedTo),
+      MIN(articles."publishedAt") FILTER (WHERE articles."publishedAt" >= :briefingPublishedFrom)
+        + INTERVAL '${briefingWindowDays * 24} hours'
+    )`,
     countSql: `COUNT(CASE WHEN
       articles."publishedAt" >= :briefingPublishedFrom
       AND articles."publishedAt" <= :briefingPublishedTo
@@ -209,6 +215,7 @@ const loadGroupedFeedCounts = (baseWhere, briefingConfig, grouping, includeDevel
       'categoryId',
       ['id', 'feedId'],
       [Sequelize.literal(briefingConfig.countSql), 'briefingCount'],
+      [Sequelize.literal(briefingConfig.nextChangeSql), 'nextChange'],
       [count("articles.status = 'unread'"), 'unreadCount'],
       [count("articles.status = 'read'"), 'readCount'],
       [count('articles."savedInd" = 1'), 'savedCount'],
@@ -220,6 +227,44 @@ const loadGroupedFeedCounts = (baseWhere, briefingConfig, grouping, includeDevel
     order: ['id'],
     raw: true
   });
+};
+
+const loadCounts = async (userId, grouping, developing) => {
+  const [scope, config] = await Promise.all([
+    buildVisibleArticleWhere(userId),
+    loadBriefingCountConfig(userId, developing)
+  ]);
+  const grouped = await loadGroupedFeedCounts(scope, config, grouping, developing);
+  return { grouped, totals: buildOverviewTotals(grouped, config) };
+};
+
+// Only share counts. The full overview always loads fresh Feed and Category metadata.
+const overviewCounts = async req => {
+  const { userId, accountKey } = req.userData;
+  const grouping = req.body?.grouping === 'event' ? 'event' : 'none';
+  const developing = req.body?.includeDevelopingEvents === true;
+  const account = await db.OverviewRevision.findByPk(userId, { raw: true });
+  if (!account) return loadCounts(userId, grouping, developing);
+  const cache = req.app.locals.overviewCounts;
+  const key = `${userId}:${accountKey}:${grouping}:${developing}`;
+  const entry = cache.get(key);
+  const now = Date.now();
+  if (entry && entry.revision === account.revision && entry.expires > now) return entry.result;
+
+  // Share in-flight work without letting a failed request evict a newer entry.
+  const result = loadCounts(userId, grouping, developing);
+  cache.delete(key);
+  if (cache.size >= 256) cache.delete(cache.keys().next().value);
+  const pending = { revision: account.revision, expires: now + 15000, result };
+  cache.set(key, pending);
+  result.then(({ grouped }) => {
+    for (const row of grouped) {
+      if (row.nextChange) pending.expires = Math.min(pending.expires, new Date(row.nextChange).getTime());
+    }
+  }, () => {
+    if (cache.get(key) === pending) cache.delete(key);
+  });
+  return result;
 };
 
 const mergeCountsIntoStructure = (categories, groupedRows) => {
@@ -320,14 +365,7 @@ export const getOverviewCounts = async (req, res, _next) => {
   }
 
   try {
-    const grouping = String(req.body?.grouping || 'none');
-    const includeDevelopingEvents = req.body?.includeDevelopingEvents === true;
-    const [baseWhere, briefingConfig] = await Promise.all([
-      buildVisibleArticleWhere(userId),
-      loadBriefingCountConfig(userId, includeDevelopingEvents)
-    ]);
-    const grouped = await loadGroupedFeedCounts(baseWhere, briefingConfig, grouping, includeDevelopingEvents);
-    const totals = buildOverviewTotals(grouped, briefingConfig);
+    const { grouped, totals } = await overviewCounts(req);
 
     return res.status(200).json({
       total: totals.unreadCount + totals.readCount,
@@ -349,16 +387,11 @@ export const getOverview = async (req, res, _next) => {
   }
 
   try {
-    const grouping = String(req.body?.grouping || 'none');
-    const includeDevelopingEvents = req.body?.includeDevelopingEvents === true;
-    const [baseWhere, categoriesRaw, briefingConfig] = await Promise.all([
-      buildVisibleArticleWhere(userId),
+    const [categoriesRaw, { grouped, totals }] = await Promise.all([
       loadCategoriesStructure(userId),
-      loadBriefingCountConfig(userId, includeDevelopingEvents)
+      overviewCounts(req)
     ]);
     const categories = buildCategoriesStructure(categoriesRaw);
-    const grouped = await loadGroupedFeedCounts(baseWhere, briefingConfig, grouping, includeDevelopingEvents);
-    const totals = buildOverviewTotals(grouped, briefingConfig);
 
     mergeCountsIntoStructure(categories, grouped);
 
