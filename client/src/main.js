@@ -4,7 +4,9 @@ import { createPinia } from 'pinia'
 import './assets/scss/global.scss'
 import './assets/styles/theme.css'
 import { applyTheme, getPreferredTheme } from './services/theme.js'
+import { installPreloadRecovery } from './services/preloadRecovery.js'
 
+installPreloadRecovery()
 applyTheme(getPreferredTheme())
 
 import BootstrapIcon from './components/shared/BootstrapIcon.vue'
