@@ -147,5 +147,5 @@ export async function session(t, { offline = false, clock = false, size = 24, gr
     return article.id;
   }
   const receipts = () => db.ArticleSyncAction.count({ where: { userId } });
-  return { page, peer, api, rows, receipts, arrive, feeds, folders, grouping, sort, articles };
+  return { page, peer, api, rows, receipts, arrive, feeds, folders, grouping, sort, articles, event };
 }

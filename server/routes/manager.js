@@ -1,9 +1,11 @@
 import express from 'express';
+import { streamOverviewEvents } from '../controllers/overviewEvents.js';
 import managerController from '../controllers/manager.js';
 import userMiddleware from "../middleware/users.js";
 
 export const router = express.Router();
 
+router.get('/overview-events', userMiddleware.isLoggedIn, streamOverviewEvents);
 // POST /api/manager/overview
 router.post('/overview', userMiddleware.isLoggedIn, managerController.getOverview);
 // GET /api/manager/overview-lite

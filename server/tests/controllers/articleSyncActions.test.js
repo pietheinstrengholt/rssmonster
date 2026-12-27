@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
@@ -15,11 +16,49 @@ const fixture = async () => {
   const article = await db.Article.create({ userId: user.id, feedId: feed.id, title: 'Offline article', publishedAt: new Date() });
   const token = jwt.sign({ userId: user.id, accountKey: user.accountKey }, getJwtSecret());
   const post = actions => request(app).post('/api/articles/sync-actions').set('Authorization', `Bearer ${token}`).send({ actions, accountKey: user.accountKey });
-  return { user, article, feed, post };
+  return { user, article, feed, post, token };
 };
 const action = (article, kind = 'set-status', value = 'read') => ({ actionId: randomUUID(), articleId: article.id, kind, value });
 
 describe('receipt-backed article synchronization', () => {
+  it('streams count invalidations only for the authenticated account after successful writes', async () => {
+    const owner = await fixture();
+    const other = await fixture();
+    const path = '/api/manager/overview-events';
+    await request(app).get(path).expect(401);
+    const server = app.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const controller = new AbortController();
+    try {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}${path}`, {
+        headers: { Authorization: `Bearer ${owner.token}` },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)])
+      });
+      expect(response.headers.get('content-type')).toContain('text/event-stream');
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+      const next = reader.read();
+      const assignment = action(owner.article, 'set-saved', true);
+      await other.post([action(other.article)]).expect(200);
+      await owner.post([action(other.article)]).expect(200);
+      await owner.post([action(owner.article, 'set-status', 'unread')]).expect(200);
+      expect(await Promise.race([next, Promise.resolve('quiet')])).toBe('quiet');
+      await owner.post([assignment]).expect(200);
+      expect((await next).value).toBe('event: counts-changed\ndata: {}\n\n');
+
+      const bulk = reader.read();
+      await owner.post([assignment]).expect(200);
+      await owner.post([]).expect(400);
+      expect(await Promise.race([bulk, Promise.resolve('quiet')])).toBe('quiet');
+      await request(app).post('/api/articles/markasread').set('Authorization', `Bearer ${owner.token}`)
+        .send({ articleIds: [owner.article.id] }).expect(200);
+      expect((await bulk).value).toBe('event: counts-changed\ndata: {}\n\n');
+    } finally {
+      controller.abort();
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
   it('rejects legacy and replaced accounts even with the same signed numeric ID', async () => {
     const { user, article } = await fixture();
     for (const accountKey of [undefined, randomUUID()]) {

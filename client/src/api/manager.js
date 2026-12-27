@@ -1,6 +1,10 @@
 // client/src/api/manager.js
-import api from './client';
+import api, { API_BASE_URL } from './client';
+import { openAuthenticatedEvents } from './authenticatedEvents.js';
 import { requestCounts } from '../services/countRequests.js';
+
+export const subscribeToOverview = token =>
+  openAuthenticatedEvents(`${API_BASE_URL}/manager/overview-events`, `Bearer ${token}`);
 
 // This function limits overview requests to the filters consumed by manager endpoints.
 const overviewCountFilters = currentSelection => ({

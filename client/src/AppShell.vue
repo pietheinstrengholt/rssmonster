@@ -352,6 +352,7 @@ import { useFeedRefreshStore } from './store/feedRefresh.js';
 import { applyTheme, getPreferredTheme, setThemeMode, subscribeToSystemTheme } from './services/theme.js';
 import { ACTION_ERROR_EVENT, ACTION_SUCCESS_EVENT } from './services/actionNotifications.js';
 import { CONNECTIVITY_ERROR_EVENT } from './api/client.js';
+import { subscribeToOverview } from './api/manager.js';
 import { useMediaQuery } from './composables/useMediaQuery.js';
 import { useShellMode } from './composables/useShellMode.js';
 import { SHELL_MODE } from './config/responsiveLayout.js';
@@ -375,6 +376,28 @@ const sessionGuard = shell => {
   const token = shell.authStore?.token;
   const sessionId = shell.authStore?.sessionRequestId;
   return () => !shell.isUnmounting && shell.authStore?.token === token && shell.authStore?.sessionRequestId === sessionId;
+};
+
+const refreshOverviewCounts = async shell => {
+  clearTimeout(shell.overviewRefreshTimer);
+  shell.overviewRefreshTimer = null;
+  if (shell.isUnmounting || shell.connectivityStatus || !shell.overviewStore?.hasOverviewCounts ||
+      shell.offlineReadingStore?.readOnly || navigator.onLine === false) return;
+  const isCurrent = sessionGuard(shell);
+  const previous = shell.overviewStore.unreadCount;
+  const refreshed = await shell.overviewStore.fetchOverviewCounts({ background: true, checkArrivals: false, checkFolders: true });
+  // A push may have changed the icon even when the page count stays the same.
+  if (refreshed && isCurrent() && typeof navigator.setAppBadge === 'function' && previous === shell.overviewStore.unreadCount) await shell.setBadge(previous);
+};
+
+// A restored page can fire several return signals. Don't postpone the periodic poll.
+const scheduleOverviewRefresh = shell => {
+  if (shell.overviewRefreshTimer != null) return;
+  const isCurrent = sessionGuard(shell);
+  shell.overviewRefreshTimer = setTimeout(() => {
+    shell.overviewRefreshTimer = null;
+    if (isCurrent()) void refreshOverviewCounts(shell);
+  }, 150);
 };
 
 // This function identifies request timeouts that should preserve the current online state.
@@ -462,6 +485,8 @@ export default {
       mobileToolbarHidden: false,
       isUnmounting: false,
       overviewIntervalId: null,
+      overviewRefreshTimer: null,
+      overviewEvents: null,
       overviewLoaded: false,
       onboardingRequired: null,
       onboardingCompleting: false,
@@ -645,6 +670,9 @@ export default {
       window.addEventListener(OFFLINE_STATE_EVENT, this.handleOfflineStateChange);
       window.addEventListener(OFFLINE_SESSION_EVENT, this.handleOfflineSessionChange);
       window.addEventListener('orientationchange', this.handleOrientationChange);
+      window.addEventListener('focus', this.handleOverviewReturn);
+      window.addEventListener('pagehide', this.closeOverviewEvents);
+      window.addEventListener('pageshow', this.handleOverviewReturn);
       document.addEventListener('visibilitychange', this.handleOverviewVisibilityChange);
     },
     // This function removes the browser listeners owned by the app shell.
@@ -658,7 +686,27 @@ export default {
       window.removeEventListener(OFFLINE_STATE_EVENT, this.handleOfflineStateChange);
       window.removeEventListener(OFFLINE_SESSION_EVENT, this.handleOfflineSessionChange);
       window.removeEventListener('orientationchange', this.handleOrientationChange);
+      window.removeEventListener('focus', this.handleOverviewReturn);
+      window.removeEventListener('pagehide', this.closeOverviewEvents);
+      window.removeEventListener('pageshow', this.handleOverviewReturn);
       document.removeEventListener('visibilitychange', this.handleOverviewVisibilityChange);
+    },
+    openOverviewEvents() {
+      if (this.overviewEvents || !this.authStore?.token || this.offlineReadingStore?.readOnly ||
+          this.isUnmounting || this.connectivityStatus || navigator.onLine === false) return;
+      const isCurrent = sessionGuard(this);
+      const events = subscribeToOverview(this.authStore.token);
+      this.overviewEvents = events;
+      const refresh = () => {
+        if (isCurrent()) scheduleOverviewRefresh(this);
+      };
+      events.addEventListener('counts-changed', refresh);
+      // The initial overview loads separately. Reconcile changes missed while disconnected.
+      events.onerror = () => { events.onopen = refresh; };
+    },
+    closeOverviewEvents() {
+      this.overviewEvents?.close();
+      this.overviewEvents = null;
     },
     // This function starts overview polling once per app shell instance.
     startOverviewPolling() {
@@ -668,6 +716,7 @@ export default {
         this.isUnmounting
       ) return;
 
+      this.openOverviewEvents();
       this.overviewIntervalId = setInterval(() => {
         void this.offlineReadingStore?.synchronize();
         this.getOverview(false);
@@ -684,19 +733,24 @@ export default {
       }
       if (!document.hidden) void this.offlineReadingStore?.synchronize();
       if (this.overviewIntervalId !== null) {
-        this.stopOverviewPolling();
+        clearInterval(this.overviewIntervalId);
+        this.overviewIntervalId = null;
         this.startOverviewPolling();
       }
-      if (!document.hidden && this.overviewStore?.hasOverviewCounts && !this.offlineReadingStore?.readOnly &&
-          navigator.onLine !== false) {
-        const previous = this.overviewStore.unreadCount;
-        const refreshed = await this.overviewStore.fetchOverviewCounts({ background: true, checkArrivals: false, checkFolders: true });
-        // A push may have changed the icon even when the page count stays the same.
-        if (refreshed && !this.isUnmounting && typeof navigator.setAppBadge === 'function' && previous === this.overviewStore.unreadCount) await this.setBadge(previous);
-      }
+      if (!document.hidden) return refreshOverviewCounts(this);
+    },
+    handleOverviewReturn(event) {
+      if (event.type === 'pageshow' && !event.persisted) return;
+      if (this.overviewIntervalId !== null) this.openOverviewEvents();
+      if (document.hidden) return;
+      if (this.connectivityStatus) return this.handleOverviewVisibilityChange();
+      scheduleOverviewRefresh(this);
     },
     // This function stops overview polling for the app shell instance.
     stopOverviewPolling() {
+      this.closeOverviewEvents();
+      clearTimeout(this.overviewRefreshTimer);
+      this.overviewRefreshTimer = null;
       if (this.overviewIntervalId === null) return;
 
       clearInterval(this.overviewIntervalId);

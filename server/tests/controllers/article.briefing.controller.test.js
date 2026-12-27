@@ -517,6 +517,29 @@ describe('GET /api/articles/briefing', () => {
     expect(unreadResponse.body).toHaveProperty('morningSummary.items');
   });
 
+  it.each(['overview', 'overview-counts'])('keeps %s Briefing grouped across ungrouped unread Articles', async endpoint => {
+    const preference = await BriefingPreference.create({
+      userId: fixture.owner.id, selectionPeriod: '24h', includeOnlyUnreadArticles: true
+    });
+    try {
+      const auth = authHeaderFor(fixture.owner);
+      const list = await request(app).get('/api/articles').set('Authorization', auth)
+        .query({ status: 'briefing', grouping: 'none', persistSettings: false }).expect(200);
+      const { body } = await request(app).post(`/api/manager/${endpoint}`).set('Authorization', auth)
+        .send({ grouping: 'none' }).expect(200);
+
+      expect(list.body.itemIds).toHaveLength(4);
+      expect(body.unreadCount).toBe(6);
+      expect(body.briefingCount).toBe(list.body.itemIds.length);
+      expect(body.categories[0].briefingCount).toBe(4);
+      // The second Feed has a recent unread member whose representative is outside the window.
+      expect(body.categories[0].feeds.find(feed => feed.id === fixture.feeds.secondFeed.id))
+        .toMatchObject({ unreadCount: 1, briefingCount: 0 });
+    } finally {
+      await preference.destroy();
+    }
+  });
+
   it.each([
     ['showOnlyInterestMatchedArticles', 6, 5],
     ['showOnlyDevelopingEventArticles', 1, 1]

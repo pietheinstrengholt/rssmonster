@@ -47,7 +47,9 @@ export async function check(s, read = [], saved = [], opened = []) {
     };
   }
   const expected = totals(displayed);
-  const badges = { 'Daily briefing': expected.unreadCount, Unread: expected.unreadCount, Read: expected.readCount, Saved: expected.savedCount,
+  // The second fixture Article shares the first Article's Event even in ungrouped Unread.
+  const briefingCount = totals(displayed.filter(a => !s.event || a !== articles[1])).unreadCount;
+  const badges = { 'Daily briefing': briefingCount, Unread: expected.unreadCount, Read: expected.readCount, Saved: expected.savedCount,
     Hot: expected.hotCount, 'Opened originals': expected.openedOriginalCount };
   const folderCounts = folders.map(folder => {
     const n = displayed.filter(a => !read.includes(a.id) && a.title.includes(folder.name)).length;
@@ -80,7 +82,7 @@ export async function check(s, read = [], saved = [], opened = []) {
     for (const key of Object.keys(counts)) assert.equal(actual[key], counts[key], key);
   };
   verify(snapshot, expected);
-  assert.equal(snapshot.briefingCount, expected.unreadCount);
+  assert.equal(snapshot.briefingCount, briefingCount);
   for (const [i, feed] of feeds.entries()) {
     const category = snapshot.categories.find(c => c.id === feed.categoryId);
     verify(category, feedCounts[i]);

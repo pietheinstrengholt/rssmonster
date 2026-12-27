@@ -72,6 +72,7 @@ import briefingRoutes from "./routes/briefing.js";
 import pushRoutes from "./routes/push.js";
 
 // Controller
+import { closeOverviewStreams } from './controllers/overviewEvents.js';
 import errorController from "./controllers/error.js";
 
 // --------------------
@@ -209,6 +210,7 @@ export const startServer = async ({
 
 export const stopServer = server => new Promise((resolve, reject) => {
   if (!server?.listening) return resolve();
+  closeOverviewStreams(server);
   server.close(error => error ? reject(error) : resolve());
 });
 

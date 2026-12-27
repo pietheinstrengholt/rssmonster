@@ -24,6 +24,9 @@ const createLifecycleContext = () => {
   context.removeGlobalListeners = () => AppShell.methods.removeGlobalListeners.call(context);
   context.startOverviewPolling = () => AppShell.methods.startOverviewPolling.call(context);
   context.handleOverviewVisibilityChange = () => AppShell.methods.handleOverviewVisibilityChange.call(context);
+  context.handleOverviewReturn = event => AppShell.methods.handleOverviewReturn.call(context, event);
+  context.closeOverviewEvents = () => AppShell.methods.closeOverviewEvents.call(context);
+  context.openOverviewEvents = () => AppShell.methods.openOverviewEvents.call(context);
   context.stopOverviewPolling = () => AppShell.methods.stopOverviewPolling.call(context);
 
   return context;
@@ -168,6 +171,94 @@ describe('AppShell lifecycle', () => {
     expect(context.overviewStore.fetchOverviewCounts).toHaveBeenCalledWith({
       background: true, checkArrivals: false, checkFolders: true
     });
+  });
+
+  it('coalesces focus and page restoration without postponing the regular poll', async () => {
+    const context = createLifecycleContext();
+    context.overviewStore = { hasOverviewCounts: true, fetchOverviewCounts: vi.fn(), pollSmartFolderCounts: vi.fn() };
+    AppShell.methods.registerGlobalListeners.call(context);
+    context.startOverviewPolling();
+    vi.advanceTimersByTime(59000);
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(context.overviewStore.fetchOverviewCounts).toHaveBeenCalledOnce();
+    expect(context.getOverview).toHaveBeenCalledOnce();
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(context.overviewStore.fetchOverviewCounts).toHaveBeenCalledTimes(2);
+    context.removeGlobalListeners();
+    context.stopOverviewPolling();
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(context.overviewStore.fetchOverviewCounts).toHaveBeenCalledTimes(2);
+  });
+
+  it('catches up after an initial stream outage and reopens after page restoration', async () => {
+    const context = createLifecycleContext();
+    context.authStore = { token: 'test-session' };
+    const refresh = vi.fn();
+    context.overviewStore = { hasOverviewCounts: true, fetchOverviewCounts: refresh };
+    const connect = vi.fn(async () => ({ ok: true, body: new ReadableStream() }))
+      .mockResolvedValueOnce({ ok: false, status: 503 });
+    vi.stubGlobal('fetch', connect);
+    AppShell.methods.registerGlobalListeners.call(context);
+    try {
+      context.startOverviewPolling();
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(refresh).toHaveBeenCalledOnce();
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+      expect(connect.mock.calls.at(-1)[1].signal.aborted).toBe(true);
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+      await vi.advanceTimersByTimeAsync(500);
+      expect(connect).toHaveBeenCalledTimes(3);
+      expect(refresh).toHaveBeenCalledTimes(2);
+      context.authStore.token = 'different-session';
+      window.dispatchEvent(new Event('focus'));
+      context.authStore.token = null;
+      await vi.advanceTimersByTimeAsync(500);
+      expect(refresh).toHaveBeenCalledTimes(2);
+    } finally {
+      context.removeGlobalListeners();
+      context.stopOverviewPolling();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('refreshes on streamed changes and reconnect, falls back to polling and stops on teardown', async () => {
+    const context = createLifecycleContext();
+    context.authStore = { token: 'test-session' };
+    const refresh = vi.fn();
+    context.overviewStore = { hasOverviewCounts: true, fetchOverviewCounts: refresh, pollSmartFolderCounts: vi.fn() };
+    let stream;
+    const connect = vi.fn(async () => ({
+      ok: true, body: new ReadableStream({ start(controller) { stream = controller; } })
+    }));
+    vi.stubGlobal('fetch', connect);
+    try {
+      context.startOverviewPolling();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(connect).toHaveBeenCalledWith(expect.stringMatching(/\/manager\/overview-events$/), expect.objectContaining({
+        headers: { Accept: 'text/event-stream', Authorization: 'Bearer test-session' }
+      }));
+      stream.enqueue(new TextEncoder().encode('event: counts-changed\ndata: {}\n\n'.repeat(2)));
+      await vi.advanceTimersByTimeAsync(300);
+      expect(refresh).toHaveBeenCalledOnce();
+      stream.close();
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(connect).toHaveBeenCalledTimes(2);
+      expect(refresh).toHaveBeenCalledTimes(2);
+      connect.mockResolvedValue({ ok: false, status: 401 });
+      stream.close();
+      await vi.advanceTimersByTimeAsync(60000);
+      expect(connect).toHaveBeenCalledTimes(3);
+      expect(context.getOverview).toHaveBeenCalledOnce();
+      context.stopOverviewPolling();
+      expect(connect.mock.calls.at(-1)[1].signal.aborted).toBe(true);
+    } finally {
+      context.stopOverviewPolling();
+      vi.unstubAllGlobals();
+    }
   });
 
   it('checks for stale Smart Folder counts on online overview polls only', () => {

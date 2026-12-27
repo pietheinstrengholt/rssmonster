@@ -258,6 +258,7 @@ normal API session. See [Account and Email]({% link account.md %}).
 | `POST` | `/api/manager/overview` | Get the subscription-management overview |
 | `GET` | `/api/manager/overview-lite` | Get a lightweight management overview |
 | `POST` | `/api/manager/overview-counts` | Get management counts |
+| `GET` | `/api/manager/overview-events` | Subscribe to count changes for the authenticated account |
 | `POST` | `/api/manager/updateorder` | Update feed or category ordering |
 | `POST` | `/api/manager/changecategory` | Move subscriptions between categories |
 | `GET` | `/api/crawl` | Trigger a crawl |
@@ -266,6 +267,18 @@ normal API session. See [Account and Email]({% link account.md %}).
 | `POST` | `/api/opml/preview` | Start validation for a multipart `opmlFile` upload and return a preview job ID |
 | `GET` | `/api/opml/preview/:previewId/status` | Poll user-scoped validation progress and return the completed JSON preview |
 | `POST` | `/api/opml/import` | Import only subscriptions marked `selectedForImport: true` in a JSON preview returned by the preview endpoint |
+
+Open the overview stream with the usual Bearer authorization header and
+`Accept: text/event-stream`. A `counts-changed` event carries an empty JSON
+object. Fetch `/api/manager/overview-counts` with the current grouping to get
+fresh totals. Daily Briefing always counts grouped Events, even when Unread
+shows individual Articles.
+
+The stream covers Article read, saved, opened-original and deletion actions
+handled by the same server process. It sends no Article IDs or account data.
+Connections end after 15 minutes or at session expiry, whichever comes first.
+Reconnect and refresh counts after a disconnect because events are not replayed.
+Keep polling to catch other changes and writes handled by another process.
 
 Although `/api/crawl` changes server state, its current route uses `GET`.
 Maintenance routes can be expensive and should not be polled unnecessarily.

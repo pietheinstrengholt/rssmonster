@@ -248,6 +248,14 @@ A complete overview path also exists for responses that contain structure and co
 
 Initial and forced refreshes reset the unread-arrival delta to zero. Ordinary background overview updates compare the new global unread total with the previous total. Only positive increases are used for new-article prompts and notifications; a decrease is a count reconciliation, not a new-arrival event.
 
+AppShell opens an authenticated Server-Sent Events stream for overview changes
+across browsers. It combines nearby notifications into one background count
+request using the current selection. The existing pending-write checks protect
+optimistic counts. Returning to a visible tab, focusing a window, restoring a
+cached page or reconnecting the stream also refreshes counts. These refreshes
+leave the open Article list in place. Polling continues every 60 seconds while
+visible and every 300 seconds while hidden, subject to browser throttling.
+
 ## Smart Folders and Top Tags
 
 Smart Folder definitions and Smart Folder counts are separate resources. Definitions publish first, then counts refresh in the background. A failed calculation leaves the last known count for the same query and limit in place. Unknown counts are nullable. A partial response updates successful counts and exposes a retry without replaying acknowledged Article changes.

@@ -2,7 +2,6 @@ import db from '../models/index.js';
 const { Feed, Category, Article, BriefingPreference, sequelize } = db;
 
 import Sequelize from "sequelize";
-import { Op } from 'sequelize';
 import { briefingEligibilitySql } from '../services/articleSearch/briefingEligibility.service.js';
 import { buildVisibleArticleWhere } from '../services/articles/visibleArticleScope.js';
 
@@ -91,42 +90,17 @@ const loadCategoriesStructure = userId => Category.findAll({
   order: ['categoryOrder', 'name']
 });
 
-// Applies the selected grouping while honoring developing-event presentation.
-const applyGroupingFilter = (baseWhere, grouping, includeDevelopingEvents) => {
-  if (grouping === 'event') {
-    const selectedEventArticleColumn = includeDevelopingEvents
-      ? 'COALESCE(grouped_event."developingArticleId", grouped_event."representativeArticleId")'
-      : 'grouped_event."representativeArticleId"';
-
-    baseWhere[Op.or] = [
-      {
-        eventId: {
-          [Op.is]: null
-        }
-      },
-      Sequelize.literal(`EXISTS (
-        SELECT 1
-        FROM events grouped_event
-        WHERE grouped_event.id = articles."eventId"
-          AND grouped_event."userId" = articles."userId"
-          AND articles.id = ${selectedEventArticleColumn}
-      )`)
-    ];
-  }
-
-};
-
-// Builds the user-owned article scope used by all overview counts.
-const buildOverviewWhere = async ({ userId, grouping, includeDevelopingEvents }) => {
-  const baseWhere = await buildVisibleArticleWhere(userId);
-
-  applyGroupingFilter(baseWhere, grouping, includeDevelopingEvents);
-
-  return baseWhere;
+// The Briefing list always groups Events, even while the ordinary list is ungrouped.
+const eventSelectionSql = includeDevelopingEvents => {
+  const representative = '"articles->event"."representativeArticleId"';
+  const selected = includeDevelopingEvents
+    ? `COALESCE("articles->event"."developingArticleId", ${representative})`
+    : representative;
+  return `(articles."eventId" IS NULL OR articles.id = ${selected})`;
 };
 
 // Loads the user's preferences and builds the shared Daily Briefing count predicate.
-const loadBriefingCountConfig = async userId => {
+const loadBriefingCountConfig = async (userId, includeDevelopingEvents) => {
   const briefingPreferences = await BriefingPreference.findOne({
     where: { userId },
     attributes: [
@@ -188,6 +162,7 @@ const loadBriefingCountConfig = async userId => {
     countSql: `COUNT(CASE WHEN
       articles."publishedAt" >= :briefingPublishedFrom
       AND articles."publishedAt" <= :briefingPublishedTo
+      AND ${eventSelectionSql(includeDevelopingEvents || briefingShowOnlyDevelopingEventArticles)}
       AND ${briefingEligibility}
       ${briefingStatusCondition}
     THEN 1 END)`
@@ -213,27 +188,38 @@ const buildOverviewTotals = (groupedRows, briefingConfig) => {
   };
 };
 
-const loadGroupedFeedCounts = (baseWhere, briefingConfig) => Feed.findAll({
-  include: [{
-    model: Article,
-    attributes: [],
-    where: baseWhere
-  }],
-  attributes: [
-    'categoryId',
-    ['id', 'feedId'],
-    [Sequelize.literal(briefingConfig.countSql), 'briefingCount'],
-    [Sequelize.literal(`COUNT(CASE WHEN articles.status = 'unread' THEN 1 END)`), 'unreadCount'],
-    [Sequelize.literal(`COUNT(CASE WHEN articles.status = 'read' THEN 1 END)`), 'readCount'],
-    [Sequelize.literal(`COUNT(CASE WHEN articles."savedInd" = 1 THEN 1 END)`), 'savedCount'],
-    [Sequelize.literal(`COUNT(CASE WHEN articles."hotInd" = 1 THEN 1 END)`), 'hotCount'],
-    [Sequelize.literal(`SUM(CASE WHEN articles."openedOriginalCount" > 0 THEN 1 ELSE 0 END)`), 'openedOriginalCount']
-  ],
-  replacements: briefingConfig.replacements,
-  group: ['feeds.categoryId', 'feeds.id'],
-  order: ['id'],
-  raw: true
-});
+const loadGroupedFeedCounts = (baseWhere, briefingConfig, grouping, includeDevelopingEvents) => {
+  const selection = grouping === 'event' ? ` AND ${eventSelectionSql(includeDevelopingEvents)}` : '';
+  const count = condition => Sequelize.literal(`COUNT(*) FILTER (WHERE ${condition}${selection})`);
+
+  return Feed.findAll({
+    include: [{
+      model: Article,
+      attributes: [],
+      where: baseWhere,
+      include: [{
+        association: 'event',
+        attributes: [],
+        required: false,
+        where: { userId: baseWhere.userId }
+      }]
+    }],
+    attributes: [
+      'categoryId',
+      ['id', 'feedId'],
+      [Sequelize.literal(briefingConfig.countSql), 'briefingCount'],
+      [count("articles.status = 'unread'"), 'unreadCount'],
+      [count("articles.status = 'read'"), 'readCount'],
+      [count('articles."savedInd" = 1'), 'savedCount'],
+      [count('articles."hotInd" = 1'), 'hotCount'],
+      [count('articles."openedOriginalCount" > 0'), 'openedOriginalCount']
+    ],
+    replacements: briefingConfig.replacements,
+    group: ['feeds.categoryId', 'feeds.id'],
+    order: ['id'],
+    raw: true
+  });
+};
 
 const mergeCountsIntoStructure = (categories, groupedRows) => {
   const { feedMap } = buildCategoryFeedMaps(categories);
@@ -336,10 +322,10 @@ export const getOverviewCounts = async (req, res, _next) => {
     const grouping = String(req.body?.grouping || 'none');
     const includeDevelopingEvents = req.body?.includeDevelopingEvents === true;
     const [baseWhere, briefingConfig] = await Promise.all([
-      buildOverviewWhere({ userId, grouping, includeDevelopingEvents }),
-      loadBriefingCountConfig(userId)
+      buildVisibleArticleWhere(userId),
+      loadBriefingCountConfig(userId, includeDevelopingEvents)
     ]);
-    const grouped = await loadGroupedFeedCounts(baseWhere, briefingConfig);
+    const grouped = await loadGroupedFeedCounts(baseWhere, briefingConfig, grouping, includeDevelopingEvents);
     const totals = buildOverviewTotals(grouped, briefingConfig);
 
     return res.status(200).json({
@@ -365,12 +351,12 @@ export const getOverview = async (req, res, _next) => {
     const grouping = String(req.body?.grouping || 'none');
     const includeDevelopingEvents = req.body?.includeDevelopingEvents === true;
     const [baseWhere, categoriesRaw, briefingConfig] = await Promise.all([
-      buildOverviewWhere({ userId, grouping, includeDevelopingEvents }),
+      buildVisibleArticleWhere(userId),
       loadCategoriesStructure(userId),
-      loadBriefingCountConfig(userId)
+      loadBriefingCountConfig(userId, includeDevelopingEvents)
     ]);
     const categories = buildCategoriesStructure(categoriesRaw);
-    const grouped = await loadGroupedFeedCounts(baseWhere, briefingConfig);
+    const grouped = await loadGroupedFeedCounts(baseWhere, briefingConfig, grouping, includeDevelopingEvents);
     const totals = buildOverviewTotals(grouped, briefingConfig);
 
     mergeCountsIntoStructure(categories, grouped);

@@ -23,6 +23,26 @@ for (const grouped of [false, true]) {
   });
 }
 
+test('independent browser storage receives Article and bulk changes before polling', async t => {
+  const s = await session(t, { event: true, size: 2, scroll: false });
+  const context = await s.page.context().browser().newContext({ serviceWorkers: 'block' });
+  t.after(() => context.close());
+  await context.addCookies(await s.page.context().cookies());
+  const remote = await context.newPage();
+  await remote.goto(s.page.url());
+  const badge = (label, count) => remote.locator('.sidebar-scroll button')
+    .filter({ has: remote.getByText(label, { exact: true }) })
+    .getByText(String(count), { exact: true });
+  await badge('Unread', 2).waitFor({ timeout: 7000 });
+  await action(s.page, 'Mark as read');
+  await badge('Unread', 1).waitFor({ timeout: 2000 });
+  await badge('Daily briefing', 0).waitFor({ timeout: 2000 });
+  await s.page.getByText('Mark selection read', { exact: true }).click();
+  await badge('Unread', 0).waitFor({ timeout: 2000 });
+  await select(remote, 'Daily briefing');
+  await remote.getByText('Your briefing is clear', { exact: true }).waitFor({ timeout: 7000 });
+});
+
 test('last unread, saved and restored', async t => {
   const s = await session(t, { size: 2 });
   const both = ids(s.articles);

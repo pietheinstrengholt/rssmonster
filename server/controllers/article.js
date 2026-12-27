@@ -1,3 +1,4 @@
+import { notifyOverviewChange } from './overviewEvents.js';
 import { ARTICLE_STATUSES, ARTICLE_VIEW_MODES } from '../utils/articleStateContract.js';
 import { observationBucket, recordObservations, validObservations } from '../services/articles/observations.js';
 import { updateArticleBehavior } from '../services/articles/updateArticleBehavior.js';
@@ -108,7 +109,11 @@ const syncActions = async (req, res) => {
   const userId = req.userData?.userId;
   if (!userId) return res.status(401).json({ error: 'Unauthorized: missing userId' });
   if (!validSyncActions(req.body)) return res.status(400).json({ error: 'actions must contain 1 to 50 valid state assignments' });
-  try { return res.status(200).json(await synchronizeArticleActions(userId, req.body.actions)); } catch (error) {
+  try {
+    const result = await synchronizeArticleActions(userId, req.body.actions);
+    if (result.results.some(action => action.outcome === 'applied')) notifyOverviewChange(req.userData);
+    return res.status(200).json(result);
+  } catch (error) {
     console.error('Error synchronizing article actions:', error);
     return res.status(500).json({ error: 'Unable to synchronize article actions' });
   }
@@ -800,6 +805,7 @@ const markAsRead = async (req, res, _next) => {
     }
 
     const result = await markArticlesRead({ userId, selection, grouping: statusGrouping });
+    if (result.articles?.length || result.updatedCount) notifyOverviewChange(req.userData);
     const hasMatches = selection.type === 'articles' ? result.articles.length > 0 : result.matchedCount > 0;
     return res.status(200).json({
       message: hasMatches ? 'Articles marked as read' : 'No unread articles to mark as read',
@@ -851,6 +857,7 @@ const markOpenedOriginal = async (req, res, _next) => {
         articles.map(incrementArticleOpenedOriginalCount)
       );
 
+      notifyOverviewChange(req.userData);
       return res.status(200).json({
         message: "Articles marked as opened originals",
         articles: updatedArticles.map(article => ({
@@ -889,6 +896,7 @@ const markOpenedOriginal = async (req, res, _next) => {
       await incrementArticleOpenedOriginalCount(article);
     }
 
+    notifyOverviewChange(req.userData);
     res.status(200).json({ 
       message: update === 'unmark' ? "Article unmarked as opened original" : "Article marked as opened original",
       articleId: articleId,
@@ -975,6 +983,7 @@ const deleteArticle = async (req, res, _next) => {
       return res.status(404).json({ error: "Article not found" });
     }
 
+    notifyOverviewChange(req.userData);
     res.status(200).json({ message: "Article deleted successfully", articleId });
   } catch (err) {
     console.error("Error in deleteArticle:", err);
@@ -1273,6 +1282,7 @@ const articleMarkAsSeen = async (req, res, _next) => {
       }
       response.readArticles = [...dedupedReadArticles.values()];
       response.readArticleIds = response.readArticles.map(readArticle => readArticle.id);
+      if (response.readArticleIds.length) notifyOverviewChange(req.userData);
     }
 
     // Return updated article instance (reflects any changes)
@@ -1302,6 +1312,7 @@ const articleMarkToUnread = async (req, res, _next) => {
       });
     }
 
+    notifyOverviewChange(req.userData);
     return res.status(result.statusCode).json(result.article);
   } catch (err) {
     console.error('Error in articleMarkToUnread:', err);
@@ -1351,6 +1362,7 @@ const articleMarkAsSaved = async (req, res, _next) => {
       }
 
       await Promise.all(articles.map(article => updateArticleBehavior(article, articleStateValues('set-saved', Boolean(savedInd)))));
+      notifyOverviewChange(req.userData);
       return res.status(200).json({ articles });
     }
 
@@ -1378,6 +1390,7 @@ const articleMarkAsSaved = async (req, res, _next) => {
       });
     }
     await updateArticleBehavior(article, articleStateValues('set-saved', Boolean(savedInd)));
+    notifyOverviewChange(req.userData);
     return res.status(200).json(article);
   } catch (err) {
     console.error('Error in articleMarkAsSaved:', err);
@@ -1394,7 +1407,7 @@ const articleMarkAllAsRead = async (req, res, _next) => {
       return res.status(401).json({ error: 'Unauthorized: missing userId' });
     }
 
-    await retryDatabaseWrite(() => Article.update({
+    const [updated] = await retryDatabaseWrite(() => Article.update({
       status: "read",
       readAt: new Date()
     }, {
@@ -1405,6 +1418,7 @@ const articleMarkAllAsRead = async (req, res, _next) => {
       }
     }));
 
+    if (updated) notifyOverviewChange(req.userData);
     return res.status(200).json("marked all as read");
   } catch (err) {
     console.error('Error in articleMarkAllAsRead:', err);
