@@ -565,6 +565,14 @@ Search uses one freshness timestamp for the candidate list and the same decay
 formula as the Article model. Ranking diagnostics reuse the scores used for
 ordering. Article details are loaded separately for the requested page.
 
+The Read sidebar selection ranks historical Articles using their stored interest
+and semantic affinity, even when the evidence has expired. This skips bulk
+recalculation only when the query still selects read Articles. Searches that
+override Read and other sidebar selections keep the usual refresh behavior.
+Loading details refreshes expired scores for that page, so current explanations
+can differ from the historical ranking. The returned ID order stays fixed until
+the next search.
+
 In combined-feed Recommended results, a soft ordering rule allows two consecutive
 articles from a feed, then selects the highest-ranked remaining article from a
 different feed. Each feed retains its internal ranking. If no alternative remains,

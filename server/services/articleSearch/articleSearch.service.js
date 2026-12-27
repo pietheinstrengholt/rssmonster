@@ -701,7 +701,11 @@ export const searchArticles = async ({
     debugLog(`\x1b[33mFetched ${articles.length} articles from database (before in-memory filters)\x1b[0m`);
 
     if (sortRecommended) {
-      await refreshExpiredArticleInterests(userId, articles, personalization?.now, personalization ?? undefined);
+      // Read ranks by stored scores. A search can override the sidebar's status.
+      const readArchive = status === 'read' && articleQuery.where.status === 'read';
+      if (!readArchive) {
+        await refreshExpiredArticleInterests(userId, articles, personalization?.now, personalization ?? undefined);
+      }
       // Plain candidates need the same virtual fields as hydrated Articles.
       const now = Date.now();
       for (const article of articles) {

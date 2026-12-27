@@ -59,6 +59,28 @@ describe('expired cached interest at read time', () => {
     expect((await candidate.reload()).interestScoredAt).toEqual(ago(1));
   });
 
+  it('ranks Read by stored interest while refreshing the displayed Article', async () => {
+    const { user, candidate, values } = await fixture();
+    await candidate.update({ status: 'read' });
+    const newer = await db.Article.create({ ...values, status: 'read', publishedAt: now, interestScore: 0 });
+    const authorization = `Bearer ${jwt.sign({ userId: user.id, accountKey: user.accountKey, username: user.username }, getJwtSecret())}`;
+    const response = await request(app).get('/api/articles').set('Authorization', authorization)
+      .query({ sort: 'recommended', status: 'read', persistSettings: false, includeFirstPage: true });
+
+    expect(response.status).toBe(200);
+    expect(response.body.itemIds).toEqual([candidate.id, newer.id]);
+    expect(response.body.firstPage[0]).toMatchObject({ id: candidate.id, interestScore: 0 });
+  });
+
+  it('refreshes Recommended results when a search overrides Read with unread Articles', async () => {
+    const { user, candidate, values } = await fixture();
+    const newer = await db.Article.create({ ...values, publishedAt: now, interestScore: 0 });
+    const result = await searchArticles({
+      userId: user.id, status: 'read', search: 'unread:true', sort: 'recommended', persistSettings: false
+    });
+    expect(result.itemIds).toEqual([newer.id, candidate.id]);
+  });
+
   it('reuses singleton and grouped corrections on repeated Recommended searches', async () => {
     const { user, candidate, values } = await fixture(0.8, { lastBehaviorAt: ago(ISLAND_INACTIVITY_DAYS + 0.5) });
     await db.Island.create({ userId: user.id, label: 'Active', islandVector: [1, 0],

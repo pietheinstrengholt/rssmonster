@@ -576,12 +576,13 @@ inside the persistence transaction. Precomputed profiles carrying a behavioral
 snapshot are rebuilt under that lock, so a delayed calibration cannot overwrite
 newer feedback, activity clocks or audit evidence.
 
-Recommended search and Article detail reads check for owned Island expiry or
+Recommended search normally checks for owned Island expiry or
 archival boundaries since the oldest cached score. If a boundary was crossed (or
 an Island clock is unknown/future), the existing interest evaluator recomputes the
 request's Articles using one bounded evidence context and batches of 200 Article
-representations. These corrections affect ordering and presentation only; they do
-not persist scores, archive Islands or enqueue work. Persisted scoring timestamps
+representations. The Read archive ranks by stored interest and affinity without
+this bulk refresh. Article detail reads still check expiry in every view and can
+persist corrected scores without reordering an existing list. Persisted scoring timestamps
 record when evidence was loaded, so a long scoring pass cannot hide crossed expiry.
 
 
