@@ -5,6 +5,7 @@ import { buildInterestIslandProfilesForUser } from '../../services/islands/islan
 import { persistInterestIslandProfiles } from '../../services/islands/islandPersistence.js';
 import { EVIDENCE_LIMIT, evaluateArticleInterest, loadIslandEvidence } from '../../services/islands/islandInterestConfidence.js';
 import { ISLAND_SUPPORT_LIMIT, islandSupportArticleIds } from '../../services/islands/islandSupport.js';
+import { createRequestPersonalization } from '../../services/recommendations/requestPersonalization.js';
 
 const now = Date.parse('2026-09-19T12:00:00Z');
 const day = 86400000;
@@ -30,6 +31,71 @@ const distract = values => db.Article.bulkCreate(Array.from({ length: EVIDENCE_L
 })));
 
 describe('retained Island support', () => {
+  it('reuses unchanged evidence vectors but rechecks ownership, feedback, visibility and the request clock', async () => {
+    const { user, values } = await graph();
+    const other = await graph();
+    const [first, second] = await db.Article.bulkCreate([values, values]);
+    const vectorCache = new Map();
+    const read = async (id = user.id, time = now) => {
+      const { context } = await createRequestPersonalization(id, time, vectorCache).explain([candidate]);
+      return context;
+    };
+    const initial = await read();
+    expect(initial.fallbackEvidence).toHaveLength(2);
+    const lookup = vi.spyOn(db.Article, 'findAll');
+    const vectorQueries = () => lookup.mock.calls.filter(([options]) => options.attributes.includes('articleVector'));
+    try {
+      const warm = await read();
+      expect(warm).toEqual(initial);
+      expect(vectorQueries()).toHaveLength(0);
+      warm.fallbackEvidence[0].articleVector[0] = 0;
+      expect(await read()).toEqual(initial);
+      expect((await read(other.user.id)).fallbackEvidence).toEqual([]);
+      expect((await read(user.id, now + 61 * day)).fallbackEvidence).toEqual([]);
+
+      // Worker writes can leave updatedAt unchanged.
+      await first.update({ articleVector: [0, 1], negativeInd: 1, negativeFeedbackAt: new Date(now) }, { silent: true });
+      const refreshed = await read();
+      expect(vectorQueries()).toHaveLength(1);
+      expect(vectorQueries()[0][0].where.id).toEqual([first.id]);
+      expect(refreshed).toEqual(await loadIslandEvidence(user.id, { now }));
+      await second.update({ filteredInd: true });
+      expect((await read()).fallbackEvidence.map(a => a.id)).toEqual([first.id]);
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
+  it('keeps uncommitted vectors out of the application cache', async () => {
+    const { user, values } = await graph();
+    const article = await db.Article.create(values);
+    const vectorCache = new Map();
+    const initial = await loadIslandEvidence(user.id, { now, vectorCache });
+    expect(vectorCache.size).toBe(1);
+    await expect(db.sequelize.transaction(async transaction => {
+      await article.update({ articleVector: [0, 1] }, { transaction });
+      const staged = await loadIslandEvidence(user.id, { now, transaction, vectorCache });
+      expect(staged.fallbackEvidence[0].articleVector).toEqual([0, 1]);
+      throw new Error('rollback');
+    })).rejects.toThrow('rollback');
+    expect(await loadIslandEvidence(user.id, { now, vectorCache })).toEqual(initial);
+    expect(vectorCache.size).toBe(1);
+  });
+
+  it('bounds retained vectors and rechecks Island changes independently of Article versions', async () => {
+    const { user, values } = await graph();
+    await db.Article.create(values);
+    const [island] = await calibrate(user.id);
+    const vectorCache = new Map(Array.from({ length: 2048 }, (_, id) => [id, [1, 0]]));
+    const read = () => loadIslandEvidence(user.id, { now, vectorCache });
+    expect((await read()).islands).toHaveLength(1);
+    expect(vectorCache.size).toBe(2048);
+    expect(vectorCache.has(0)).toBe(false);
+    await island.update({ mutedInd: true });
+    expect((await read()).islands).toEqual([]);
+    expect(await read()).toEqual(await loadIslandEvidence(user.id, { now }));
+  });
+
   it('keeps older calibrated support and held-out confidence when unrelated recent behavior fills the sample', async () => {
     const { user, values } = await graph();
     const sources = await db.Article.bulkCreate(Array.from({ length: 6 }, (_, index) => ({

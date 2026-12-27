@@ -143,7 +143,7 @@ const attachPredictedAffinity = articles => {
 };
 
 // This function batch-loads article details with presentation metadata.
-const loadArticleDetails = async (userId, articlesArray, personalization = createRequestPersonalization(userId)) => {
+const loadArticleDetails = async (userId, articlesArray, personalization) => {
   // Keep this projection aligned with Article.vue props and ArticleReaderLayout.vue direct reads;
   // when either frontend consumer changes, update this list and the article-details API tests together.
   const articles = await Article.findAll({
@@ -361,7 +361,7 @@ export const getArticles = async (req, res) => {
         cursor: req.query.cursor || null
       };
     }
-    const personalization = createRequestPersonalization(userId);
+    const personalization = createRequestPersonalization(userId, Date.now(), req.app?.locals?.evidenceVectors);
     const searchOptions = {
       userId,
       search,
@@ -1055,7 +1055,8 @@ const articleDetails = async (req, res, _next) => {
     }
 
     const articlesArray = articleIds.split(",");
-    const articles = await loadArticleDetails(userId, articlesArray);
+    const personalization = createRequestPersonalization(userId, Date.now(), req.app?.locals?.evidenceVectors);
+    const articles = await loadArticleDetails(userId, articlesArray, personalization);
 
     if (!articles) {
       return res.status(404).json({

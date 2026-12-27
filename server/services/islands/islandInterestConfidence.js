@@ -113,7 +113,38 @@ const recentEvidence = (groups, limit) => [...new Map(groups.flat()
   .sort((a, b) => a.evidenceAt > b.evidenceAt ? -1 : a.evidenceAt < b.evidenceAt ? 1 : a.id - b.id)
   .slice(0, limit);
 
-async function readIslandEvidence(userId, { now, positiveOnly, confidenceOnly }, transaction) {
+// Bound the application cache to 32 MiB of numeric payload at most.
+const MAX_CACHED_VECTORS = 2048;
+const MAX_CACHED_DIMENSIONS = 2048;
+
+function rememberVector(cache, key, vector) {
+  if (!Array.isArray(vector) || vector.length > MAX_CACHED_DIMENSIONS || !vector.every(Number.isFinite)) return;
+  cache.set(key, vector.slice());
+  if (cache.size > MAX_CACHED_VECTORS) cache.delete(cache.keys().next().value);
+}
+
+async function hydrateEvidenceVectors(articles, where, transaction, vectorCache) {
+  const missing = new Map();
+  for (const article of articles) {
+    const key = `${article.userId}:${article.id}:${article.vectorVersion}`;
+    delete article.vectorVersion;
+    // An empty cache starts with the original single fetch, including vectors.
+    if (article.articleVector !== undefined) rememberVector(vectorCache, key, article.articleVector);
+    else if (vectorCache.has(key)) article.articleVector = vectorCache.get(key).slice();
+    else missing.set(article.id, { key, article });
+  }
+  if (!missing.size) return;
+  const vectors = await db.Article.findAll({
+    where: { ...where, id: [...missing.keys()] }, attributes: ['id', 'articleVector'], raw: true, transaction
+  });
+  for (const { id, articleVector } of vectors) {
+    const { key, article } = missing.get(id);
+    article.articleVector = articleVector;
+    rememberVector(vectorCache, key, articleVector);
+  }
+}
+
+async function readIslandEvidence(userId, { now, positiveOnly, confidenceOnly, vectorCache }, transaction) {
   const where = { userId, ...unfilteredCanonicalArticleWhere(), articleVector: { [Op.ne]: null } };
   const islandRows = await db.Island.findAll({ where: { userId, ...activeIslandWhere(now), mutedInd: false,
     ...(positiveOnly ? { weight: { [Op.gt]: 0 } } : {}) }, attributes: ['id', 'userId', 'label', 'generatedLabel', 'weight', 'islandVector', 'embedding_model', 'supportArticleIds'], order: [['id', 'ASC']], transaction });
@@ -158,10 +189,15 @@ async function readIslandEvidence(userId, { now, positiveOnly, confidenceOnly },
   // Hydrate each selected vector once, including overlap with retained support.
   const ids = new Set([...evidence, ...negative, ...positive, ...openedOriginal, ...read].map(row => String(row.id)));
   for (const id of supportIslandsByArticleId.keys()) ids.add(id);
-  const attributes = ['title', 'description', 'advertisementScore', 'aiAnalysisCompletedAt', 'advertisementScoreActionOverrideInd', 'id', 'userId', 'feedId', 'publishedAt', 'articleVector', 'embedding_model', 'positiveInd', 'negativeInd', 'savedInd', 'openedOriginalCount', 'attentionBucket', ...BEHAVIOR_TIMESTAMP_FIELDS];
+  // PostgreSQL changes the tuple version even on silent updates from other workers.
+  // Read misses in the same repeatable-read snapshot as the version check.
+  const attributes = ['title', 'description', 'advertisementScore', 'aiAnalysisCompletedAt', 'advertisementScoreActionOverrideInd', 'id', 'userId', 'feedId', 'publishedAt', 'embedding_model', 'positiveInd', 'negativeInd', 'savedInd', 'openedOriginalCount', 'attentionBucket', ...BEHAVIOR_TIMESTAMP_FIELDS];
+  if (vectorCache) attributes.push([db.sequelize.literal("xmin::text || ':' || ctid::text"), 'vectorVersion']);
+  if (!vectorCache?.size) attributes.push('articleVector');
   const articles = ids.size ? await db.Article.findAll({
     where: { ...where, id: [...ids] }, attributes, raw: true, transaction
   }) : [];
+  if (vectorCache) await hydrateEvidenceVectors(articles, where, transaction, vectorCache);
   const byId = new Map(articles.map(article => [article.id, article]));
   const hydrate = rows => rows.map(row => byId.get(row.id)).filter(Boolean);
   const support = articles.filter(article => supportIslandsByArticleId.get(String(article.id))
@@ -173,10 +209,11 @@ async function readIslandEvidence(userId, { now, positiveOnly, confidenceOnly },
   return [islands, confidence, hydrate([...negative, ...positive]), implicit];
 }
 
-export async function loadIslandEvidence(userId, { transaction, now = Date.now(), positiveOnly = false, confidenceOnly = false } = {}) {
+export async function loadIslandEvidence(userId, { transaction, now = Date.now(), positiveOnly = false, confidenceOnly = false, vectorCache } = {}) {
   // Ranking and hydration must observe the same Article state. Release the
   // connection before doing the vector comparisons in prepareIslandEvidence.
-  const read = tx => readIslandEvidence(userId, { now, positiveOnly, confidenceOnly }, tx);
+  // Caller-owned transactions may contain writes that never commit.
+  const read = tx => readIslandEvidence(userId, { now, positiveOnly, confidenceOnly, vectorCache: transaction ? null : vectorCache }, tx);
   const rows = transaction ? await read(transaction) : await db.sequelize.transaction(
     { isolationLevel: Transaction.ISOLATION_LEVELS.REPEATABLE_READ }, read);
   return { ...prepareIslandEvidence(...rows), now };

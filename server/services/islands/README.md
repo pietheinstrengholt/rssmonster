@@ -23,7 +23,18 @@ placing null timestamps last and breaking ties by Article ID.
 
 Explicit feedback and recent implicit engagement keep their independent
 windows and limits. The selected IDs and retained support IDs share one
-owned vector read. No evidence is cached across users or scoring passes.
+owned vector read. Article lists and batch details reuse only the numeric
+vectors across HTTP requests. Each request selects eligible rows and loads
+current behavior and Islands in its own repeatable-read snapshot. The application
+cache keys include user ID, Article ID and PostgreSQL tuple version (`xmin`
+and `ctid`), so silent updates from other processes also cause a miss.
+Misses are fetched together within the same snapshot. Caller-owned transactions
+and workers bypass the cache.
+
+The server clears the cache every five minutes and evicts the oldest entry
+above 2,048 vectors. Only finite numeric arrays of up to 2,048 dimensions
+are cached. Larger embeddings continue to use the database. Scores,
+confidence, explanations and time-dependent evidence remain request-scoped.
 
 ## Interest evaluation diagnostics
 

@@ -1,15 +1,32 @@
 import { Op } from 'sequelize';
 import db from '../../models/index.js';
-import { articleScoreUpdateIds } from '../score/articleScoreUpdateIds.js';
 import { unfilteredCanonicalArticleWhere } from '../duplicates/articleDuplicates.js';
 import { ISLAND_INACTIVITY_DAYS, islandBehaviorTime, islandReactivationBoundary } from '../islands/islandDeadline.js';
 import { createRequestPersonalization } from './requestPersonalization.js';
 
 const BATCH_SIZE = 200;
 
+// Keep one evidence clock for the job, but retain only one page of evaluations.
+export async function refreshExpiredUnreadInterests(userId, assertLease) {
+  const personalization = createRequestPersonalization(userId);
+  let afterId = 0;
+  for (;;) {
+    await assertLease();
+    const articles = await db.Article.findAll({
+      where: { userId, status: 'unread', ...unfilteredCanonicalArticleWhere(), id: { [Op.gt]: afterId } },
+      attributes: ['id', 'interestScoredAt'], order: [['id', 'ASC']], limit: BATCH_SIZE, raw: true
+    });
+    if (!articles.length) return;
+    await refreshExpiredArticleInterests(userId, articles, personalization.now, personalization, { background: true });
+    if (articles.length < BATCH_SIZE) return;
+    afterId = articles.at(-1).id;
+  }
+}
+
 // Cached scores cannot outlive their supporting Islands. Refresh only evaluations
 // that cross a lifecycle boundary and record them so later reads can reuse them.
-export async function refreshExpiredArticleInterests(userId, articles, now = Date.now(), personalization = createRequestPersonalization(userId, now)) {
+export async function refreshExpiredArticleInterests(userId, articles, now = Date.now(),
+  personalization = createRequestPersonalization(userId, now), { background = false } = {}) {
   personalization.assertUser(userId);
   now = personalization.now;
   if (!articles.length) return;
@@ -67,15 +84,22 @@ export async function refreshExpiredArticleInterests(userId, articles, now = Dat
   for (let start = 0; start < stale.length; start += BATCH_SIZE) {
     const batch = stale.slice(start, start + BATCH_SIZE);
     const valuesById = await db.sequelize.transaction({}, async transaction => {
+      const where = { userId, ...unfilteredCanonicalArticleWhere(), ...(background ? { status: 'unread' } : {}) };
       const rows = await db.Article.findAll({
-        where: { userId, id: batch.map(article => article.id), ...unfilteredCanonicalArticleWhere(), filteredInd: false },
-        attributes: ['id', 'title', 'description', 'articleVector', 'embedding_model',
-          'advertisementScore', 'aiAnalysisCompletedAt', 'advertisementScoreActionOverrideInd', 'interestScore', 'semanticAffinityScore', 'interestScoredAt'],
-        raw: true, transaction, lock: transaction.LOCK.UPDATE
+        where: { ...where, id: batch.map(article => article.id) },
+        attributes: ['id', 'interestScore', 'semanticAffinityScore', 'interestScoredAt'],
+        raw: true, transaction, lock: transaction.LOCK.UPDATE, skipLocked: background
       });
-      // A competing refresh may have completed while this request waited for the lock.
-      const { results } = await personalization.explain(rows.filter(row => evaluationTime(row) <= boundary));
-      const groups = new Map();
+      // Recheck after locking so a competing refresh can spare us the vector transfer.
+      const staleIds = rows.filter(row => evaluationTime(row) <= boundary).map(row => row.id);
+      const candidates = staleIds.length ? await db.Article.findAll({
+        where: { ...where, id: staleIds },
+        attributes: ['id', 'title', 'description', 'articleVector', 'embedding_model',
+          'advertisementScore', 'aiAnalysisCompletedAt', 'advertisementScoreActionOverrideInd'],
+        raw: true, transaction
+      }) : [];
+      const { results } = await personalization.explain(candidates);
+      const updates = [];
       const values = new Map();
       for (const row of rows) {
         const result = results.get(String(row.id));
@@ -87,19 +111,29 @@ export async function refreshExpiredArticleInterests(userId, articles, now = Dat
           });
           continue;
         }
+        // Behavioral contributions decay continuously. Leave even non-winning
+        // qualifying signals for the request's own evidence clock.
+        if (background && (result.diagnostics.qualifyingFallbackSignals || result.diagnostics.qualifyingImplicitSignals)) continue;
         const refreshed = evaluationValues(result);
         values.set(String(row.id), refreshed);
         // Never overwrite a newer evaluation, including ambiguous same-second writes.
         if (row.interestScoredAt != null && new Date(row.interestScoredAt).getTime() >= evaluatedAt.getTime()) continue;
-        const key = JSON.stringify([refreshed.interestScore, refreshed.semanticAffinityScore]);
-        if (!groups.has(key)) groups.set(key, { scores: refreshed, ids: [] });
-        groups.get(key).ids.push(row.id);
+        updates.push({ id: row.id, interest: refreshed.interestScore, affinity: refreshed.semanticAffinityScore });
       }
-      for (const { scores, ids } of groups.values()) {
-        await db.Article.update(scores, {
-          where: { userId, id: articleScoreUpdateIds(ids), ...unfilteredCanonicalArticleWhere(), filteredInd: false }, transaction, silent: true
+      if (updates.length) {
+        // Keep the locked batch in one statement even when every score pair differs.
+        await db.sequelize.query(`UPDATE "articles" AS a
+          SET "interestScore" = scores.interest, "semanticAffinityScore" = scores.affinity,
+              "interestScoredAt" = $evaluatedAt
+          FROM json_to_recordset($updates::json) AS scores(id integer, interest double precision, affinity double precision)
+          WHERE a.id = scores.id AND a."userId" = $userId
+            AND a."duplicateOfArticleId" IS NULL AND a."filteredInd" = false`, {
+          bind: { updates: JSON.stringify(updates), evaluatedAt, userId },
+          type: db.Sequelize.QueryTypes.UPDATE,
+          transaction
         });
       }
+      if (background) results.clear();
       return values;
     });
     for (const article of batch) {

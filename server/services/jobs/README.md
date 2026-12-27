@@ -147,6 +147,22 @@ fetch after the job completes, without requiring a crawl. An immediate fetch dur
 the batching window can still see previous scores; no HTTP request waits for
 calibration.
 
+## Expired Article interest
+
+The hourly personalization check uses remaining batch slots after scheduling
+full calibrations. For recently calibrated users with unread Articles, an
+Island expiry or early archival since the last calibration or successful scan
+can enqueue one `expired_interest_refresh` job. An outstanding full refresh
+takes precedence. The expiry job uses the normal processing queue, lease,
+retry and operator recovery mechanisms.
+
+The worker checks its lease per 200-Article page and uses the same expiry
+checks and scorer as Recommended. It skips locked rows and leaves candidates
+with qualifying explicit fallback or implicit signals for the request because
+their contributions decay with time. It does not calibrate Islands or advance
+`User.personalizationRefreshedAt`. Reads still check expiry, including when
+the worker has no capacity or has only completed part of the scan.
+
 ## Elapsed-time refresh
 
 The AI worker checks for aging personalization at startup and then hourly by

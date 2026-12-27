@@ -224,15 +224,55 @@ describe('expired cached interest at read time', () => {
     expect(candidate.interestScoredAt).toEqual(newerAt);
   });
 
-  it('reuses a worker correction completed after the candidate was loaded', async () => {
-    const { user, candidate } = await fixture(0.8, { lastBehaviorAt: ago(ISLAND_INACTIVITY_DAYS + 0.5) });
+  it.each([0, 1])('reuses a worker correction and fetches vectors for only the %i remaining stale Articles', async remaining => {
+    const { user, candidate, values } = await fixture(0.8, { lastBehaviorAt: ago(ISLAND_INACTIVITY_DAYS + 0.5) });
+    const stale = remaining ? [await db.Article.create({ ...values, title: 'Still stale', interestScore: 0.8 })] : [];
     const correctedAt = ago(0.25);
-    await db.Article.update({ interestScore: 0, interestScoredAt: correctedAt }, { where: { userId: user.id, id: candidate.id } });
-    await refreshExpiredArticleInterests(user.id, [candidate]);
-    expect(candidate.interestScore).toBe(0);
+    await db.Article.update({ interestScore: 0.25, semanticAffinityScore: 0.5, interestScoredAt: correctedAt },
+      { where: { userId: user.id, id: candidate.id } });
+    const personalization = createRequestPersonalization(user.id);
+    // Load the shared Island evidence before observing candidate queries.
+    await personalization.explain([]);
+    const findAll = vi.spyOn(db.Article, 'findAll');
+    await refreshExpiredArticleInterests(user.id, [candidate, ...stale], now.getTime(), personalization);
+    const queries = findAll.mock.calls.map(([options]) => options);
+    const locked = queries.find(query => query.lock);
+    expect(locked.attributes).not.toContain('articleVector');
+    const vectorQueries = queries.filter(query => query.attributes.includes('articleVector'));
+    expect(vectorQueries).toHaveLength(remaining);
+    if (remaining) {
+      expect(vectorQueries[0].transaction).toBe(locked.transaction);
+      expect(vectorQueries[0].where.id).toEqual([stale[0].id]);
+      expect(stale[0].interestScoredAt).toEqual(now);
+    }
+    expect(candidate.interestScore).toBe(0.25);
+    expect(candidate.semanticAffinityScore).toBe(0.5);
     expect(candidate.interestScoredAt).toEqual(correctedAt);
     await candidate.reload();
     expect(candidate.interestScoredAt).toEqual(correctedAt);
+  });
+
+  it('writes distinct scores in one update per batch and keeps each pair with its Article', async () => {
+    const { user, values } = await fixture();
+    const articles = await db.Article.bulkCreate(Array.from({ length: 201 }, (_, i) => ({
+      ...values, title: `Candidate ${i}`
+    })));
+    const results = new Map(articles.map(({ id }, i) => [String(id), {
+      score: (i - 100) / 100, semanticAffinityScore: i / 200
+    }]));
+    const personalization = createRequestPersonalization(user.id);
+    vi.spyOn(personalization, 'explain').mockResolvedValue({ results });
+    const query = vi.spyOn(db.sequelize, 'query');
+    await refreshExpiredArticleInterests(user.id, articles, now.getTime(), personalization);
+    expect(query.mock.calls.filter(([sql]) => /^UPDATE "articles"/i.test(sql.query ?? sql))).toHaveLength(2);
+    const rows = await db.Article.findAll({ where: { userId: user.id, id: articles.map(a => a.id) } });
+    expect(rows).toHaveLength(articles.length);
+    for (const row of rows) {
+      const expected = results.get(String(row.id));
+      expect(row.interestScore).toBe(expected.score);
+      expect(row.semanticAffinityScore).toBe(expected.semanticAffinityScore);
+      expect(row.interestScoredAt).toEqual(now);
+    }
   });
 
   it('records neutral legacy evaluations across batches without touching invisible articles', async () => {

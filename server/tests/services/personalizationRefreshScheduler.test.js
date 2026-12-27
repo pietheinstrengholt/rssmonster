@@ -6,6 +6,8 @@ import { runIslandCalibrationForUser } from '../../services/islands/runIslandCal
 import { updateArticleBehavior } from '../../services/articles/updateArticleBehavior.js';
 import { claimProcessingJobs } from '../../services/jobs/processingJobQueue.js';
 import { executeClaimedProcessingJob } from '../../services/jobs/processingJobHandlers.js';
+import { ISLAND_INACTIVITY_DAYS } from '../../services/islands/islandDeadline.js';
+import { refreshExpiredArticleInterests, refreshExpiredUnreadInterests } from '../../services/recommendations/refreshExpiredArticleInterests.js';
 
 const DAY = 86400000;
 const start = Date.parse('2026-09-15T12:00:00Z');
@@ -95,6 +97,61 @@ describe('elapsed-time personalization refresh', () => {
     expect(await db.Event.count({ where: { userId: graph.user.id } })).toBe(0);
   });
 
+  it.each(['expiry', 'archive'])('prepares stale unread scores after %s without recalibrating or freezing decaying signals', async reason => {
+    const { user, source, candidate, island, values } = await fixture();
+    await user.update({ personalizationRefreshedAt: at(-0.5) });
+    if (reason === 'archive') await source.update({ savedInd: 1, savedAt: at(0) });
+    await island.update(reason === 'expiry'
+      ? { lastBehaviorAt: at(-ISLAND_INACTIVITY_DAYS) }
+      : { lastBehaviorAt: at(-2), archivedInd: true, archivedAt: at(0) });
+    await candidate.update({ interestScore: 0.8, interestScoredAt: at(-1), articleVector: [0, 1] });
+    const decaying = await db.Article.create({ ...values, status: 'unread', interestScoredAt: at(-1) });
+    const fresh = await db.Article.create({ ...values, status: 'unread', interestScore: 0.4, interestScoredAt: at(0.1) });
+    const filtered = await db.Article.create({ ...values, status: 'unread', filteredInd: true });
+    advance(-0.1);
+    expect((await enqueueDuePersonalizationRefreshes()).queuedUserIds).toEqual([]);
+    advance(0.2);
+    const checks = await Promise.all([enqueueDuePersonalizationRefreshes(), enqueueDuePersonalizationRefreshes()]);
+    expect(checks.flatMap(check => check.queuedUserIds)).toEqual([user.id]);
+    expect(await refreshJob(user.id)).toBeNull();
+    expect((await execute(user.id)).status).toBe('succeeded');
+    await candidate.reload();
+    expect(candidate.interestScore).toBe(0);
+    expect(candidate.interestScoredAt).toEqual(at(0.2));
+    expect((await fresh.reload()).interestScore).toBe(0.4);
+    expect((await filtered.reload()).interestScoredAt).toBeNull();
+    expect((await source.reload()).interestScoredAt).toBeNull();
+    expect((await user.reload()).personalizationRefreshedAt).toEqual(at(-0.5));
+    expect((await island.reload()).weight).toBe(0.8);
+    expect((await decaying.reload()).interestScoredAt).toEqual(at(-1));
+    advance(0.3);
+    expect((await enqueueDuePersonalizationRefreshes()).queuedUserIds).toEqual([]);
+    await refreshExpiredArticleInterests(user.id, [candidate, decaying]);
+    expect(candidate.interestScoredAt).toEqual(at(0.2));
+    expect(decaying.interestScoredAt).toEqual(at(0.3));
+    expect(decaying.interestScore).toBeGreaterThan(0);
+  });
+
+  it('leaves interrupted pages for Recommended and preserves completed pages', async () => {
+    const { user, island, candidate, values } = await fixture();
+    await island.update({ archivedInd: true, archivedAt: at(-0.1) });
+    await candidate.update({ articleVector: [0, 1] });
+    const articles = await db.Article.bulkCreate(Array.from({ length: 200 }, (_, i) => ({
+      ...values, title: `Unread ${i}`, status: 'unread', articleVector: [0, 1], interestScore: 0.6
+    })));
+    const lease = vi.fn().mockResolvedValueOnce().mockRejectedValueOnce(new Error('lease lost'));
+    await expect(refreshExpiredUnreadInterests(user.id, lease)).rejects.toThrow('lease lost');
+    const first = await candidate.reload();
+    const last = await articles.at(-1).reload();
+    expect(first.interestScoredAt).toEqual(at(0));
+    expect(last.interestScoredAt).toBeNull();
+    advance(0.1);
+    await refreshExpiredArticleInterests(user.id, [first, last]);
+    expect(first.interestScoredAt).toEqual(at(0));
+    expect(last.interestScoredAt).toEqual(at(0.1));
+    expect(last.interestScore).toBe(0);
+  });
+
   it('uses the successful full refresh clock, including the due boundary and after job cleanup', async () => {
     const { user, island } = await fixture();
     await runIslandCalibrationForUser(user.id, { generateLabels: false });
@@ -106,6 +163,25 @@ describe('elapsed-time personalization refresh', () => {
     expect((await execute(user.id)).status).toBe('succeeded');
     await db.ProcessingJob.destroy({ where: { userId: user.id, status: 'succeeded' } });
     expect((await enqueueDuePersonalizationRefreshes()).queuedUserIds).toEqual([]);
+  });
+
+  it('only reactivates a successful expiry scan for a later deadline and preserves exhausted jobs', async () => {
+    const { user, island } = await fixture();
+    await user.update({ personalizationRefreshedAt: at(-0.5) });
+    await island.update({ archivedInd: true, archivedAt: at(0), lastBehaviorAt: at(-2) });
+    await enqueueDuePersonalizationRefreshes();
+    const [job] = await claimProcessingJobs({ userId: user.id });
+    expect(job.type).toBe('expired_interest_refresh');
+    expect((await executeClaimedProcessingJob(job)).status).toBe('succeeded');
+    advance(0.1);
+    expect((await enqueueDuePersonalizationRefreshes()).queuedUserIds).toEqual([]);
+    await db.Island.create({ userId: user.id, label: 'Second', archivedInd: true, archivedAt: at(0.1),
+      lastBehaviorAt: at(-1), islandVector: [0, 1], embedding_model: 'test-model' });
+    expect((await enqueueDuePersonalizationRefreshes()).queuedUserIds).toEqual([user.id]);
+    expect((await job.reload()).status).toBe('pending');
+    await job.update({ status: 'dead', attempts: 5 });
+    expect((await enqueueDuePersonalizationRefreshes()).queuedUserIds).toEqual([]);
+    expect((await job.reload()).attempts).toBe(5);
   });
 
   it('bounds and spreads work, skips outstanding jobs, and continues with later users', async () => {

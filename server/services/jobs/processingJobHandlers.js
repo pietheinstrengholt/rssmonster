@@ -1,5 +1,10 @@
 import { withInferenceRuntimeSettings } from '../inference/runtimeConfiguration.js';
-import { EXPLICIT_FEEDBACK_REFRESH_TYPE, isPersonalizationRefreshType, handleExplicitFeedbackRefresh, PERSONALIZATION_REFRESH_TYPE, handlePersonalizationRefresh, completePersonalizationRefresh } from './personalizationRefresh.js';
+import {
+  EXPIRED_INTEREST_REFRESH_TYPE, handleExpiredInterestRefresh,
+  EXPLICIT_FEEDBACK_REFRESH_TYPE, handleExplicitFeedbackRefresh,
+  PERSONALIZATION_REFRESH_TYPE, handlePersonalizationRefresh,
+  isPersonalizationRefreshType, completePersonalizationRefresh
+} from './personalizationRefresh.js';
 import {
   completeProcessingJob,
   deadLetterProcessingJob,
@@ -18,7 +23,7 @@ import { getModelValue as rowValue } from '../../utils/modelValue.js';
 const safeJobTarget = job => {
   const type = rowValue(job, 'type');
   const payload = rowValue(job, 'payload') || {};
-  if (type === PERSONALIZATION_REFRESH_TYPE) return { userId: rowValue(job, 'userId') };
+  if (type === PERSONALIZATION_REFRESH_TYPE || type === EXPIRED_INTEREST_REFRESH_TYPE) return { userId: rowValue(job, 'userId') };
   return type === 'semantic_label'
     ? { targetType: payload.targetType || null, targetId: payload.targetId || null }
     : { articleId: rowValue(job, 'articleId') || payload.articleId || null };
@@ -53,6 +58,7 @@ export const processingJobHandlerRegistry = new Map([
   ['article_enrichment', handleArticleEnrichmentJob],
   ['semantic_label', handleSemanticLabelJob],
   [PERSONALIZATION_REFRESH_TYPE, handlePersonalizationRefresh],
+  [EXPIRED_INTEREST_REFRESH_TYPE, handleExpiredInterestRefresh],
   [EXPLICIT_FEEDBACK_REFRESH_TYPE, handleExplicitFeedbackRefresh]
 ]);
 
@@ -83,7 +89,7 @@ const recordJobFailure = async ({ job, error, status }) => {
   const jobType = rowValue(job, 'type');
   const payload = rowValue(job, 'payload') || {};
   const semanticLabelJob = jobType === 'semantic_label';
-  const personalizationJob = jobType === PERSONALIZATION_REFRESH_TYPE;
+  const personalizationJob = jobType === PERSONALIZATION_REFRESH_TYPE || jobType === EXPIRED_INTEREST_REFRESH_TYPE;
   return recordProcessingFailure({
     executionId: rowValue(job, 'id'),
     userId: rowValue(job, 'userId'),
