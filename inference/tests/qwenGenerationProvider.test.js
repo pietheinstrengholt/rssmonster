@@ -299,6 +299,14 @@ describe('Qwen generation provider', () => {
     );
   });
 
+  it('uses the generation thread budget independently of the shared budget', async () => {
+    const provider = createQwenGenerationProvider({
+      environment: { INFERENCE_CPU_THREADS: '2', GENERATION_CPU_THREADS: '1' }
+    });
+    await provider.initialize();
+    expect(fromModel.mock.calls.at(-1).at(-1).session_options.intraOpNumThreads).toBe(1);
+  });
+
   it('passes the configured thread budget to the local ONNX session', async () => {
     const provider = createQwenGenerationProvider({ environment: { INFERENCE_CPU_THREADS: '1' } });
     await provider.initialize();

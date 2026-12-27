@@ -9,7 +9,11 @@ import { createModernBertArticleScoringProvider } from '../src/classifications/p
 // One cached model per fresh process. Never download weights or persist generated content.
 env.allowRemoteModels = false;
 const [capability, threads] = process.argv.slice(2);
-const environment = { ...process.env, INFERENCE_CPU_THREADS: threads === 'auto' ? '' : threads };
+// Keep the requested benchmark budget independent of per-model overrides.
+const environment = {
+  ...process.env, INFERENCE_CPU_THREADS: threads === 'auto' ? '' : threads,
+  GENERATION_CPU_THREADS: '', MODERNBERT_CPU_THREADS: ''
+};
 const text = 'The regional railway will add six electric trains in September. The new schedule adds two evening departures on weekdays.';
 const createProvider = {
   embedding: createQwenEmbeddingProvider,

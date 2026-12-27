@@ -226,6 +226,86 @@ const summaryOutcome = ({ parse, limitReached }, candidates, bullets) => {
   return bullets.length ? 'accepted' : 'filtered';
 };
 
+const summaryBullets = parsed => Array.isArray(parsed.contentSummaryBullets)
+  ? parsed.contentSummaryBullets
+    .filter(bullet => typeof bullet === 'string' && bullet.trim())
+    .map(bullet => bullet.trim())
+    .slice(0, 7)
+  : [];
+
+const articleTags = tags => [...new Set(normalizeGeneratedTags(tags))].slice(0, 5);
+
+// A short keyword string keeps the local model from continuing an open-ended Tag array.
+const generateLocalSummaryAndTags = async (input, context, keywordsFirst = false) => {
+  const startedAt = Date.now();
+  const diagnostics = {};
+  const text = truncateContentForLLM(input.text);
+  const title = input.title || '';
+  const instructions = [
+    'Choose exactly three specific search keywords from the title or text, separated by commas. Prefer named entities.',
+    'Write exactly three distinct standalone facts in the article language, at most 15 words each.',
+    ...languageHintLines(input.language)
+  ];
+  const prompt = keywordsFirst ? [
+    'Summarize this article. Use only facts supported by the text.',
+    ...instructions,
+    'Return only compact JSON: {"keywords":"keyword, keyword, keyword","contentSummaryBullets":["First fact.","Second fact.","Third fact."]}',
+    `Title: ${title}`, 'Article:', text
+  ] : [
+    'You are a precise, neutral, and reliable assistant summarizing one RSS article.',
+    ...instructions,
+    'Return only compact JSON: {"contentSummaryBullets":["First fact.","Second fact.","Third fact."],"keywords":"keyword, keyword, keyword"}',
+    `Article Title: ${title}`, 'Article Content:', '```', text, '```'
+  ];
+  const parsed = await callGenerationProvider({
+    diagnostics,
+    prompt: prompt.join('\n'),
+    maxCompletionTokens: keywordsFirst ? 224 : 176,
+    operation: 'article-bullet-summary'
+  }, context);
+  const bullets = [...new Set(summaryBullets(parsed))].slice(0, 3);
+  const keywords = typeof parsed.keywords === 'string' ? parsed.keywords.split(',') : parsed.keywords ?? parsed.tags;
+  const tags = articleTags(Array.isArray(keywords)
+    ? keywords.filter(tag => typeof tag === 'string' && tag.trim().toLowerCase() !== 'keyword')
+    : []);
+  const outcome = summaryOutcome(diagnostics, parsed.contentSummaryBullets, bullets);
+  const durationMs = Date.now() - startedAt;
+  recordSummary(outcome, durationMs, diagnostics);
+  logInferenceDebug(
+    `completed bullet-summary provider=local count=${bullets.length} tags=${tags.length} ` +
+    `durationMs=${durationMs} outcome=${outcome} parse=${diagnostics.parse} ` +
+    `completionTokens=${diagnostics.completionTokens ?? 'unknown'} keywordsFirst=${keywordsFirst}`
+  );
+  return { contentSummaryBullets: bullets, tags };
+};
+
+const localArticleGeneration = async (input, context) => {
+  const result = await generateLocalSummaryAndTags(input, context);
+  if (result.contentSummaryBullets.length === 3 && result.tags.length) return result;
+
+  // Greedy decoding repeats the same failure on the same prompt. Change field order once.
+  const retry = await generateLocalSummaryAndTags(input, context, true);
+  if (retry.contentSummaryBullets.length > result.contentSummaryBullets.length) {
+    result.contentSummaryBullets = retry.contentSummaryBullets;
+  }
+  if (!result.tags.length) result.tags = retry.tags;
+
+  // If both responses omit a field, extract it from the source without another model call.
+  if (!result.contentSummaryBullets.length) {
+    const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+    for (const { segment } of sentences.segment(input.text.trim().slice(0, 3500))) {
+      if (segment.trim()) result.contentSummaryBullets.push(segment.trim());
+      if (result.contentSummaryBullets.length === 3) break;
+    }
+  }
+  if (!result.tags.length) {
+    const words = `${input.title || ''} ${input.text.trim().slice(0, 500)}`.match(/[\p{L}\p{N}]+/gu) || [];
+    const terms = words.filter(word => word.length >= 4);
+    result.tags = articleTags(terms.length ? terms : words).slice(0, 3);
+  }
+  return result;
+};
+
 // Generates only the concise factual bullets used by article presentation.
 export async function generateBulletSummary({
   text,
@@ -269,12 +349,7 @@ export async function generateBulletSummary({
     rateLimitDelayMs,
     operation: 'article-bullet-summary'
   }, context);
-  const bullets = Array.isArray(parsed.contentSummaryBullets)
-    ? parsed.contentSummaryBullets
-      .filter(bullet => typeof bullet === 'string' && bullet.trim())
-      .map(bullet => bullet.trim())
-      .slice(0, 7)
-    : [];
+  const bullets = summaryBullets(parsed);
   const outcome = summaryOutcome(diagnostics, parsed.contentSummaryBullets, bullets);
   const durationMs = Date.now() - startedAt;
   recordSummary(outcome, durationMs, diagnostics);
@@ -512,7 +587,7 @@ export async function scoreArticle({
   return scores;
 }
 
-// Orchestrates the three independent classification calls into the server's existing contract.
+// Orchestrates generation and scoring into the server's existing contract.
 async function analyzeArticleContent({
   text,
   title,
@@ -545,14 +620,15 @@ async function analyzeArticleContent({
 
   const input = { text, title, categories, feedName, language, rateLimitDelayMs };
   if (canGenerate && text.length >= 500) {
-    analysis.contentSummaryBullets = await generateBulletSummary(input, context);
-    if (!hasProviderTags) {
-      const generatedTags = await generateTags(input, context);
-      analysis.tags = [...new Set(normalizeGeneratedTags(generatedTags))].slice(0, 5);
+    if (generationConfig.provider === 'local' && !hasProviderTags) {
+      Object.assign(analysis, await localArticleGeneration(input, context));
     } else {
-      logInferenceDebug(
-        'skipped tag-generation reason=provider-tags-available'
-      );
+      analysis.contentSummaryBullets = await generateBulletSummary(input, context);
+      if (hasProviderTags) {
+        logInferenceDebug('skipped tag-generation reason=provider-tags-available');
+      } else {
+        analysis.tags = articleTags(await generateTags(input, context));
+      }
     }
   } else if (text.length < 500) {
     logInferenceDebug(

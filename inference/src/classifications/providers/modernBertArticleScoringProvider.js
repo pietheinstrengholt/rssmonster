@@ -56,7 +56,7 @@ const defaultDependencies = environment => ({
   loadClassifier: (modelId, dtype) => pipeline('zero-shot-classification', modelId, {
     dtype,
     device: MODEL_DEVICE,
-    ...getLocalSessionOptions(environment)
+    ...getLocalSessionOptions(environment, { threadKey: 'MODERNBERT_CPU_THREADS' })
   }),
   logger: console
 });
@@ -104,14 +104,13 @@ export const createModernBertArticleScoringProvider = ({
 
   const runScoring = async ({ text, title, feedName }) => {
     await initialize();
-    const input = [
-      `Feed: ${feedName || 'unknown'}`,
-      `Title: ${title || ''}`,
-      text
-    ].join('\n');
+    const prefix = `Feed: ${feedName || 'unknown'}\nTitle: ${title || ''}\n`;
+    // Ad-free content is sensitive to omitted promotions. Keep its full input.
+    const excerpt = text.length > 1500 ? `${text.slice(0, 1000)}\n...\n${text.slice(-500)}` : text;
     const scores = {};
 
     for (const dimension of dimensions) {
+      const input = prefix + (dimension.key === 'advertisementScore' ? text : excerpt);
       const result = await classifier(input, dimension.labels, {
         hypothesis_template: 'This article is {}.',
         multi_label: false

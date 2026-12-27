@@ -13,8 +13,17 @@ import {
 describe('inference config', () => {
   it('preserves automatic model threading unless configured', () => {
     expect(getLocalSessionOptions({})).toEqual({ session_options: { enableCpuMemArena: false } });
-    expect(getLocalSessionOptions({ INFERENCE_CPU_THREADS: '6' }, 8))
+    expect(getLocalSessionOptions({ INFERENCE_CPU_THREADS: '6' }, { capacity: 8 }))
       .toEqual({ session_options: { enableCpuMemArena: false, intraOpNumThreads: 6 } });
+  });
+
+  it('keeps embedding threads independent and falls back on empty overrides', () => {
+    const env = { INFERENCE_CPU_THREADS: '2', GENERATION_CPU_THREADS: '3', MODERNBERT_CPU_THREADS: '' };
+    expect(getLocalSessionOptions(env, { capacity: 4 }).session_options.intraOpNumThreads).toBe(2);
+    expect(getLocalSessionOptions(env, { threadKey: 'MODERNBERT_CPU_THREADS', capacity: 4 })
+      .session_options.intraOpNumThreads).toBe(2);
+    expect(() => getLocalSessionOptions(env, { threadKey: 'GENERATION_CPU_THREADS', capacity: 2 }))
+      .toThrow(/GENERATION_CPU_THREADS/);
   });
 
   it.each(['0', '-1', '1.5', 'many', '99999999999'])('rejects invalid thread count %s', value => {

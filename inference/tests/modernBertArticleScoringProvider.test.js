@@ -227,6 +227,19 @@ describe('ModernBERT article scoring provider', () => {
     });
   });
 
+  it.each([1500, 1501, 3505])('keeps the full Ad-free content input at %i characters', async length => {
+    const { classifier, dependencies } = createDependencies();
+    const provider = createModernBertArticleScoringProvider({ dependencies });
+    const text = 'a'.repeat(1000) + 'b'.repeat(length - 1500) + 'c'.repeat(500);
+    await provider.score({ text, title: 'Title', feedName: 'Feed' });
+
+    const prefix = 'Feed: Feed\nTitle: Title\n';
+    const excerpt = length === 1500 ? text : 'a'.repeat(1000) + '\n...\n' + 'c'.repeat(500);
+    expect(classifier.mock.calls.map(([input]) => input)).toEqual([
+      prefix + text, prefix + excerpt, prefix + excerpt
+    ]);
+  });
+
   it('reports safe model metadata without loading the model', () => {
     const { dependencies } = createDependencies();
     const provider = createModernBertArticleScoringProvider({ dependencies });
@@ -253,6 +266,14 @@ describe('ModernBERT article scoring provider', () => {
       'onnx-community/ModernBERT-base-nli-ONNX',
       { dtype: 'q8', device: 'cpu', session_options: { enableCpuMemArena: false } }
     );
+  });
+
+  it('uses the scoring thread budget independently of the shared budget', async () => {
+    const provider = createModernBertArticleScoringProvider({
+      environment: { INFERENCE_CPU_THREADS: '2', MODERNBERT_CPU_THREADS: '1' }
+    });
+    await provider.initialize();
+    expect(pipelineMock.mock.calls.at(-1).at(-1).session_options.intraOpNumThreads).toBe(1);
   });
 
   it('passes the configured thread budget to the local ONNX session', async () => {

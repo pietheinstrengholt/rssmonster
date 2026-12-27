@@ -172,23 +172,29 @@ CLASSIFICATION_PROVIDER=local
 CLASSIFICATION_MODEL=onnx-community/ModernBERT-base-nli-ONNX
 ```
 
-Article classification is orchestrated as three separate calls: bullet
-summarization and tag generation use `GENERATION_PROVIDER`; combined
-advertisement/tone/quality scoring uses `CLASSIFICATION_PROVIDER`.
+Article summaries and Tags use `GENERATION_PROVIDER`. Advertisement, tone
+and quality scores use `CLASSIFICATION_PROVIDER` independently.
 
-Local Article summaries request three concise facts in the Article language
-with a budget of 144 new tokens. If generation reaches the budget while writing
-the array, the parser can recover three fully quoted, nonempty JSON strings
-at the beginning of the expected field. It discards unfinished strings. This
-recovery applies only to capped local summaries. Remote prompts and budgets,
-tags, scores and the classification response shape are unchanged.
+For Articles with at least 500 characters and no publisher Tags, local Qwen
+requests three facts and three search keywords together (176 new tokens).
+The prompt asks for JSON with a comma-separated keyword string. The parser
+also accepts arrays. If the result lacks Tags or three distinct facts, one
+alternate prompt requests keywords first (224 new tokens). It keeps existing
+Tags and the more complete Summary. If a field is still empty, the service
+extracts opening sentences or terms from the title and Article text.
+Provider errors and cancellations propagate. Remote generation continues
+to request summaries and Tags separately.
+
+Publisher Tags skip Tag generation and keep the local Summary budget of 144
+new tokens. When a capped local response starts with the Summary array, the
+parser can recover three complete, nonempty strings, discarding partial ones.
+Each generation attempt is counted separately in Summary diagnostics.
 
 The outcome is `accepted` for usable JSON (including wrapped JSON) or
 `recovered` for a salvaged prefix. Empty results distinguish `empty` (no text),
 `malformed`, `limit_incomplete` (malformed at the cap), `invalid_shape`,
 `empty_array` and `filtered` (no usable strings). Reaching the cap alone does
-not prove truncation. These outcomes do not schedule retries. Provider errors
-still propagate to the caller.
+not prove truncation. Summary-only requests do not retry these outcomes.
 
 Qwen generation uses `onnx-community/Qwen3.5-0.8B-ONNX` in non-thinking mode
 through the model card's Transformers.js processor and conditional-generation
@@ -203,7 +209,10 @@ Qwen-backed HTTP requests rejected at that boundary return `503`, a
 The local scoring provider uses
 `onnx-community/ModernBERT-base-nli-ONNX` as a zero-shot NLI classifier on CPU.
 It evaluates the three scoring dimensions independently and maps their
-probabilities into RSSMonster's existing 0–100 score buckets. When selected,
+probabilities into RSSMonster's existing 0–100 score buckets. Ad-free content
+keeps the existing 3,500-character Article window. For Tone and Writing
+quality, Articles longer than 1,500 characters use the first 1,000 and last
+500 characters. All three inputs include the Feed name and title. When selected,
 it initializes during service startup and reuses one model instance. Scoring
 runs one job at a time with four waiting jobs by default; configure the positive
 pending limit with `MODERNBERT_QUEUE_MAX_PENDING`. Pending work is removed when
@@ -274,8 +283,8 @@ can start. The service begins listening before selected models initialize, so
 health checks receive an HTTP response throughout startup. Inference endpoints
 remain gated until every configured required model is ready. Each embedding
 request logs its batch size, selected provider and model,
-provider dispatch, and completion duration. Article classification logs separate
-activity for bullet summaries, tag generation, and article scoring. Assistant,
+provider dispatch, and completion duration. Article classification logs Summary and Tag counts together for combined
+generation and logs separate calls for standalone tasks and scoring. Assistant,
 Smart Folder recommendation, and feed rediscovery calls likewise log their
 selected provider and completion duration. Article text, prompts, generated
 content, and vectors are not logged. Set `INFERENCE_DEBUG=true` explicitly to
@@ -298,6 +307,12 @@ parallelism reported by Node. Unset or empty keeps ONNX Runtime's automatic
 selection. Restart inference after changing it. This controls threads within an
 operation in each session. Tokenization, other native threads and concurrent
 processes can still consume additional CPU. Remote providers are unaffected.
+
+Set `GENERATION_CPU_THREADS` or `MODERNBERT_CPU_THREADS` to tune local Qwen
+generation and ModernBERT scoring independently. Each uses the same range as
+`INFERENCE_CPU_THREADS` and falls back to it when omitted or empty. Embeddings
+always use the shared setting. Restart inference to apply changes. Compare
+summaries, tags and scores on identical inputs before adopting a new budget.
 
 Local sessions disable the ONNX CPU memory arena so that successive models
 can release temporary buffers instead of each reserving its high-water mark.

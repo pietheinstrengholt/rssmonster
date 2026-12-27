@@ -22,3 +22,4 @@ client/coverage/
 .env
 /*.sql
 # Frozen real incremental embeddings share the existing model-qualified cache.
+server/dist

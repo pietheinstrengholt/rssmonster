@@ -31,39 +31,65 @@ vi.stubEnv('ASSISTANT_API_KEY', '');
   });
 
   it('uses Qwen for article summaries and tags without an OpenAI key', async () => {
-    mocked.generate
-      .mockResolvedValueOnce('{"contentSummaryBullets":["First fact"]}')
-      .mockResolvedValueOnce('{"tags":["qwen"]}');
-    const { default: analyzeArticleContent } = await import(
-      '../src/classifications/articleClassificationService.js'
-    );
-
+    mocked.generate.mockResolvedValueOnce({
+      text: JSON.stringify({
+        contentSummaryBullets: ['One', 'Two', 'Three'],
+        keywords: 'Qwen, 模型, Qwen, local inference'
+      }),
+      completionTokens: 50
+    });
+    const { default: analyze } = await import('../src/classifications/articleClassificationService.js');
     const controller = new AbortController();
-    const result = await analyzeArticleContent({
+    const result = await analyze({
       text: 'Article content '.repeat(40),
       title: 'Generated locally',
-      categories: [],
-      feedName: 'Feed'
-    }, {
-      requestId: 'article-request',
-      signal: controller.signal
-    });
+      language: 'nl-NL',
+      categories: []
+    }, { requestId: 'article-request', signal: controller.signal });
 
-    expect(result.contentSummaryBullets).toEqual(['First fact']);
-    expect(result.tags).toEqual(['qwen']);
+    expect(result.contentSummaryBullets).toEqual(['One', 'Two', 'Three']);
+    expect(result.tags).toEqual(['qwen', '模型', 'local inference']);
+    expect(mocked.generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      requestId: 'article-request',
+      signal: controller.signal,
+      operation: 'article-bullet-summary',
+      prompt: expect.stringContaining('Article language hint: nl-NL.')
+    }));
+  });
+
+  it('preserves usable tags and replaces repeated facts with one alternate completion', async () => {
+    mocked.generate
+      .mockResolvedValueOnce('{"contentSummaryBullets":["One","One","One"],"keywords":["AI","News / Science",7]}')
+      .mockResolvedValueOnce('{"contentSummaryBullets":["One","Two","Three"],"keywords":"other"}');
+    const { default: analyze } = await import('../src/classifications/articleClassificationService.js');
+    const result = await analyze({ text: 'Article content '.repeat(40) });
+    expect(result.contentSummaryBullets).toEqual(['One', 'Two', 'Three']);
+    expect(result.tags).toEqual(['ai', 'news', 'science']);
     expect(mocked.generate).toHaveBeenCalledTimes(2);
-    expect(mocked.generate.mock.calls.map(([input]) => input)).toEqual([
-      expect.objectContaining({
-        requestId: 'article-request',
-        signal: controller.signal,
-        operation: 'article-bullet-summary'
-      }),
-      expect.objectContaining({
-        requestId: 'article-request',
-        signal: controller.signal,
-        operation: 'article-tag-generation'
-      })
-    ]);
+    expect(mocked.generate.mock.calls[0][0].prompt).not.toEqual(mocked.generate.mock.calls[1][0].prompt);
+  });
+
+  it('retains capped facts and recovers only usable keywords', async () => {
+    mocked.generate
+      .mockResolvedValueOnce({ text: '{"contentSummaryBullets":["One","Two","Three"],"keywords":"cut', completionTokens: 176 })
+      .mockResolvedValueOnce('{"keywords":"keyword, Qwen, qwen, inference"}');
+    const { default: analyze } = await import('../src/classifications/articleClassificationService.js');
+    const result = await analyze({ text: 'Article content '.repeat(40) });
+    expect(result.contentSummaryBullets).toEqual(['One', 'Two', 'Three']);
+    expect(result.tags).toEqual(['qwen', 'inference']);
+    expect(mocked.generate).toHaveBeenCalledTimes(2);
+  });
+
+  it('extracts missing fields from the source after two unusable completions', async () => {
+    mocked.generate.mockResolvedValue('invalid JSON');
+    const { default: analyze } = await import('../src/classifications/articleClassificationService.js');
+    const result = await analyze({
+      title: 'NS opens Utrecht station',
+      text: 'Services began today. Trains run hourly. More routes will follow. ' + 'Details. '.repeat(60)
+    });
+    expect(result.contentSummaryBullets).toEqual(['Services began today.', 'Trains run hourly.', 'More routes will follow.']);
+    expect(result.tags).toEqual(['opens', 'utrecht', 'station']);
+    expect(mocked.generate).toHaveBeenCalledTimes(2);
   });
 
   it('uses Qwen for Smart Folder recommendations', async () => {

@@ -33,7 +33,7 @@ const defaultDependencies = environment => ({
       decoder_model_merged: dtype
     },
     device: MODEL_DEVICE,
-    ...getLocalSessionOptions(environment)
+    ...getLocalSessionOptions(environment, { threadKey: 'GENERATION_CPU_THREADS' })
   }),
   logger: console
 });

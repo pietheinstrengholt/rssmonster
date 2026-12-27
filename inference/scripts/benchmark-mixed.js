@@ -7,6 +7,7 @@ const threads = process.argv[2];
 Object.assign(process.env, {
   SKIP_ARTICLE_CLASSIFICATION_ANALYSIS: 'false',
   INFERENCE_CPU_THREADS: threads === 'auto' ? '' : threads,
+  GENERATION_CPU_THREADS: '', MODERNBERT_CPU_THREADS: '',
   GENERATION_PROVIDER: 'local', CLASSIFICATION_PROVIDER: 'local', EMBEDDING_PROVIDER: 'local'
 });
 const { createApp } = await import('../src/app.js');
