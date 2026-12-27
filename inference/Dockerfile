@@ -5,7 +5,8 @@ ENV NODE_ENV=production
 WORKDIR /app/inference
 
 COPY package*.json ./
-RUN npm ci --omit=dev
+# The CPU runtime is bundled with onnxruntime-node.
+RUN ONNXRUNTIME_NODE_INSTALL=skip npm ci --omit=dev
 
 COPY src ./src
 

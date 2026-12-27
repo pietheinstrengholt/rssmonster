@@ -64,6 +64,9 @@ jobs:
 
       - name: Install inference dependencies
         working-directory: inference
+        env:
+          # CPU binaries are bundled. Skip the optional CUDA download from NuGet.
+          ONNXRUNTIME_NODE_INSTALL: skip
         run: npm ci
 
       - name: Lint inference
