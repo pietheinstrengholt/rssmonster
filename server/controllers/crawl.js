@@ -1756,6 +1756,7 @@ const performCrawlWithSemanticGroupingOperation = async (userId = null, options 
   }
 
   await runPostCrawlSemanticPipeline(result, {
+    skipEmpty: true,
     userId,
     onProgress: options.onProgress
   });

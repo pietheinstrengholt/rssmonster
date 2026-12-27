@@ -111,6 +111,7 @@ async function embedArticlesOperation(userId, options = {}) {
 
     const results = await embedArticleBatch(articles, {
       persist: true,
+      ...(options.vectorCache ? { vectorCache: options.vectorCache } : {}),
       ...(options.processingContext ? { processingContext: options.processingContext } : {})
     });
     lastId = articles.at(-1).id;

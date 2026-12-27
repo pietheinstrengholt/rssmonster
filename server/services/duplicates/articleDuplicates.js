@@ -1,3 +1,4 @@
+import { rememberArticleVector, vectorProjection, vectorVersions } from '../articles/articleVectorCache.js';
 import db from '../../models/index.js';
 import { prepareArticleEventRemoval } from '../events/eventReconciliation.js';
 import { Op } from 'sequelize';
@@ -46,7 +47,7 @@ function canCompare(article) {
 
 // Fetch each overlapping vector once. Earlier rows in this batch may become
 // duplicates, so reserve enough candidates to refill each ordered window.
-async function loadDuplicateCandidates(articles, limit) {
+async function loadDuplicateCandidates(articles, limit, cache) {
   const targets = articles.filter(canCompare).map(article => {
     const [start, end] = duplicateCandidateWindow(article)[Op.between];
     return { id: article.id, model: article.embedding_model, start_at: start, end_at: end };
@@ -55,7 +56,7 @@ async function loadDuplicateCandidates(articles, limit) {
   if (!targets.length) return byArticle;
 
   const candidates = await sequelize.query(`
-    SELECT a.id, a."articleVector", a.embedding_model, matches.targets
+    SELECT a.id, a.xmin, a.ctid, ${vectorProjection('a.')} AS "articleVector", a.embedding_model, matches.targets
     FROM (
       SELECT candidate.id, array_agg(t.id) AS targets
       FROM jsonb_to_recordset($targets::jsonb)
@@ -74,12 +75,14 @@ async function loadDuplicateCandidates(articles, limit) {
   `, {
     model: Article,
     bind: {
+      versions: vectorVersions(cache),
       targets: JSON.stringify(targets),
       userId: articles[0].userId,
       candidateLimit: limit + targets.length - 1
     }
   });
   for (const candidate of candidates) {
+    rememberArticleVector(cache, candidate);
     for (const id of candidate.get('targets')) byArticle.get(id).push(candidate);
   }
   return byArticle;
@@ -224,20 +227,26 @@ export async function markDuplicateArticlesForUser(userId, options = {}) {
     where.createdAt = { [Op.gte]: options.createdAtFrom };
   }
 
+  const cache = options.vectorCache || new Map();
   // Loads the articles needed while performing mark duplicate articles for user.
   const articles = await Article.findAll({
     where,
+    ...(cache.size ? { bind: { versions: vectorVersions(cache) } } : {}),
     attributes: [
       'id',
       'userId',
       'publishedAt',
-      'articleVector', 'embedding_model',
+      'xmin', 'ctid',
+      cache.size ? [sequelize.literal(vectorProjection()), 'articleVector'] : 'articleVector',
+      'embedding_model',
       'duplicateOfArticleId',
       'status'
     ],
     order: [['id', 'ASC']],
     limit: options.limit || 1000
   });
+
+  for (const article of articles) rememberArticleVector(cache, article);
 
   let duplicateCount = 0;
   // Collects the duplicates while performing mark duplicate articles for user.
@@ -246,7 +255,7 @@ export async function markDuplicateArticlesForUser(userId, options = {}) {
   const limit = options.limit || 300;
   for (let offset = 0; offset < articles.length; offset += DUPLICATE_BATCH_SIZE) {
     const batch = articles.slice(offset, offset + DUPLICATE_BATCH_SIZE);
-    const candidates = await loadDuplicateCandidates(batch, limit);
+    const candidates = await loadDuplicateCandidates(batch, limit, cache);
     const removed = new Set();
     for (const article of batch) {
       const eligible = candidates.get(article.id)?.filter(row => !removed.has(row.id));

@@ -97,7 +97,8 @@ async function crawlUsersInBatches(users, userBatchSize) {
 
 // This function runs the incremental crawl pipeline for every user.
 async function runSemanticPipelineOperation({
-  userBatchSize = DEFAULT_USER_BATCH_SIZE
+  userBatchSize = DEFAULT_USER_BATCH_SIZE,
+  skipEmpty = false
 } = {}) {
   const resolvedBatchSize = Number.isInteger(userBatchSize) && userBatchSize > 0
     ? userBatchSize
@@ -113,7 +114,7 @@ async function runSemanticPipelineOperation({
 
   const userResults = await crawlUsersInBatches(users, resolvedBatchSize);
   const result = aggregateCrawlResults(userResults);
-  const semanticResult = await runPostCrawlSemanticPipeline(result);
+  const semanticResult = await runPostCrawlSemanticPipeline(result, { skipEmpty });
 
   for (const userResult of userResults) {
     if (userResult.reason === 'crawl_already_running') continue;

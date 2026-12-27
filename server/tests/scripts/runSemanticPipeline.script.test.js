@@ -100,7 +100,7 @@ describe('incremental crawl pipeline command', () => {
         processedUserIds: [1, 2, 3],
         totalNewArticles: 6,
         crawlStartedAt: new Date('2026-07-01T00:00:00.000Z')
-      })
+      }), { skipEmpty: false }
     );
     expect(mocked.withCrawlPriorityLease).toHaveBeenCalledOnce();
     expect(result.crawl.processedUserIds).toEqual([1, 2, 3]);

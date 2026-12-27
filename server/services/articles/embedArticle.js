@@ -1,3 +1,4 @@
+import { MAX_CACHED_ARTICLE_VECTORS, rememberArticleVector } from './articleVectorCache.js';
 import { getInferenceEnvironment } from '../inference/runtimeConfiguration.js';
 import { isInferenceConfigured } from '../inference/configuration.js';
 // services/articles/embedArticle.js
@@ -277,10 +278,15 @@ async function embedPrepared(articleOrInput, eventText, options, response, index
     // Handles the case where article is available and persist is available and event vector is available.
     if (article && persist && eventVector) {
       // Keep persistence logic centralized in this module.
-      await article.update({
-        articleVector: eventVector,
-        embedding_model: embeddingModel
-      });
+      const values = { articleVector: eventVector, embedding_model: embeddingModel };
+      const cache = options.vectorCache;
+      if (cache && cache.size < MAX_CACHED_ARTICLE_VECTORS) {
+        // Capture the exact PostgreSQL tuple written, without re-reading the vector.
+        await article.update(values, { returning: ['xmin', 'ctid'] });
+        rememberArticleVector(cache, article);
+      } else {
+        await article.update(values);
+      }
 
       article.articleVector = eventVector;
       article.embedding_model = embeddingModel;

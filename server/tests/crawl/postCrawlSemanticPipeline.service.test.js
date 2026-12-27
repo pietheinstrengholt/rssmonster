@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import db from '../../models/index.js';
+import { Op } from 'sequelize';
+
 const mocked = vi.hoisted(() => ({
   embedArticles: vi.fn(),
   markDuplicateArticlesForUser: vi.fn(),
@@ -16,6 +19,7 @@ vi.mock('../../services/articles/embedArticles.js', () => ({
 }));
 
 vi.mock('../../services/duplicates/articleDuplicates.js', () => ({
+  unfilteredCanonicalArticleWhere: () => ({ filteredInd: false, duplicateOfArticleId: { [Op.is]: null } }),
   markDuplicateArticlesForUser: mocked.markDuplicateArticlesForUser
 }));
 
@@ -62,6 +66,29 @@ describe('runPostCrawlSemanticPipeline', () => {
     mocked.recordProcessingFailure.mockReset().mockResolvedValue(undefined);
     mocked.tryReconcileSemanticLabelJobsForUser.mockReset().mockResolvedValue({});
     mocked.runHotArticleReconciliation.mockReset().mockResolvedValue({});
+  });
+
+  it('skips only verified empty windows and still repairs missing labels for each user', async () => {
+    const crawlStartedAt = new Date();
+    const lookup = vi.spyOn(db.Article, 'findOne').mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 8 });
+    mocked.embedArticles.mockResolvedValue({});
+    mocked.markDuplicateArticlesForUser.mockResolvedValue({});
+    mocked.runIncrementalEventsForUser.mockResolvedValue({});
+    mocked.scoreArticlesFromIslandsForUser.mockResolvedValue({});
+    const onProgress = vi.fn();
+    const { runPostCrawlSemanticPipeline } = await import('../../services/crawl/orchestration/postCrawlSemanticPipeline.js');
+    await runPostCrawlSemanticPipeline({ processedUserIds: [1, 2], totalNewArticles: 0, crawlStartedAt },
+      { skipEmpty: true, onProgress });
+
+    expect(lookup).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: 1, filteredInd: false, duplicateOfArticleId: { [Op.is]: null }, createdAt: { [Op.gte]: crawlStartedAt } }
+    }));
+    for (const stage of [mocked.embedArticles, mocked.markDuplicateArticlesForUser,
+      mocked.runIncrementalEventsForUser, mocked.scoreArticlesFromIslandsForUser]) {
+      expect(stage.mock.calls.map(([id]) => id)).toEqual([2]);
+    }
+    expect(mocked.tryReconcileSemanticLabelJobsForUser.mock.calls).toEqual([[1], [2]]);
+    expect(onProgress.mock.calls.map(([event]) => event.type)).toEqual(['semantic_started', 'semantic_completed']);
   });
 
   it('runs the shared semantic stages after a manual crawl', async () => {
@@ -140,6 +167,7 @@ describe('runPostCrawlSemanticPipeline', () => {
       processingContext: expect.objectContaining({ userId: 42 })
     }));
     expect(mocked.markDuplicateArticlesForUser).toHaveBeenCalledWith(42, {
+      vectorCache: mocked.embedArticles.mock.calls[0][1].vectorCache,
       createdAtFrom: crawlStartedAt
     });
     expect(mocked.runIncrementalEventsForUser).toHaveBeenCalledWith(42, {
@@ -213,7 +241,7 @@ describe('runPostCrawlSemanticPipeline', () => {
       createdAtFrom: null,
       processingContext: expect.objectContaining({ userId: 23 })
     }));
-    expect(mocked.markDuplicateArticlesForUser).toHaveBeenCalledWith(23, { createdAtFrom: null });
+    expect(mocked.markDuplicateArticlesForUser).toHaveBeenCalledWith(23, { createdAtFrom: null, vectorCache: expect.any(Map) });
     expect(mocked.runIncrementalEventsForUser).toHaveBeenCalledWith(23, {
       createdAtFrom: null,
       processingContext: expect.objectContaining({ userId: 23 })

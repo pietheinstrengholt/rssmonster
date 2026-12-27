@@ -1,5 +1,7 @@
+import db from '../../../models/index.js';
+import { Op } from 'sequelize';
 import { embedArticles } from '../../articles/embedArticles.js';
-import { markDuplicateArticlesForUser } from '../../duplicates/articleDuplicates.js';
+import { markDuplicateArticlesForUser, unfilteredCanonicalArticleWhere } from '../../duplicates/articleDuplicates.js';
 import { runIncrementalEventsForUser } from '../../reconcile/semanticPipelineScopes.js';
 import scoreArticlesFromIslandsForUser from '../../score/scoreArticlesFromIslands.js';
 import { randomUUID } from 'node:crypto';
@@ -73,12 +75,32 @@ export async function runPostCrawlSemanticPipeline(result, options = {}) {
     const executionId = options.executionId ?? result?.executionId ??
       result?.executionIdsByUserId?.[userId] ?? randomUUID();
     const processingContext = { crawlRunId, executionId, userId };
+    // Callers that discard stage summaries can skip a verified empty creation
+    // window. Crawl counters alone can miss concurrent or partially persisted work.
+    if (options.skipEmpty && result?.totalNewArticles === 0 && result.crawlStartedAt) {
+      const eligible = await runSemanticStage('embedding', processingContext, () => db.Article.findOne({
+        attributes: ['id'],
+        where: {
+          userId,
+          ...unfilteredCanonicalArticleWhere(),
+          createdAt: { [Op.gte]: result.crawlStartedAt }
+        },
+        raw: true
+      }));
+      if (!eligible) {
+        await tryReconcileSemanticLabelJobsForUser(userId);
+        continue;
+      }
+    }
+
+    const vectorCache = new Map();
     // Derives the embed summary through embed articles while performing run post crawl semantic pipeline.
     const embeddingStartedAt = Date.now();
     const embedSummary = await runSemanticStage(
       'embedding',
       processingContext,
       () => embedArticles(userId, {
+        vectorCache,
         createdAtFrom: result?.crawlStartedAt || null,
         processingContext
       })
@@ -101,12 +123,14 @@ export async function runPostCrawlSemanticPipeline(result, options = {}) {
       'semantic_duplicates',
       processingContext,
       () => markDuplicateArticlesForUser(userId, {
+        vectorCache,
         createdAtFrom: result?.crawlStartedAt || null
       })
     );
 
     // Semantic duplicate marking changes source eligibility after the normal
     // end-of-crawl reconciliation. Reconcile again only when that state changed.
+    vectorCache.clear();
     if (Number(duplicateResult.duplicateCount || 0) > 0) {
       await runHotArticleReconciliation({
         processedUserIds: [userId],

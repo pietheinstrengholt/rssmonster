@@ -55,7 +55,7 @@ const loadCrawlDependencies = async () => {
 
   return {
     closeDatabase: () => db.sequelize.close(),
-    runCrawl: runSemanticPipeline,
+    runCrawl: () => runSemanticPipeline({ skipEmpty: true }),
     runArchiving: async options => {
       const { runNightlyArchiving } = await import('../../services/nightlyArchiving.js');
       return runNightlyArchiving(options);

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import db from '../../models/index.js';
+import { embedArticles } from '../../services/articles/embedArticles.js';
+import * as embeddings from '../../services/embeddings/embeddingService.js';
 import {
   DUPLICATE_ARTICLE_STATUS,
   findCanonicalDuplicateForArticle,
@@ -11,6 +13,29 @@ import {
 describe('articleDuplicates', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('reuses unchanged vectors and reloads a replacement before comparing candidates', async () => {
+    const { id: userId } = await db.User.create({ username: 'duplicate-cache' });
+    const category = await db.Category.create({ userId, name: 'News' });
+    const feed = await db.Feed.create({ userId, categoryId: category.id, feedName: 'News', url: 'https://example.com/feed' });
+    const [first, second] = await db.Article.bulkCreate([1, 2].map(index => ({
+      userId, feedId: feed.id, title: 'A sufficiently long news headline for an Article embedding with index ' + index,
+      url: 'https://example.com/' + index
+    })));
+    const vectorCache = new Map();
+    vi.spyOn(embeddings, 'getEmbeddingInfo').mockResolvedValue({ supportsIndependentInputs: true, maxBatchSize: 8 });
+    vi.spyOn(embeddings, 'embedTexts').mockResolvedValue({ model: 'test-model', embeddings: [[1, 0], [0, 1]] });
+    await embedArticles(userId, { vectorCache });
+    expect(vectorCache.size).toBe(2);
+    const original = vectorCache.get(first.id).vector;
+    expect((await markDuplicateArticlesForUser(userId, { vectorCache })).duplicates).toEqual([]);
+    expect(vectorCache.get(first.id).vector).toBe(original);
+    const reused = vectorCache.get(second.id).vector;
+    await first.update({ articleVector: [0, 1] });
+    const result = await markDuplicateArticlesForUser(userId, { vectorCache });
+    expect(vectorCache.get(second.id).vector).toBe(reused);
+    expect(result.duplicates).toEqual([{ articleId: second.id, duplicateOfArticleId: first.id, similarity: 1 }]);
   });
 
   it('refills the candidate limit after a prior match and never links to another duplicate', async () => {
