@@ -143,6 +143,30 @@ combinations. Switch sort, age cutoff and calendar range mid-pagination.
 Verify fresh page boundaries, stable date bounds across pages and publication
 times near local midnight against UTC. Exercise filtered reads in section 8.
 
+### Timed sidebar navigation
+
+Use the desktop sidebar with **Summarized** view, **Recommended** sort,
+All categories selected and scroll marking disabled. Start outside Daily
+briefing. Choose an account with at least one Tag under Opened originals
+and a visible Category with a Feed. Repeat the route six times, returning to
+All categories before each repeat. Exclude setup clicks from the measurements.
+
+1. Click **Daily briefing**, then **Unread**, **Read**, **Saved**, **Hot** and
+   **Opened originals**.
+2. Wait for Top tags in Opened originals and click its first displayed Tag.
+3. Click the first Category immediately below **All categories**, then the
+   first Feed shown inside that Category. Keep Opened originals selected.
+
+For every click, time the wait from the browser click event until the matching
+Article response has arrived and the first returned Article appears with text
+or the correct empty state is visible. Verify that every Article request uses
+`sort=recommended` and `viewMode=summarized`. Check the active sidebar item,
+filters, Article IDs and counts. Use displayed order, excluding pinned shortcuts.
+Record the actual labels, wait and Article API times in milliseconds, initial
+page size and total matches. Report the first run, median and maximum by step.
+Flag missing targets and stale results explicitly. Compare persisted read
+states before and after the route.
+
 ## 3. Offline reading and notifications
 
 Use a service-worker-enabled production build on a supported origin.

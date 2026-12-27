@@ -126,3 +126,13 @@ tests are listed separately in the [browser test guide](../browser/README.md).
 | 11. Layouts and preferences | Partially automated — Reader shortcuts with both scroll settings, theme, logout and second-account login, Category lifecycle, Feed move/disable/delete, OPML preview, Smart Folder conflicts, Action preview/save, Generated Feed output | Live Feed discovery, OPML import writes, Action execution on ingestion and external integrations |
 | 12. Sustained use | Automated separately — mixed use, heap, DOM, latency and count drift | Manual review of long-run trends, frame stalls and device-specific behavior |
 | 13. Mark all as read | Automated — global bulk includes unloaded matches, pending scroll reads and reload | Final account reconciliation and restoration on the approved development account are manual |
+
+## Sidebar timing
+
+`npm run test:e2e:journeys` includes the [timed sidebar route](../../../docs/prompt/end-to-end-testing.md#timed-sidebar-navigation).
+The isolated case starts with Daily briefing and runs all nine clicks once in
+Summarized view with Recommended sorting. It emits a JSON diagnostic per click.
+`waitMs` measures browser click to the first matching rendered result,
+`apiMs` measures the Article request through response completion, and
+`loaded` and `total` describe the first page and full selection. Timings are
+observations, with no machine-specific pass threshold.

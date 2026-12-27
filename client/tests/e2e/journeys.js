@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { timeSidebar } from './sidebar.js';
 import { session } from './session.js';
 import { check, eventually, pendingCount } from './counts.js';
 import { action, button, row, search, select, settings } from './controls.js';
@@ -200,4 +201,27 @@ test('an empty search recovers from malformed syntax without writes', async t =>
   await search(s.page, 'title:Silksong');
   assert.equal(await articleId(s.page, 0), s.articles[0].id);
   await check(s);
+});
+
+test('time sidebar navigation from Daily briefing through the first Feed', async t => {
+  const s = await session(t, { size: 6, tagged: true, scroll: false, mode: 'summarized', grouped: true });
+  // The first two fixture Articles share an Event represented by the first.
+  const ids = s.articles.filter((_, index) => index !== 1).map(article => article.id);
+  await action(s.page, 'Save article', 1);
+  await action(s.page, 'Mark original as opened');
+  await action(s.page, 'Mark as read', 2);
+  await check(s, [ids[2]], [ids[1]], [ids[0]]);
+
+  const statuses = async () => (await s.rows()).map(({ id, status }) => [id, status]);
+  const before = await statuses();
+  const steps = await timeSidebar(s.page, t);
+  const unread = ids.filter(id => id !== ids[2]);
+  // Recommended can reorder the remaining Articles after reads and saves.
+  assert.deepEqual(steps.map(list => list.toSorted((a, b) => a - b)), [
+    unread, unread, [ids[2]], [ids[1]], ids,
+    [ids[0]], [ids[0]], [ids[0]], [ids[0]]
+  ]);
+  const counts = s.page.locator('.sidebar-category-list .sidebar-count-value');
+  assert.deepEqual(await counts.allTextContents(), ['1/3', '1/3', '0/2']);
+  assert.deepEqual(await statuses(), before);
 });
