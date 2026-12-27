@@ -151,9 +151,12 @@ See [retrieval evaluation](recommendations/reader-retrieval.md).
 ### Offline article state receipts
 
 `articles/syncActions.js` processes authenticated explicit state assignments in
-order, locking User before Article to match `updateArticleBehavior()`. Per-action
-transactions include the mutation, immutable UUID receipt and personalization
-refresh request. `articles/articleInteractionState.js` shares read/saved field
+order, locking User before Article to match `updateArticleBehavior()`. Consecutive
+assignments to the same read status share a transaction and a read timestamp
+for changed Articles. Each new UUID receives its own immutable receipt. If a
+group fails, the server retries individually in order and stops at the first
+failed action. Saved assignments keep individual transactions that include the
+personalization refresh request. `articles/articleInteractionState.js` shares read/saved field
 assignment with existing controllers. Sync does not record observations or expand
 Events. `ArticleSyncAction` is registered through the model factory; no article FK
 allows receipts to outlive deleted content. See `docs/rssmonster-api.md` for the

@@ -21,6 +21,26 @@ const fixture = async () => {
 const action = (article, kind = 'set-status', value = 'read') => ({ actionId: randomUUID(), articleId: article.id, kind, value });
 
 describe('receipt-backed article synchronization', () => {
+  it('applies a full scroll batch in order within a bounded SQL budget', async () => {
+    const { user, article, feed, post } = await fixture();
+    const others = await db.Article.bulkCreate(Array.from({ length: 49 }, (_, i) => ({
+      userId: user.id, feedId: feed.id, title: `Scroll row ${i}`
+    })));
+    const actions = [article, ...others.reverse()].map(row => action(row));
+    let queries = 0;
+    db.sequelize.addHook('beforeQuery', 'scroll-batch', () => { queries++; });
+    try {
+      const { body } = await post(actions).expect(200);
+      expect(body.results).toEqual(actions.map(({ actionId }) => ({ actionId, outcome: 'applied' })));
+      expect(body.articles).toHaveLength(50);
+      expect(body.articles.every(row => row.status === 'read' && row.readAt)).toBe(true);
+      // Include authentication, transaction control and the final current-state read.
+      expect(queries).toBeLessThan(20);
+    } finally {
+      db.sequelize.removeHook('beforeQuery', 'scroll-batch');
+    }
+  });
+
   it('streams count invalidations only for the authenticated account after successful writes', async () => {
     const owner = await fixture();
     const other = await fixture();
@@ -181,6 +201,53 @@ describe('receipt-backed article synchronization', () => {
     expect(responses.map(response => response.body.results[0].outcome).sort()).toEqual(['applied', 'duplicate']);
     expect(await db.ArticleSyncAction.count({ where: { userId: user.id } })).toBe(1);
   });
+  it('resolves repeated targets, case-insensitive UUIDs and direction changes in input order', async () => {
+    const { article, post } = await fixture();
+    const read = action(article);
+    const actions = [
+      read, action(article), { ...read, actionId: read.actionId.toUpperCase() },
+      { ...read, articleId: article.id + 1 }, action(article, 'set-status', 'unread'),
+      action(article, 'set-saved', true), read
+    ];
+    const { body } = await post(actions).expect(200);
+    expect(body.results.map(result => result.outcome)).toEqual([
+      'applied', 'noop', 'duplicate', 'rejected', 'applied', 'applied', 'duplicate'
+    ]);
+    expect(body.results[2].actionId).toBe(actions[2].actionId);
+    expect(body.results[3].errorCode).toBe('ACTION_ID_REUSED');
+    expect(body.articles[0]).toMatchObject({ status: 'unread', readAt: null, savedInd: 1 });
+    const replay = await post(actions).expect(200);
+    expect(replay.body.articles).toEqual(body.articles);
+  });
+
+  it('commits only the prefix before a failed receipt and resumes on retry', async () => {
+    const { user, article, feed, post } = await fixture();
+    const others = await db.Article.bulkCreate(['Second', 'Third'].map(title => ({
+      userId: user.id, feedId: feed.id, title
+    })));
+    const actions = [article, ...others].map(row => action(row));
+    const query = db.sequelize.getQueryInterface();
+    const table = db.ArticleSyncAction.getTableName();
+    const name = 'test_sync_receipt_failure';
+    await query.addConstraint(table, {
+      name, type: 'check', fields: ['actionId'], where: { actionId: { [db.Sequelize.Op.ne]: actions[1].actionId } }
+    });
+    try {
+      const { body } = await post(actions).expect(200);
+      expect(body.results).toEqual([
+        { actionId: actions[0].actionId, outcome: 'applied' },
+        { actionId: actions[1].actionId, outcome: 'retry', errorCode: 'SYNC_WRITE_FAILED' },
+        { actionId: actions[2].actionId, outcome: 'retry', errorCode: 'PREVIOUS_ACTION_RETRY' }
+      ]);
+      expect(body.articles.filter(row => row.status === 'read').map(row => row.id)).toEqual([article.id]);
+    } finally {
+      await query.removeConstraint(table, name);
+    }
+    const { body } = await post(actions).expect(200);
+    expect(body.results.map(result => result.outcome)).toEqual(['duplicate', 'applied', 'applied']);
+    expect(body.articles.every(row => row.status === 'read')).toBe(true);
+  });
+
   it('rolls back state and personalization if receipt persistence fails, and stops later assignments', async () => {
     const { user, article } = await fixture();
     const create = vi.spyOn(db.ArticleSyncAction, 'create').mockRejectedValueOnce(new Error('Receipt unavailable'));
