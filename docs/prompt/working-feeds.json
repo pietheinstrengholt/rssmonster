@@ -1,0 +1,340 @@
+{
+  "username": "piethein",
+  "feeds": [
+    {
+      "id": 3,
+      "feedName": "Docker Blog",
+      "url": "https://www.docker.com/feed/"
+    },
+    {
+      "id": 4,
+      "feedName": "Marius Hosting",
+      "url": "https://mariushosting.com/feed/"
+    },
+    {
+      "id": 7,
+      "feedName": "Libretro",
+      "url": "https://www.libretro.com/index.php/feed/"
+    },
+    {
+      "id": 8,
+      "feedName": "Nintendo Life | Latest Updates",
+      "url": "https://www.nintendolife.com/feeds/latest"
+    },
+    {
+      "id": 9,
+      "feedName": "Oceanhorn - The Adventure Game",
+      "url": "http://oceanhorn.blogspot.com/feeds/posts/default?alt=rss"
+    },
+    {
+      "id": 12,
+      "feedName": "Kickstarter: DELVER'S DROP",
+      "url": "https://www.kickstarter.com/projects/pixelscopic/delvers-drop/posts.atom"
+    },
+    {
+      "id": 13,
+      "feedName": "Kickstarter: OUYA: A New Kind of Video Game Console",
+      "url": "https://www.kickstarter.com/projects/ouya/ouya-a-new-kind-of-video-game-console/posts.atom"
+    },
+    {
+      "id": 14,
+      "feedName": "Kickstarter: projectQ",
+      "url": "https://www.kickstarter.com/projects/quo/projectq-run-any-os-the-unique-motherboard/posts.atom"
+    },
+    {
+      "id": 15,
+      "feedName": "Kickstarter: Torment: Tides of Numenera",
+      "url": "https://www.kickstarter.com/blog.atom"
+    },
+    {
+      "id": 18,
+      "feedName": "Laravel Development Blog",
+      "url": "https://laravel.com/feed"
+    },
+    {
+      "id": 19,
+      "feedName": "Laravel News Links",
+      "url": "https://feed.laravel-news.com/"
+    },
+    {
+      "id": 20,
+      "feedName": "Laravel Tips",
+      "url": "https://laraveltips.wordpress.com/feed/"
+    },
+    {
+      "id": 22,
+      "feedName": "murze.be",
+      "url": "https://freek.dev/feed"
+    },
+    {
+      "id": 23,
+      "feedName": "Stories by Taylor Otwell on Medium",
+      "url": "https://medium.com/feed/@taylorotwell"
+    },
+    {
+      "id": 24,
+      "feedName": "9to5mac.com",
+      "url": "https://9to5mac.com/feed/"
+    },
+    {
+      "id": 26,
+      "feedName": "AppleInsider",
+      "url": "https://appleinsider.com/rss/news"
+    },
+    {
+      "id": 27,
+      "feedName": "EFI-Opensource Alternative",
+      "url": "http://aserebln.blogspot.com/feeds/posts/default"
+    },
+    {
+      "id": 28,
+      "feedName": "iPhoneclub.nl",
+      "url": "https://www.iculture.nl/feed/"
+    },
+    {
+      "id": 32,
+      "feedName": "Andrej Karpathy blog",
+      "url": "https://karpathy.github.io/feed.xml"
+    },
+    {
+      "id": 35,
+      "feedName": "benedictevans - Benedict Evans",
+      "url": "https://www.ben-evans.com/benedictevans?format=rss"
+    },
+    {
+      "id": 36,
+      "feedName": "blackvoid",
+      "url": "https://www.blackvoid.club/rss/"
+    },
+    {
+      "id": 39,
+      "feedName": "Daring Fireball",
+      "url": "https://daringfireball.net/feeds/main"
+    },
+    {
+      "id": 40,
+      "feedName": "Feedbin Blog",
+      "url": "https://feedbin.com/blog/atom.xml"
+    },
+    {
+      "id": 43,
+      "feedName": "Hugging Face - Blog",
+      "url": "https://huggingface.co/blog/feed.xml"
+    },
+    {
+      "id": 46,
+      "feedName": "James Serra's Blog",
+      "url": "http://feeds.feedburner.com/JamesSerra"
+    },
+    {
+      "id": 47,
+      "feedName": "Lil'Log",
+      "url": "https://lilianweng.github.io/index.xml"
+    },
+    {
+      "id": 49,
+      "feedName": "Mawazo",
+      "url": "https://pkghosh.wordpress.com/feed/"
+    },
+    {
+      "id": 51,
+      "feedName": "SiliconANGLE",
+      "url": "https://siliconangle.com/feed/"
+    },
+    {
+      "id": 52,
+      "feedName": "Smarthome Magazine",
+      "url": "https://fwd.nl/feed"
+    },
+    {
+      "id": 53,
+      "feedName": "Stop de Banken",
+      "url": "https://www.stopdebanken.nl/feed/"
+    },
+    {
+      "id": 54,
+      "feedName": "Stories by Jeffrey Kilroy on Medium",
+      "url": "https://medium.com/feed/@jeffkilroy"
+    },
+    {
+      "id": 55,
+      "feedName": "The Loop",
+      "url": "https://loopinsight.com/feed/"
+    },
+    {
+      "id": 58,
+      "feedName": "FireCore blogs",
+      "url": "https://firecore.com/blog/feed"
+    },
+    {
+      "id": 59,
+      "feedName": "Plex",
+      "url": "https://www.plex.tv/feed/atom/"
+    },
+    {
+      "id": 60,
+      "feedName": "Plex Blog",
+      "url": "https://www.plex.tv/blog/feed/"
+    },
+    {
+      "id": 61,
+      "feedName": "Airplayspeakers",
+      "url": "https://airplayspeakers.com/feed/"
+    },
+    {
+      "id": 64,
+      "feedName": "Windows Latest",
+      "url": "https://www.windowslatest.com/feed/"
+    },
+    {
+      "id": 65,
+      "feedName": "Admiring Light",
+      "url": "https://admiringlight.com/feed/"
+    },
+    {
+      "id": 67,
+      "feedName": "SonyAlphaLab.com",
+      "url": "https://www.sonyalphalab.com/feed/"
+    },
+    {
+      "id": 69,
+      "feedName": "Android dev",
+      "url": "http://feeds.feedburner.com/blogspot/hsDu"
+    },
+    {
+      "id": 70,
+      "feedName": "Chromium Blog",
+      "url": "http://blog.chromium.org/rss.xml"
+    },
+    {
+      "id": 71,
+      "feedName": "Google Chrome Blog",
+      "url": "http://feeds2.feedburner.com/feed"
+    },
+    {
+      "id": 73,
+      "feedName": "GeenStijl",
+      "url": "https://www.geenstijl.nl/feeds/recent.atom"
+    },
+    {
+      "id": 74,
+      "feedName": "McCann Tech - Blog",
+      "url": "https://feeds.feedburner.com/MccannTech"
+    },
+    {
+      "id": 75,
+      "feedName": "nu.nl - Algemeen",
+      "url": "https://www.nu.nl/rss"
+    },
+    {
+      "id": 76,
+      "feedName": "The Verge -  All Posts",
+      "url": "https://www.theverge.com/rss/index.xml"
+    },
+    {
+      "id": 78,
+      "feedName": "Ars Technica",
+      "url": "https://arstechnica.com/feed/"
+    },
+    {
+      "id": 80,
+      "feedName": "ServeTheHome",
+      "url": "http://feeds.feedburner.com/feed"
+    },
+    {
+      "id": 81,
+      "feedName": "Synology - The Official Blog",
+      "url": "https://blog.synology.com/feed/"
+    },
+    {
+      "id": 82,
+      "feedName": "Synology DiskStation",
+      "url": "http://feeds.feedburner.com/atom"
+    },
+    {
+      "id": 83,
+      "feedName": "Tweakers.net",
+      "url": "https://tweakers.net/feeds/mixed.xml"
+    },
+    {
+      "id": 84,
+      "feedName": "data-ops - Medium",
+      "url": "https://medium.com/feed/data-ops"
+    },
+    {
+      "id": 85,
+      "feedName": "Pivot to AI",
+      "url": "https://pivot-to-ai.com/feed/"
+    },
+    {
+      "id": 86,
+      "feedName": "Schneier on Security",
+      "url": "https://www.schneier.com/feed/"
+    },
+    {
+      "id": 87,
+      "feedName": "Simon Willison's Weblog",
+      "url": "https://simonwillison.net/atom/everything/"
+    },
+    {
+      "id": 88,
+      "feedName": "Bootstrap",
+      "url": "https://blog.getbootstrap.com/feed"
+    },
+    {
+      "id": 89,
+      "feedName": "Friesoft's Blog",
+      "url": "https://friesoft.wordpress.com/feed/"
+    },
+    {
+      "id": 91,
+      "feedName": "LWN.net",
+      "url": "https://lwn.net/headlines/newrss"
+    },
+    {
+      "id": 92,
+      "feedName": "OSNews",
+      "url": "https://www.osnews.com/feed/"
+    },
+    {
+      "id": 93,
+      "feedName": "Phoronix",
+      "url": "https://www.phoronix.com/rss.php"
+    },
+    {
+      "id": 96,
+      "feedName": "AD:home",
+      "url": "https://www.ad.nl/home/rss.xml"
+    },
+    {
+      "id": 97,
+      "feedName": "@teamcherry.bsky.social - Team Cherry",
+      "url": "https://bsky.app/profile/did:plc:njcr3moahtid7crxdjtu26jp/rss"
+    },
+    {
+      "id": 98,
+      "feedName": "VK: Voorpagina",
+      "url": "https://www.volkskrant.nl/voorpagina/rss.xml"
+    },
+    {
+      "id": 100,
+      "feedName": "@tendar.bsky.social - (((Tendar)))",
+      "url": "https://bsky.app/profile/did:plc:ernjxefnyk2hhwhbd3zblykf/rss"
+    },
+    {
+      "id": 103,
+      "feedName": "RetroReady",
+      "url": "https://retroready.nl/feed/"
+    },
+    {
+      "id": 104,
+      "feedName": "@platformraam.nl - RAAM – op Rusland, Oekraïne en Belarus",
+      "url": "https://bsky.app/profile/did:plc:o2apg6rtk7byecbarx27bwct/rss"
+    },
+    {
+      "id": 105,
+      "feedName": "@retroreadynl.bsky.social - RetroReady",
+      "url": "https://bsky.app/profile/did:plc:3rudzgkjixuywiwyfc6dtohw/rss"
+    }
+  ]
+}
