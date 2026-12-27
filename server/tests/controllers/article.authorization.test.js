@@ -233,6 +233,69 @@ describe('article ownership authorization', () => {
     expect(res.body).toEqual({ error: 'Article not found' });
   });
 
+  it('negotiates compression for large Article JSON without changing its contents', async () => {
+    const owner = await createUser(uniqueName('article-compression'));
+    const { article } = await createArticleFor(owner);
+    await article.update({ contentHtml: '<p>Example</p>'.repeat(500) });
+    const details = encoding => request(app).post('/api/articles/details')
+      .set('Authorization', authHeaderFor(owner)).set('Accept-Encoding', encoding)
+      .send({ articleIds: String(article.id) }).expect(200);
+    const plain = await details('gzip;q=0, identity');
+    const compressed = await details('gzip');
+    expect(plain.headers['content-encoding']).toBeUndefined();
+    expect(compressed.headers['content-encoding']).toBe('gzip');
+    expect(compressed.headers.vary).toContain('Accept-Encoding');
+    expect(Number(compressed.headers['content-length'])).toBeLessThan(Number(plain.headers['content-length']));
+    expect(compressed.body).toEqual(plain.body);
+  });
+
+  it('defers reading bodies by layout and restores full details in requested order', async () => {
+    const owner = await createUser(uniqueName('article-layout'));
+    const { article, feed } = await createArticleFor(owner);
+    const text = 'word '.repeat(110) + 'last';
+    await article.update({ contentText: text, contentHtml: `<p>${text}</p>`, description: 'Description' });
+    const second = await Article.create({
+      userId: owner.id, feedId: feed.id, title: 'Second', contentText: text, contentHtml: '<p>Second</p>',
+      contentSummaryBullets: ['One', 'Two']
+    });
+    const auth = authHeaderFor(owner);
+    const details = async projection => (await request(app).post('/api/articles/details')
+      .set('Authorization', auth).send({ articleIds: [second.id, article.id].join(','), projection }).expect(200)).body;
+
+    const headlines = await details('headlines');
+    expect(headlines.map(row => row.id)).toEqual([second.id, article.id]);
+    expect(headlines[1]).toMatchObject({ bodyDeferred: true, title: article.title });
+    for (const field of ['contentHtml', 'contentText', 'description', 'descriptionHtml', 'descriptionText']) {
+      expect(headlines[1]).not.toHaveProperty(field);
+    }
+    expect((await details('summaryBullets'))[0]).toMatchObject({ bodyDeferred: true, contentSummaryBullets: ['One', 'Two'] });
+    const summary = await details('summarized');
+    expect(summary[1].previewText).toBe('word '.repeat(100).trim());
+    expect((await details())[1]).toMatchObject({ contentHtml: article.contentHtml, contentText: text, description: 'Description' });
+
+    const list = async query => (await request(app).get('/api/articles').set('Authorization', auth)
+      .query({ status: 'unread', sort: 'desc', persistSettings: false, ...query }).expect(200)).body;
+    const reader = await list({ pagination: 'cursor', viewMode: 'reader', projection: 'reader' });
+    expect(reader.page.articles[0].contentHtml).toBeTruthy();
+    expect(reader.page.articles[1]).toMatchObject({ bodyDeferred: true, readerPreview: text.slice(0, 151) });
+    const legacy = await list({ includeFirstPage: true, projection: 'headlines', viewMode: 'headlines' });
+    expect(legacy.firstPage[0].bodyDeferred).toBe(true);
+    expect((await list({ includeFirstPage: true, viewMode: 'headlines' })).firstPage[0].contentHtml).toBeTruthy();
+  });
+
+  it('returns only reading fields for owned visible bodies', async () => {
+    const owner = await createUser(uniqueName('body-owner'));
+    const { article, feed } = await createArticleFor(owner);
+    const foreign = await createArticleFor(await createUser(uniqueName('body-foreign')));
+    const hidden = await Article.create({ userId: owner.id, feedId: feed.id, title: 'Hidden', filteredInd: true });
+    const { body } = await request(app).post('/api/articles/details').set('Authorization', authHeaderFor(owner))
+      .send({ articleIds: [article.id, hidden.id, foreign.article.id].join(','), projection: 'body' }).expect(200);
+    expect(body).toEqual([{
+      id: article.id, contentHtml: article.contentHtml, contentText: article.contentText,
+      description: article.description, descriptionText: article.descriptionText, descriptionHtml: article.descriptionHtml
+    }]);
+  });
+
   it('returns only frontend-consumed article fields from the batch details endpoint', async () => {
     const owner = await createUser(uniqueName('article-details-owner'));
     const { article } = await createArticleFor(owner);

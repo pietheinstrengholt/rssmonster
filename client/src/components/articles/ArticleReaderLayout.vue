@@ -681,12 +681,12 @@ export default {
     },
     // Returns a short plain-text preview for a row in the reader article list.
     articlePreview(article) {
-      const text = summarizeArticleContent(article.contentText);
+      const text = article.readerPreview ?? article.previewText ?? summarizeArticleContent(article.contentText);
       return text.length > PREVIEW_LENGTH ? `${text.slice(0, PREVIEW_LENGTH).trim()}...` : text;
     },
     // Returns whether the list item has meaningful body text, a summary, or an image.
     hasArticlePreview(article) {
-      return Boolean(summarizeArticleContent(article.contentText)) ||
+      return Boolean(article.readerPreview ?? article.previewText ?? summarizeArticleContent(article.contentText)) ||
         Boolean(this.thumbnailUrl(article));
     },
     // Returns an absolute HTTP(S) article destination eligible for external navigation.

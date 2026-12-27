@@ -23,6 +23,7 @@
 </template>
 
 <script>
+import { createArticleBodyLoader } from './feed/articleBodies.js';
 import { articleFeedReconciliationMethods } from './feed/reconciliation.js';
 import { OFFLINE_STATE_EVENT } from '../../services/offlineCoordination.js';
 import { useOfflineReadingStore } from '../../store/offlineReading.js';
@@ -74,6 +75,9 @@ const ArticleReaderLayout = defineAsyncComponent(() => import("./ArticleReaderLa
 const SmartFoldersGridOverview = defineAsyncComponent(() => import("./SmartFoldersGridOverview.vue"));
 
 export default {
+  provide() {
+    return { loadArticleBody: createArticleBodyLoader(() => this.articles) };
+  },
   components: {
     ArticleListView,
     NewArticlesBanner,

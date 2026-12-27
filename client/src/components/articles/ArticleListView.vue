@@ -65,7 +65,7 @@
         :data-index="index"
         :data-article-id="article.id"
         :style="space ? { marginTop: space + 'px' } : undefined"
-        v-memo="[index, space, article, article.status, article.savedInd, article.openedOriginalCount, article.tags,
+        v-memo="[index, space, article, article.bodyDeferred, article.status, article.savedInd, article.openedOriginalCount, article.tags,
           viewMode, isArticleSelected(article.id), headlinesArticleTabindex(article.id),
           String(article.id) === String(activeHeadlinesArticleId)]"
         v-bind="article"

@@ -112,7 +112,7 @@ describe('ArticleFeed view loading', () => {
         expect.objectContaining({ cursor: 'next-page' })
       );
     } else {
-      expect(fetchArticleDetails).toHaveBeenLastCalledWith([21], sort);
+      expect(fetchArticleDetails).toHaveBeenLastCalledWith([21], sort, 'expanded');
     }
 
     await wrapper.vm.checkForNewerArticles();

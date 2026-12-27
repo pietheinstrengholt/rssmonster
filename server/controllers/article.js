@@ -23,6 +23,7 @@ import { unfilteredCanonicalArticleWhere } from '../services/duplicates/articleD
 import { retryDatabaseWrite } from '../utils/databaseRetry.js';
 import { addArticleTags, removeArticleTag } from '../services/articles/articleTags.js';
 import { markArticlesRead } from '../services/articles/bulkRead.js';
+import { projectArticles } from '../services/articles/articleProjection.js';
 import { articleStateValues } from '../services/articles/articleInteractionState.js';
 import { validSyncActions, synchronizeArticleActions } from '../services/articles/syncActions.js';
 import { normalizeTagList, normalizeTagName } from '../services/crawl/persistence/tags.js';
@@ -143,7 +144,7 @@ const attachPredictedAffinity = articles => {
 };
 
 // This function batch-loads article details with presentation metadata.
-const loadArticleDetails = async (userId, articlesArray, personalization) => {
+const loadArticleDetails = async (userId, articlesArray, personalization, projection, initialPage) => {
   // Keep this projection aligned with Article.vue props and ArticleReaderLayout.vue direct reads;
   // when either frontend consumer changes, update this list and the article-details API tests together.
   const articles = await Article.findAll({
@@ -250,7 +251,7 @@ const loadArticleDetails = async (userId, articlesArray, personalization) => {
     }));
   }
 
-  return articles;
+  return projectArticles(articles, projection, initialPage);
 };
 
 // This function returns the authenticated user's structured, read-only Daily Briefing.
@@ -414,7 +415,7 @@ export const getArticles = async (req, res) => {
 
     if (cursorPagination) {
       result.page.articles = result.page.itemIds.length
-        ? await loadArticleDetails(userId, result.page.itemIds, personalization)
+        ? await loadArticleDetails(userId, result.page.itemIds, personalization, req.query.projection, !req.query.cursor)
         : [];
       return res.status(200).json(result);
     }
@@ -422,7 +423,7 @@ export const getArticles = async (req, res) => {
     if (req.query.includeFirstPage === 'true' && result.itemIds.length > 0) {
       const pageSize = req.query.viewMode === 'headlines' ? 50 : 20;
       const firstPageIds = result.itemIds.slice(0, pageSize);
-      result.firstPage = await loadArticleDetails(userId, firstPageIds, personalization);
+      result.firstPage = await loadArticleDetails(userId, firstPageIds, personalization, req.query.projection, true);
       if (result.diagnostics) result.diagnostics.delivery = {
         selectedIds: result.itemIds.length, detailsReturned: result.firstPage.length,
         deferredToLaterPages: result.itemIds.length - firstPageIds.length,
@@ -1055,8 +1056,16 @@ const articleDetails = async (req, res, _next) => {
     }
 
     const articlesArray = articleIds.split(",");
+    if (req.body.projection === 'body') {
+      const bodies = await Article.findAll({
+        attributes: ['id', 'contentHtml', 'contentText', 'description', 'descriptionHtml', 'descriptionText'],
+        where: { userId, id: articlesArray, ...unfilteredCanonicalArticleWhere() },
+        raw: true
+      });
+      return res.status(200).json(bodies);
+    }
     const personalization = createRequestPersonalization(userId, Date.now(), req.app?.locals?.evidenceVectors);
-    const articles = await loadArticleDetails(userId, articlesArray, personalization);
+    const articles = await loadArticleDetails(userId, articlesArray, personalization, req.body.projection);
 
     if (!articles) {
       return res.status(404).json({

@@ -160,6 +160,25 @@ the route names below as the discovery map when building an integration.
 The article list accepts RSSMonster's search language. See [Search]({% link search.md %})
 for all expressions, including expressions shared with Smart Folders.
 
+Article pages and `POST /api/articles/details` return full Articles by default.
+For cursor pages, embedded first pages and details, clients can opt in with
+`projection=headlines`, `reader`, `summarized` or `summaryBullets`. Send the
+projection in the query for GET and the JSON body for POST. A row marked
+`bodyDeferred: true` contains a 100-word `previewText` for Summarized or up to
+151 characters of `readerPreview` for the other compact layouts. Reader keeps
+the first Article on its initial page in full. Rows lacking canonical HTML or
+visible text retain their full fallback fields.
+
+To load deferred content, POST `{"articleIds":"12,34","projection":"body"}`
+to `/api/articles/details`. Match the returned rows by `id`. Each includes
+`contentHtml`, `contentText`, `description`, `descriptionHtml` and
+`descriptionText`. Only owned, visible canonical Articles are returned.
+
+Clients accepting gzip can receive compressed JSON for successful responses
+of at least 1 KiB under Articles, Manager, Smart Folder counts and Tags.
+The server skips compression if it would increase the payload size.
+Event streams are unchanged.
+
 ### Feeds and categories
 
 | Method | Endpoint | Purpose |

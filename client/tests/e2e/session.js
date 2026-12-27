@@ -123,10 +123,10 @@ export async function session(t, { offline = false, clock = false, size = 24, gr
       assert.equal(params.get(key), value, key);
     }
     await page.locator('[data-index="0"]').waitFor();
-    return page;
+    return { page, openingRequest: await opening };
   };
-  const peer = await open({ width: 1366, height: 850 });
-  const page = await open({ width, height });
+  const { page: peer } = await open({ width: 1366, height: 850 });
+  const { page, openingRequest } = await open({ width, height });
   await page.bringToFront();
   const api = async (path, data) => {
     const response = await context.request.fetch(url + '/api/' + path, {
@@ -147,5 +147,5 @@ export async function session(t, { offline = false, clock = false, size = 24, gr
     return article.id;
   }
   const receipts = () => db.ArticleSyncAction.count({ where: { userId } });
-  return { page, peer, api, rows, receipts, arrive, feeds, folders, grouping, sort, articles, event };
+  return { page, openingRequest, peer, api, rows, receipts, arrive, feeds, folders, grouping, sort, articles, event };
 }

@@ -81,12 +81,14 @@
             </template>
           </div>
         </div>
-        <ArticleMedia v-if="shouldRenderMedia" :media="media" :articleUrl="url" :imageUrl="imageUrl" :contentHtml="displayContent" :title="title" :feedTitle="feed.feedName" @media-openedOriginal="articleOpenedOriginal" />
-        <ArticleContent :viewMode="selectionStore.currentSelection.viewMode" :content="displayContent" :openArticleLinksInNewTab="uiStore.openArticleLinksInNewTab" :contentText="contentText" :highlightTerms="highlightTerms" :imageUrl="imageUrl" :contentSummaryBullets="contentSummaryBullets" :aiAnalysisStatus="aiAnalysisStatus" :visibleBulletCount="visibleBulletCount" :shouldShowImage="shouldShowImage && !hasVideoMedia" :showHeadlinesContent="showHeadlinesContent" />
+        <ArticleMedia v-if="!needsReadingBody && shouldRenderMedia" :media="media" :articleUrl="url" :imageUrl="imageUrl" :contentHtml="displayContent" :title="title" :feedTitle="feed.feedName" @media-openedOriginal="articleOpenedOriginal" />
+        <ArticleContent v-if="!needsReadingBody" :viewMode="selectionStore.currentSelection.viewMode" :content="displayContent" :openArticleLinksInNewTab="uiStore.openArticleLinksInNewTab" :contentText="contentText || previewText" :highlightTerms="highlightTerms" :imageUrl="imageUrl" :contentSummaryBullets="contentSummaryBullets" :aiAnalysisStatus="aiAnalysisStatus" :visibleBulletCount="visibleBulletCount" :shouldShowImage="shouldShowImage && !hasVideoMedia" :showHeadlinesContent="showHeadlinesContent" />
       </div>
     </div>
-    <ArticleMedia v-if="isHeadlinesView && shouldShowHeadlinesContent && shouldRenderMedia" :media="media" :articleUrl="url" :imageUrl="imageUrl" :contentHtml="displayContent" :title="title" :feedTitle="feed.feedName" @media-openedOriginal="articleOpenedOriginal" />
-    <ArticleContent v-if="isHeadlinesView && shouldShowHeadlinesContent" :viewMode="selectionStore.currentSelection.viewMode" :content="displayContent" :openArticleLinksInNewTab="uiStore.openArticleLinksInNewTab" :contentText="contentText" :highlightTerms="highlightTerms" :imageUrl="imageUrl" :contentSummaryBullets="contentSummaryBullets" :aiAnalysisStatus="aiAnalysisStatus" :visibleBulletCount="visibleBulletCount" :shouldShowImage="shouldShowImage && !hasVideoMedia" :showHeadlinesContent="shouldShowHeadlinesContent" />
+    <button v-if="needsReadingBody && bodyLoadFailed" type="button" @click="requestBody">Retry loading article</button>
+    <p v-else-if="needsReadingBody" role="status">Loading article…</p>
+    <ArticleMedia v-if="!needsReadingBody && isHeadlinesView && shouldShowHeadlinesContent && shouldRenderMedia" :media="media" :articleUrl="url" :imageUrl="imageUrl" :contentHtml="displayContent" :title="title" :feedTitle="feed.feedName" @media-openedOriginal="articleOpenedOriginal" />
+    <ArticleContent v-if="!needsReadingBody && isHeadlinesView && shouldShowHeadlinesContent" :viewMode="selectionStore.currentSelection.viewMode" :content="displayContent" :openArticleLinksInNewTab="uiStore.openArticleLinksInNewTab" :contentText="contentText || previewText" :highlightTerms="highlightTerms" :imageUrl="imageUrl" :contentSummaryBullets="contentSummaryBullets" :aiAnalysisStatus="aiAnalysisStatus" :visibleBulletCount="visibleBulletCount" :shouldShowImage="shouldShowImage && !hasVideoMedia" :showHeadlinesContent="shouldShowHeadlinesContent" />
     <ArticleTagDialog v-if="tagDialogMode" :article-id="id" :tags="articleTags" :mode="tagDialogMode" @close="tagDialogMode = null" @updated="updateTags" />
     <div class="article-divider"></div>
   </div>
@@ -138,7 +140,11 @@ export default {
   inheritAttrs: false,
   components: { ArticleTagDialog: defineAsyncComponent(() => import('./ArticleTagDialog.vue')), ArticleHeader, ArticleReaderToolbar, ArticleReaderMetabar, ArticleMeta, ArticleTagsScores, ArticleContent, ArticleHeadlineRow, ArticleMedia, ArticlePreviewFallback },
   emits: ['update-reader-text-size', 'toggle-reader-expanded', 'update-tags', 'update-saved', 'update-opened-original', 'toggle-read-status', 'headlines-article-opened', 'headlines-article-closed', 'toggle-headlines-read-status', 'event-articles-loaded', 'event-articles-collapsed', 'duplicate-articles-loaded', 'duplicate-articles-collapsed', 'article-not-interested', 'article-deleted', 'inspect-interest'],
+  inject: { loadArticleBody: { default: null } },
   props: {
+    bodyDeferred: Boolean,
+    readerPreview: String,
+    previewText: String,
     duplicateOfArticleId: { type: [Number, String], default: null },
     readerDetail: { type: Boolean, default: false },
     readerToolbar: { type: Boolean, default: false },
@@ -200,12 +206,17 @@ export default {
       showHeadlinesContent: false,
       tagDialogMode: null,
       updatedTags: null,
+      bodyLoadFailed: false,
       faviconFailed: false,
       savedMutationPending: false,
       NEUTRAL_SCORE
     };
   },
   watch: {
+    bodyRequestId: {
+      immediate: true,
+      handler() { this.requestBody(); }
+    },
     feedFavicon() { this.faviconFailed = false; },
     tags() { this.updatedTags = null; },
     // This function cancels an active swipe when portrait eligibility ends.
@@ -214,6 +225,15 @@ export default {
     }
   },
   computed: {
+    needsReadingBody() {
+      const mode = this.selectionStore.currentSelection.viewMode;
+      return this.bodyDeferred && (mode === 'expanded' || mode === 'reader' ||
+        (mode === 'headlines' && this.shouldShowHeadlinesContent) ||
+        (mode === 'summarized' && !this.previewText));
+    },
+    bodyRequestId() {
+      return this.needsReadingBody || this.isReaderDetail ? this.id : null;
+    },
     openedOriginalMutationPending() { return articleStateActions.isOpeningOriginal(this.id); },
     articleTags() { return this.updatedTags ?? this.tags; },
     isReaderDetail() {
@@ -288,7 +308,7 @@ export default {
     },
     // Returns whether the article card will actually render content, a description, or video media.
     hasArticlePreview() {
-      return hasRenderableContent(this.displayContent)
+      return this.bodyDeferred || hasRenderableContent(this.displayContent)
         || this.shouldRenderMedia;
     },
     // Returns the predicted reading affinity.
@@ -404,6 +424,13 @@ export default {
     }
   },
   methods: {
+    async requestBody() {
+      const id = this.bodyRequestId;
+      this.bodyLoadFailed = false;
+      if (!id || !this.loadArticleBody) return;
+      const loaded = await this.loadArticleBody(id, this.isReaderDetail);
+      if (this.bodyRequestId === id) this.bodyLoadFailed = !loaded;
+    },
     getReadingContent() { return this.$refs.articleRoot?.querySelector('[data-reading-content]'); },
     updateTags(tags) {
       this.updatedTags = tags;

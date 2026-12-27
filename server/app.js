@@ -32,6 +32,7 @@ import {
   requestUrlForLogging
 } from './utils/requestLogging.js';
 import { getTrustProxySetting } from './utils/trustProxy.js';
+import { compressReadingJson } from './middleware/compressReadingJson.js';
 import { createStaticMiddleware } from './utils/staticCache.js';
 import { serveServiceWorkerFallback } from './utils/serviceWorkerFallback.js';
 
@@ -135,6 +136,7 @@ app.use((req, res, next) => {
 // --------------------
 // Routes
 // --------------------
+app.use(['/api/articles', '/api/manager', '/api/smartfolders/counts', '/api/tags'], compressReadingJson);
 app.use("/api/categories", categoryRoutes);
 app.use("/api/feeds", feedRoutes);
 app.use("/api/articles", articleRoutes);

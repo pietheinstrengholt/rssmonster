@@ -13,6 +13,9 @@ const normalizeArticleParams = params => {
   return normalized;
 };
 
+const layoutProjection = viewMode => ['headlines', 'reader', 'summarized', 'summaryBullets'].includes(viewMode)
+  ? { projection: viewMode } : {};
+
 const overlayResponse = async response => {
   if (!response) return response;
   if (Array.isArray(response.data)) response.data = await articleStateActions.overlay(response.data);
@@ -31,13 +34,14 @@ export const syncArticleActions = (actions, token, accountKey) => api.post('/art
  * Fetch article IDs based on current selection
  */
 export const fetchArticleIds = async params =>
-  overlayResponse(await api.get('/articles', { params: { ...normalizeArticleParams(params), persistSettings: false, includeFirstPage: true } }));
+  overlayResponse(await api.get('/articles', { params: { ...normalizeArticleParams(params), ...layoutProjection(params.viewMode), persistSettings: false, includeFirstPage: true } }));
 
 // Fetches one bounded page from a stable database-native article snapshot.
 export const fetchArticlePage = async (params, { pageSize, cursor = null } = {}) =>
   overlayResponse(await api.get('/articles', {
     params: {
       ...normalizeArticleParams(params),
+      ...layoutProjection(params.viewMode),
       persistSettings: false,
       pagination: 'cursor',
       pageSize,
@@ -55,12 +59,17 @@ export const fetchNewerArticleCount = (params, snapshotMaxArticleId) =>
 export const fetchDailyBriefing = params =>
   api.get('/articles/briefing', { params });
 
+export const fetchArticleBodies = articleIds => api.post('/articles/details', {
+  articleIds: articleIds.join(','), projection: 'body'
+}, { suppressGlobalError: true });
+
 /**
  * Fetch article details by IDs
  */
-export const fetchArticleDetails = async (articleIds, sort) =>
+export const fetchArticleDetails = async (articleIds, sort, viewMode) =>
   overlayResponse(await api.post('/articles/details', {
     articleIds: articleIds.join(','),
+    ...layoutProjection(viewMode),
     sort: normalizeSortValueForApi(sort)
   }));
 

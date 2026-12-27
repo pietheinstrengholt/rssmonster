@@ -219,7 +219,8 @@ export const articleFeedPaginationMethods = {
         Object.assign(this, cursorCollection(response.data, { articles: this.articles, container: this.container }));
       } else {
         const ids = this.legacyItemIds.slice(this.distance, this.distance + this.fetchCount);
-        const response = await fetchArticleDetails(ids, this.selectionStore.currentSelection.sort);
+        const { sort, viewMode } = this.selectionStore.currentSelection;
+        const response = await fetchArticleDetails(ids, sort, viewMode);
         if (requestId !== this.activeRequestId) return;
         const { articles, container, distance, legacyItemIds } = this;
         Object.assign(this, appendLegacyPage({ articles, container, distance, legacyItemIds }, ids, response.data));

@@ -61,6 +61,51 @@ test('last unread, saved and restored', async t => {
   await check(s, both.slice(1));
 });
 
+for (const mode of ['headlines', 'reader', 'summarized', 'summaryBullets', 'expanded']) {
+  test(`layout response and reading content in ${mode}`, async t => {
+    const s = await session(t, { mode, size: 6 });
+    const { page } = await (await s.openingRequest.response()).json();
+    assert.deepEqual(page.itemIds, ids(s.articles));
+    const article = s.articles[3];
+    if (mode === 'expanded') assert.equal(page.articles[3].contentHtml, article.contentHtml);
+    else assert.equal(page.articles[3].contentHtml, undefined);
+    const card = row(s.page, 3);
+    if (mode === 'headlines') await card.locator('.article-list-feed').click();
+    if (mode === 'reader') await card.locator('.article-reader__selection').click();
+    const body = (mode === 'reader' ? s.page.getByRole('region', { name: 'Reader', exact: true }) : card)
+      .locator('.article-full-content').first();
+    await body.waitFor();
+    const expected = mode === 'summaryBullets' ? 'No summary available.'
+      : mode === 'summarized' ? article.contentText.trim().split(/\s+/).slice(0, 100).join(' ')
+        : article.contentText.trim();
+    await eventually(async () => assert.equal((await body.textContent()).trim(), expected));
+  });
+}
+
+test('Reader batches adjacent bodies when jumping and then reading forward', async t => {
+  const s = await session(t, { mode: 'reader', size: 12 });
+  const requests = [];
+  s.page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/articles/details') requests.push(request.postDataJSON());
+  });
+  const body = s.page.getByRole('region', { name: 'Reader', exact: true }).locator('.article-full-content').first();
+  for (const index of [6, 7, 8]) {
+    await row(s.page, index).locator('.article-reader__selection').click();
+    await eventually(async () => assert.equal((await body.textContent()).trim(), s.articles[index].contentText.trim()));
+  }
+  assert.equal(requests.length, 1);
+});
+
+test('a failed Headlines body request can be retried without reopening the list', async t => {
+  const s = await session(t, { mode: 'headlines', size: 6 });
+  const card = row(s.page, 3);
+  await s.page.route('**/api/articles/details', route => route.fulfill({ json: [] }), { times: 1 });
+  await card.locator('.article-list-feed').click();
+  await card.getByRole('button', { name: 'Retry loading article' }).click();
+  await eventually(async () => assert.equal((await card.locator('.article-full-content').textContent()).trim(),
+    s.articles[3].contentText.trim()));
+});
+
 test('rapid scroll', async t => {
   const s = await session(t, { size: 80 });
   await check(s);

@@ -841,7 +841,7 @@ describe('ArticleFeed loading races', () => {
     await context.getContent();
 
     expect(selectionStore.currentSelection.sort).toBe('desc');
-    expect(fetchArticleDetails).toHaveBeenCalledWith([7], 'desc');
+    expect(fetchArticleDetails).toHaveBeenCalledWith([7], 'desc', 'expanded');
   });
 
   it('loads another page only when the sentinel intersects and loading is ready', () => {
