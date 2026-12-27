@@ -26,7 +26,10 @@ describe('articleDuplicates', () => {
     const vectorCache = new Map();
     vi.spyOn(embeddings, 'getEmbeddingInfo').mockResolvedValue({ supportsIndependentInputs: true, maxBatchSize: 8 });
     vi.spyOn(embeddings, 'embedTexts').mockResolvedValue({ model: 'test-model', embeddings: [[1, 0], [0, 1]] });
+    const query = vi.spyOn(db.sequelize, 'query');
     await embedArticles(userId, { vectorCache });
+    expect(query.mock.calls.filter(([sql]) => typeof sql === 'string' && /UPDATE articles AS a/.test(sql))).toHaveLength(1);
+    expect((await db.Article.findByPk(second.id)).articleVector).toEqual([0, 1]);
     expect(vectorCache.size).toBe(2);
     const original = vectorCache.get(first.id).vector;
     expect((await markDuplicateArticlesForUser(userId, { vectorCache })).duplicates).toEqual([]);

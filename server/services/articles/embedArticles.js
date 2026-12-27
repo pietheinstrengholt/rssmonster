@@ -110,7 +110,9 @@ async function embedArticlesOperation(userId, options = {}) {
     if (!articles.length) break;
 
     const results = await embedArticleBatch(articles, {
+      userId,
       persist: true,
+      ...(options.embeddingWrites ? { embeddingWrites: options.embeddingWrites } : {}),
       ...(options.vectorCache ? { vectorCache: options.vectorCache } : {}),
       ...(options.processingContext ? { processingContext: options.processingContext } : {})
     });

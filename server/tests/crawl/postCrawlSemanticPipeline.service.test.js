@@ -186,7 +186,17 @@ describe('runPostCrawlSemanticPipeline', () => {
     expect(result.skipped).toBe(1);
     expect(result.results[0].events.touchedEventIds).toEqual([10, 11]);
     expect(result.results[0].interestScores.updatedCount).toBe(5);
-    expect(log.mock.calls.map(([line]) => line)).toEqual([
+    const [prefix, payload] = log.mock.calls.at(-1);
+    expect(prefix).toBe('[POST-CRAWL]');
+    expect(JSON.parse(payload)).toMatchObject({
+      userId: 42, outcome: 'completed', totalMs: expect.any(Number), embedded: 2,
+      articlesChecked: 3, duplicates: 0, labelsQueued: 0,
+      durationsMs: {
+        embedding: expect.any(Number), semantic_duplicates: expect.any(Number),
+        event_assignment: expect.any(Number), interest_scoring: expect.any(Number), labels: expect.any(Number)
+      }
+    });
+    expect(log.mock.calls.slice(0, -1).map(([line]) => line)).toEqual([
       expect.stringMatching(
         /^\[EMBEDDING\] processed=3 embedded=2 skipped=1 user=42 duration=\d+(?:ms|\.\d+s)$/
       ),
@@ -263,6 +273,7 @@ describe('runPostCrawlSemanticPipeline', () => {
   });
 
   it('records the owning semantic stage before propagating its failure', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const failure = Object.assign(new Error('duplicate scan failed'), {
       code: 'DATABASE_UNAVAILABLE'
     });
@@ -278,6 +289,9 @@ describe('runPostCrawlSemanticPipeline', () => {
       executionId: 'a0d0cabe-6e98-46e4-9665-d14ca7e44496'
     })).rejects.toBe(failure);
 
+    expect(JSON.parse(log.mock.calls.at(-1)[1])).toMatchObject({
+      outcome: 'failed', failedStage: 'semantic_duplicates', crawlRunId: 91
+    });
     expect(mocked.recordProcessingFailure).toHaveBeenCalledWith(expect.objectContaining({
       crawlRunId: 91,
       executionId: 'a0d0cabe-6e98-46e4-9665-d14ca7e44496',

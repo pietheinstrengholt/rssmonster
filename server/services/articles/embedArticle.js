@@ -1,3 +1,4 @@
+import db from '../../models/index.js';
 import { MAX_CACHED_ARTICLE_VECTORS, rememberArticleVector } from './articleVectorCache.js';
 import { getInferenceEnvironment } from '../inference/runtimeConfiguration.js';
 import { isInferenceConfigured } from '../inference/configuration.js';
@@ -329,6 +330,25 @@ async function embedPrepared(articleOrInput, eventText, options, response, index
   }
 }
 
+// A provider batch is bounded to eight rows. Match by ID rather than relying
+// on RETURNING order, and retain the same tuple versions as singleton writes.
+async function persistEmbeddingBatch(articles, batch, response, userId) {
+  const values = batch.map(({ index }, position) => ({
+    id: articles[index].id, vector: response.embeddings[position]
+  }));
+  const rows = await db.sequelize.query(`
+    UPDATE articles AS a
+    SET "articleVector" = input.vector, embedding_model = $model, "updatedAt" = $now
+    FROM jsonb_to_recordset($values::jsonb) AS input(id integer, vector jsonb)
+    WHERE a.id = input.id AND a."userId" = $userId AND a."articleVector" IS NULL
+    RETURNING a.id, a.xmin, a.ctid
+  `, {
+    bind: { values: JSON.stringify(values), model: response.model, userId, now: new Date() },
+    type: db.Sequelize.QueryTypes.SELECT
+  });
+  return new Map(rows.map(row => [row.id, row]));
+}
+
 // Only use independent batches when the inference service guarantees singleton semantics.
 export async function embedArticleBatch(articles, options = {}) {
   const results = Array(articles.length).fill(null);
@@ -351,8 +371,37 @@ export async function embedArticleBatch(articles, options = {}) {
     const response = batch.length > 1
       ? await embedTexts(batch.map(item => item.text), { independent: true }).catch(() => null)
       : null;
+    let written;
+    if (response && options.userId && options.persist !== false) {
+      // A failed statement is atomic. Retry rows independently using the same
+      // provider response so one bad write retains per-Article failure reporting.
+      try {
+        written = await persistEmbeddingBatch(articles, batch, response, options.userId);
+      } catch {
+        if (options.embeddingWrites) options.embeddingWrites.fallbacks++;
+      }
+      if (written && options.embeddingWrites) {
+        options.embeddingWrites.batches++;
+        options.embeddingWrites.rows += written.size;
+      }
+    }
     for (const [position, { index, text }] of batch.entries()) {
-      results[index] = await embedPrepared(articles[index], text, options, response, position);
+      const article = articles[index];
+      if (!written) {
+        results[index] = await embedPrepared(article, text, options, response, position);
+        continue;
+      }
+      const row = written.get(article.id);
+      if (!row) continue;
+      const eventVector = response.embeddings[position];
+      article.setDataValue('articleVector', eventVector);
+      article.setDataValue('embedding_model', response.model);
+      if (options.vectorCache) {
+        article.setDataValue('xmin', row.xmin);
+        article.setDataValue('ctid', row.ctid);
+        rememberArticleVector(options.vectorCache, article);
+      }
+      results[index] = { eventVector, embedding_model: response.model, reused: false };
     }
   }
   return results;

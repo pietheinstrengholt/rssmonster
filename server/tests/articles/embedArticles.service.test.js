@@ -80,7 +80,7 @@ describe('embedArticles', () => {
         }
       }]
     }));
-    expect(mocked.embedArticleBatch).toHaveBeenCalledWith([article], { persist: true });
+    expect(mocked.embedArticleBatch).toHaveBeenCalledWith([article], { userId: 42, persist: true });
     expect(summary).toMatchObject({
       userId: 42,
       scannedCount: 1,

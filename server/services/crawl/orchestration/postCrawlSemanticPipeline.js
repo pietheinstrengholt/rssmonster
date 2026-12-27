@@ -38,6 +38,41 @@ async function runSemanticStage(stage, processingContext, operation) {
   }
 }
 
+// Measure complete service calls, including candidate loading and persistence.
+// Keep timing out of API results and failure records.
+function postCrawlTimings(context) {
+  const started = performance.now();
+  const durationsMs = {};
+  const report = (outcome, counts = {}) => console.log('[POST-CRAWL]', JSON.stringify({
+    ...context, outcome, durationsMs, totalMs: Math.round(performance.now() - started), ...counts
+  }));
+  const measure = async (stage, operation) => {
+    const start = performance.now();
+    try {
+      const value = await operation();
+      durationsMs[stage] = Math.round(performance.now() - start);
+      return value;
+    } catch (error) {
+      durationsMs[stage] = Math.round(performance.now() - start);
+      report('failed', { failedStage: stage });
+      throw error;
+    }
+  };
+  return {
+    measure,
+    run: (stage, operation, timingKey = stage) => measure(timingKey, () => runSemanticStage(stage, context, operation)),
+    finish: async (outcome, counts) => {
+      const labels = await measure('labels', () => tryReconcileSemanticLabelJobsForUser(context.userId));
+      report(outcome, {
+        ...counts,
+        labelsScanned: labels.scannedCount ?? 0,
+        labelsQueued: (labels.eventCount ?? 0) + (labels.islandCount ?? 0),
+        labelRecoveryFailed: Boolean(labels.reconciliationFailed)
+      });
+    }
+  };
+}
+
 // This function runs the incremental semantic hierarchy for users touched by a crawl.
 export async function runPostCrawlSemanticPipeline(result, options = {}) {
   // Derives the user id through get post crawl user id while performing run post crawl semantic pipeline.
@@ -75,10 +110,11 @@ export async function runPostCrawlSemanticPipeline(result, options = {}) {
     const executionId = options.executionId ?? result?.executionId ??
       result?.executionIdsByUserId?.[userId] ?? randomUUID();
     const processingContext = { crawlRunId, executionId, userId };
+    const timings = postCrawlTimings(processingContext);
     // Callers that discard stage summaries can skip a verified empty creation
     // window. Crawl counters alone can miss concurrent or partially persisted work.
     if (options.skipEmpty && result?.totalNewArticles === 0 && result.crawlStartedAt) {
-      const eligible = await runSemanticStage('embedding', processingContext, () => db.Article.findOne({
+      const eligible = await timings.run('embedding', () => db.Article.findOne({
         attributes: ['id'],
         where: {
           userId,
@@ -86,20 +122,21 @@ export async function runPostCrawlSemanticPipeline(result, options = {}) {
           createdAt: { [Op.gte]: result.crawlStartedAt }
         },
         raw: true
-      }));
+      }), 'eligibility');
       if (!eligible) {
-        await tryReconcileSemanticLabelJobsForUser(userId);
+        await timings.finish('empty');
         continue;
       }
     }
 
     const vectorCache = new Map();
+    const embeddingWrites = { batches: 0, rows: 0, fallbacks: 0 };
     // Derives the embed summary through embed articles while performing run post crawl semantic pipeline.
     const embeddingStartedAt = Date.now();
-    const embedSummary = await runSemanticStage(
+    const embedSummary = await timings.run(
       'embedding',
-      processingContext,
       () => embedArticles(userId, {
+        embeddingWrites,
         vectorCache,
         createdAtFrom: result?.crawlStartedAt || null,
         processingContext
@@ -119,9 +156,8 @@ export async function runPostCrawlSemanticPipeline(result, options = {}) {
     }
 
     // Derives the duplicate result through mark duplicate articles for user while performing run post crawl semantic pipeline.
-    const duplicateResult = await runSemanticStage(
+    const duplicateResult = await timings.run(
       'semantic_duplicates',
-      processingContext,
       () => markDuplicateArticlesForUser(userId, {
         vectorCache,
         createdAtFrom: result?.crawlStartedAt || null
@@ -132,19 +168,18 @@ export async function runPostCrawlSemanticPipeline(result, options = {}) {
     // end-of-crawl reconciliation. Reconcile again only when that state changed.
     vectorCache.clear();
     if (Number(duplicateResult.duplicateCount || 0) > 0) {
-      await runHotArticleReconciliation({
+      await timings.measure('hot_reconciliation', () => runHotArticleReconciliation({
         processedUserIds: [userId],
         cutoffDate: hotArticleCutoffDate(),
         crawlRunId,
         executionId,
         source: 'semantic_duplicates'
-      });
+      }));
     }
 
     // Derives the event result through run incremental events for user while performing run post crawl semantic pipeline.
-    const eventResult = await runSemanticStage(
+    const eventResult = await timings.run(
       'event_assignment',
-      processingContext,
       () => runIncrementalEventsForUser(userId, {
         createdAtFrom: result?.crawlStartedAt || null,
         processingContext
@@ -169,9 +204,8 @@ export async function runPostCrawlSemanticPipeline(result, options = {}) {
 
     // Derives the scoring result through score articles from islands for user while performing run post crawl semantic pipeline.
     const scoringStartedAt = Date.now();
-    const scoringResult = await runSemanticStage(
+    const scoringResult = await timings.run(
       'interest_scoring',
-      processingContext,
       () => scoreArticlesFromIslandsForUser(userId, {
         createdAtFrom: result?.crawlStartedAt || null
       })
@@ -187,7 +221,12 @@ export async function runPostCrawlSemanticPipeline(result, options = {}) {
       );
     }
 
-    await tryReconcileSemanticLabelJobsForUser(userId);
+    await timings.finish('completed', {
+      embedded: embedSummary.embeddedCount ?? 0,
+      embeddingWrites,
+      articlesChecked: duplicateResult.scannedCount ?? 0,
+      duplicates: duplicateResult.duplicateCount ?? 0
+    });
 
     results.push({
       userId,

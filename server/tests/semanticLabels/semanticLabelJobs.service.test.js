@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import db from '../../models/index.js';
 import { Op } from 'sequelize';
 
 const mocked = vi.hoisted(() => ({ enqueueProcessingJob: vi.fn() }));
@@ -127,6 +128,25 @@ describe('semantic label job producer', () => {
     expect(models.island.findAll).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ userId: 7, generatedLabel: null, archivedInd: false })
     }));
+  });
+
+  it('skips retained jobs of any status without consuming another target past the scan limit', async () => {
+    const key = targetId => semanticLabelDedupeKey({ userId: 7, targetType: 'event', targetId });
+    const jobs = vi.spyOn(db.ProcessingJob, 'findAll').mockResolvedValue([
+      { dedupeKey: key(1) }, { dedupeKey: key(2) }
+    ]);
+    try {
+      const result = await reconcileSemanticLabelJobsForUser(7, {
+        limit: 3, models: createModels({ events: [1, 2, 3, 4].map(row) }), environment: enabledEnvironment
+      });
+      expect(jobs).toHaveBeenCalledWith(expect.objectContaining({
+        where: { userId: 7, type: 'semantic_label', dedupeKey: { [Op.in]: [1, 2, 3].map(key) } }
+      }));
+      expect(result).toEqual({ eventCount: 1, islandCount: 0, scannedCount: 3 });
+      expect(mocked.enqueueProcessingJob.mock.calls.map(([job]) => job.dedupeKey)).toEqual([key(3)]);
+    } finally {
+      jobs.mockRestore();
+    }
   });
 
   it('isolates enqueue failures from the deterministic semantic pipeline', async () => {

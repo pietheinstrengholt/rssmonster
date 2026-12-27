@@ -187,11 +187,27 @@ export const reconcileSemanticLabelJobsForUser = async (userId, options = {}) =>
     });
     summary.scannedCount += rows.length;
     remaining -= rows.length;
-    for (const row of rows) {
-      const result = await enqueueKnownSemanticLabelTarget({
+    if (!rows.length) continue;
+
+    // Label jobs never reactivate terminal rows, including completed attempts
+    // without a suggestion. Keep the original scan budget and queue race checks.
+    const targets = rows.map(row => ({
+      userId: normalizedUserId, targetType, targetId: positiveId(rowValue(row, 'id'), 'targetId')
+    }));
+    const existing = await db.ProcessingJob.findAll({
+      where: {
         userId: normalizedUserId,
-        targetType,
-        targetId: positiveId(rowValue(row, 'id'), 'targetId'),
+        type: SEMANTIC_LABEL_JOB_TYPE,
+        dedupeKey: { [Op.in]: targets.map(semanticLabelDedupeKey) }
+      },
+      attributes: ['dedupeKey'],
+      raw: true
+    });
+    const queued = new Set(existing.map(job => job.dedupeKey));
+    for (const target of targets) {
+      if (queued.has(semanticLabelDedupeKey(target))) continue;
+      const result = await enqueueKnownSemanticLabelTarget({
+        ...target,
         transaction: null,
         enqueueJob
       });
