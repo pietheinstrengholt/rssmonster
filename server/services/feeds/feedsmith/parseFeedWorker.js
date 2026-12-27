@@ -1,7 +1,7 @@
 import { withCrawlConfiguration } from '../../../config/crawlSettings.js';
-// Runs one synchronous Feedsmith parse inside a disposable worker isolate.
+// Each message supplies its own source, URL and configuration snapshot.
 
-import { parentPort, workerData } from 'node:worker_threads';
+import { parentPort, resourceLimits } from 'node:worker_threads';
 import { parseFeedSourceSync } from './parseFeedSync.js';
 
 // Serializes worker errors without exposing worker-specific instances.
@@ -13,10 +13,14 @@ const serializeError = error => ({
   limit: error?.limit || null
 });
 
-try {
-  parentPort.postMessage({
-    parsedFeed: withCrawlConfiguration(workerData.crawlOverrides, () => parseFeedSourceSync(workerData.source, { feedUrl: workerData.feedUrl }))
-  });
-} catch (error) {
-  parentPort.postMessage({ error: serializeError(error) });
-}
+parentPort.on('message', ({ source, feedUrl, crawlOverrides }) => {
+  try {
+    const parsedFeed = withCrawlConfiguration(crawlOverrides, () => parseFeedSourceSync(source, { feedUrl }));
+    // Avoid holding a large archive's heap for the rest of the crawl.
+    const heapBudget = resourceLimits.maxOldGenerationSizeMb * 1024 ** 2;
+    const retire = process.memoryUsage().heapUsed > heapBudget / 2;
+    parentPort.postMessage({ parsedFeed, retire });
+  } catch (error) {
+    parentPort.postMessage({ error: serializeError(error) });
+  }
+});

@@ -1,5 +1,5 @@
 import { getCrawlEnvironment, getCrawlOverrides } from '../../../config/crawlSettings.js';
-// Supervises disposable parser workers with CPU deadlines and heap constraints.
+// Supervises parser workers with per-parse deadlines and heap constraints.
 
 import { Worker } from 'node:worker_threads';
 import {
@@ -32,11 +32,44 @@ const workerResultError = value => {
   return error;
 };
 
-// Parses one feed in a worker that is terminated before timeout is reported.
+// The crawl scheduler bounds parallelism. Only idle workers belong to this
+// pool, so a slow feed never consumes another feed's deadline in a queue.
+export const createFeedParserPool = () => {
+  const idle = new Map();
+  let closed = false;
+  return {
+    take(memoryMb) {
+      for (const [worker, discard] of idle) {
+        if (worker.resourceLimits.maxOldGenerationSizeMb !== memoryMb) continue;
+        idle.delete(worker);
+        worker.off('error', discard);
+        worker.off('exit', discard);
+        return worker;
+      }
+    },
+    release(worker) {
+      if (closed) return false;
+      const discard = () => idle.delete(worker);
+      worker.once('error', discard);
+      worker.once('exit', discard);
+      idle.set(worker, discard);
+      return true;
+    },
+    async close() {
+      closed = true;
+      const terminations = Array.from(idle.keys(), worker => worker.terminate());
+      idle.clear();
+      await Promise.all(terminations);
+    }
+  };
+};
+
+// Failed and timed-out workers are always terminated before rejecting.
 export const parseFeedSourceIsolated = async (source, {
   deadlineAt,
   signal,
   feedUrl = null,
+  parserPool = null,
   workerUrl = DEFAULT_WORKER_URL,
   parserTimeoutMs = configuredPositiveInteger(
     'FEED_PARSER_TIMEOUT_MS',
@@ -54,9 +87,11 @@ export const parseFeedSourceIsolated = async (source, {
     overallDeadlineAt,
     Date.now() + parserTimeoutMs
   );
-  const worker = new Worker(workerUrl, {
+  const request = { source: safeSource, feedUrl, crawlOverrides: getCrawlOverrides() };
+  const pool = workerUrl === DEFAULT_WORKER_URL ? parserPool : null;
+  const worker = pool?.take(parserMemoryMb) ?? new Worker(workerUrl, {
     execArgv: [],
-    workerData: { source: safeSource, feedUrl, crawlOverrides: getCrawlOverrides() },
+    workerData: workerUrl === DEFAULT_WORKER_URL ? undefined : request,
     resourceLimits: {
       maxOldGenerationSizeMb: parserMemoryMb,
       maxYoungGenerationSizeMb: Math.max(4, Math.floor(parserMemoryMb / 4)),
@@ -68,14 +103,16 @@ export const parseFeedSourceIsolated = async (source, {
     let settled = false;
     const timeoutError = createFeedTimeoutError('Feed parser CPU deadline expired');
 
-    // Removes listeners and terminates the worker before settling the caller.
-    const settle = async (error, parsedFeed) => {
+    // Remove only this parse's listeners before the next request.
+    const settle = async (error, parsedFeed, retire = false) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeoutId);
       signal?.removeEventListener('abort', abortWorker);
-      worker.removeAllListeners();
-      await worker.terminate().catch(() => {});
+      worker.off('message', onMessage);
+      if (error || retire || !pool?.release(worker)) await worker.terminate().catch(() => {});
+      worker.off('error', failWorker);
+      worker.off('exit', onExit);
       if (error) reject(error);
       else resolve(parsedFeed);
     };
@@ -92,12 +129,13 @@ export const parseFeedSourceIsolated = async (source, {
       () => void settle(timeoutError),
       Math.max(1, remainingDeadlineMs(parserDeadlineAt))
     );
-    worker.once('message', result => {
+    const onMessage = result => {
       void settle(
         result.error ? workerResultError(result.error) : null,
-        result.parsedFeed
+        result.parsedFeed,
+        result.retire
       );
-    });
+    };
     // Worker failures bypass publisher-format diagnostics and endpoint discovery.
     const failWorker = cause => {
       const error = new Error(cause.message, { cause });
@@ -106,14 +144,23 @@ export const parseFeedSourceIsolated = async (source, {
         : 'FEED_PARSER_WORKER_FAILED';
       void settle(error);
     };
-    worker.once('error', failWorker);
-    worker.once('exit', code => {
+    const onExit = code => {
       if (!settled) {
         failWorker(new Error(`Feed parser worker exited with code ${code}`));
       }
-    });
+    };
+    worker.once('message', onMessage);
+    worker.once('error', failWorker);
+    worker.once('exit', onExit);
     signal?.addEventListener('abort', abortWorker, { once: true });
     if (signal?.aborted) abortWorker();
+    else if (workerUrl === DEFAULT_WORKER_URL) {
+      try {
+        worker.postMessage(request);
+      } catch (error) {
+        failWorker(error);
+      }
+    }
   });
 };
 

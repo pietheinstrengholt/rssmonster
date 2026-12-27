@@ -365,7 +365,9 @@ independently using the phase-specific settings.
 
 ### Parser Safety Limits
 
-Feeds are parsed in disposable worker threads with CPU and memory bounds.
+Feeds are parsed in worker threads with CPU and memory bounds. A crawl can
+reuse a healthy Feedsmith worker across feeds. Each parse has a fresh deadline.
+Workers are terminated on failure, cancellation, timeout or crawl completion.
 The table lists code fallbacks. `server/.env.example` explicitly sets
 `FEED_PARSER_TIMEOUT_MS=10000` (ten seconds) to allow more time on slower hosts;
 an unset value still uses the two-second fallback. Existing configured values

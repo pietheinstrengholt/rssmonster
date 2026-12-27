@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 const { Action, CrawlRun, Feed } = db;
 import { resolveEffectiveCrawlConfiguration } from '../config/databaseRuntime.js';
 import { acquireFeed } from '../services/feeds/feedAcquisition.js';
+import { createFeedParserPool } from '../services/feeds/feedsmith/isolatedFeedParser.js';
 import {
   classifyCrawlOutcome,
   formatCrawlCompletionLine,
@@ -1043,6 +1044,7 @@ const runCrawl = async (userId = null, options = {}) => {
           const execution = {
             signal,
             deadlineAt,
+            parserPool: options.parserPool,
             crawlRunId: options.crawlRunId || null,
             executionId: options.executionId || null,
             lease: { feedId: feed.id, leaseOwner: feed.leaseOwner },
@@ -1582,10 +1584,12 @@ const performCrawlOperation = async (userId = null, options = {}) => {
 
   let result;
   const crawlRunHeartbeat = crawlRun ? startCrawlRunHeartbeat(crawlRun) : null;
+  const parserPool = createFeedParserPool();
 
   try {
     result = await runCrawl(userId, {
       ...options,
+      parserPool,
       crawlStats,
       crawlRunHeartbeatState: crawlRunHeartbeat?.state,
       crawlRunId: crawlRun?.id || null,
@@ -1641,6 +1645,7 @@ const performCrawlOperation = async (userId = null, options = {}) => {
 
     throw err;
   } finally {
+    await parserPool.close();
     if (!result) await crawlRunHeartbeat?.stop();
   }
 

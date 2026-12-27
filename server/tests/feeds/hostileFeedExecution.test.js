@@ -2,11 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import db from '../../models/index.js';
+import { withCrawlConfiguration } from '../../config/crawlSettings.js';
 import processArticle from '../../services/crawl/orchestration/processArticle.js';
 import {
   assertNormalizedFeedLimits
 } from '../../services/feeds/feedsmith/feedInputLimits.js';
 import {
+  createFeedParserPool,
   parseFeedSourceIsolated
 } from '../../services/feeds/feedsmith/isolatedFeedParser.js';
 import {
@@ -22,6 +24,96 @@ afterEach(() => {
   if (originalMaxEntries === undefined) delete process.env.FEED_MAX_ENTRIES;
   else process.env.FEED_MAX_ENTRIES = originalMaxEntries;
   vi.restoreAllMocks();
+});
+
+describe('crawl parser workers', () => {
+  const source = title => `<rss version="2.0"><channel><title>${title}</title>
+    <item><title>Article</title><link>/story</link></item></channel></rss>`;
+
+  it('reuses a healthy worker with fresh URLs and limits, then replaces it after failure', async () => {
+    const parserPool = createFeedParserPool();
+    const release = vi.spyOn(parserPool, 'release');
+    const parse = host => parseFeedSourceIsolated(source(host), {
+      parserPool, feedUrl: `https://${host}.example/feed`
+    });
+    try {
+      const first = await parse('one');
+      const second = await parse('two');
+      expect(first.entries[0].url).toBe('https://one.example/story');
+      expect(second.entries[0].url).toBe('https://two.example/story');
+      const worker = release.mock.calls[0][0];
+      expect(release.mock.calls[1][0]).toBe(worker);
+      await expect(withCrawlConfiguration({ FEED_MAX_TITLE_BYTES: 3 }, () => parse('three')))
+        .rejects.toMatchObject({ code: 'FEED_INPUT_LIMIT_EXCEEDED', field: 'title' });
+      expect(worker.threadId).toBe(-1);
+      await expect(parse('four')).resolves.toMatchObject({ title: 'four' });
+      expect(release.mock.calls[2][0]).not.toBe(worker);
+    } finally {
+      await parserPool.close();
+    }
+    expect(release.mock.calls[2][0].threadId).toBe(-1);
+  });
+
+  it('keeps parallel parses independent and discards an aborted worker before rejecting', async () => {
+    const parserPool = createFeedParserPool();
+    const release = vi.spyOn(parserPool, 'release');
+    try {
+      const feeds = await Promise.all(['one', 'two'].map(title =>
+        parseFeedSourceIsolated(source(title), { parserPool })));
+      expect(feeds.map(feed => feed.title)).toEqual(['one', 'two']);
+      const workers = release.mock.calls.map(([worker]) => worker);
+      expect(new Set(workers).size).toBe(2);
+      const controller = new AbortController();
+      const pending = parseFeedSourceIsolated(source('abort'), { parserPool, signal: controller.signal });
+      controller.abort(new Error('crawl cancelled'));
+      await expect(pending).rejects.toThrow('crawl cancelled');
+      expect(workers.filter(worker => worker.threadId === -1)).toHaveLength(1);
+      await expect(parseFeedSourceIsolated(source('healthy'), { parserPool }))
+        .resolves.toMatchObject({ title: 'healthy' });
+    } finally {
+      await parserPool.close();
+    }
+  });
+
+  it('respects different heap limits and replaces a worker that exits while idle', async () => {
+    const parserPool = createFeedParserPool();
+    const release = vi.spyOn(parserPool, 'release');
+    const parse = parserMemoryMb => parseFeedSourceIsolated(source('test'), { parserPool, parserMemoryMb });
+    try {
+      await parse(64);
+      await parse(128);
+      const [small, large] = release.mock.calls.map(([worker]) => worker);
+      expect(small.resourceLimits.maxOldGenerationSizeMb).toBe(64);
+      expect(large.resourceLimits.maxOldGenerationSizeMb).toBe(128);
+      await small.terminate();
+      await parse(64);
+      expect(release.mock.calls[2][0]).not.toBe(small);
+      await parse(128);
+      expect(release.mock.calls[3][0]).toBe(large);
+    } finally {
+      await parserPool.close();
+    }
+  });
+
+  it('terminates an unresponsive reused worker and recovers after a crash', async () => {
+    const parserPool = createFeedParserPool();
+    const release = vi.spyOn(parserPool, 'release');
+    const parse = options => parseFeedSourceIsolated(source('test'), { parserPool, ...options });
+    try {
+      await parse();
+      const stalled = release.mock.calls[0][0];
+      vi.spyOn(stalled, 'postMessage').mockImplementationOnce(() => {});
+      await expect(parse({ parserTimeoutMs: 30 })).rejects.toMatchObject({ code: 'FEED_EXECUTION_TIMEOUT' });
+      expect(stalled.threadId).toBe(-1);
+      await parse();
+      const crashed = release.mock.calls[1][0];
+      vi.spyOn(crashed, 'postMessage').mockImplementationOnce(() => { void crashed.terminate(); });
+      await expect(parse()).rejects.toMatchObject({ code: 'FEED_PARSER_WORKER_FAILED' });
+      await expect(parse()).resolves.toMatchObject({ title: 'test' });
+    } finally {
+      await parserPool.close();
+    }
+  });
 });
 
 describe('hard feed execution bounds', () => {

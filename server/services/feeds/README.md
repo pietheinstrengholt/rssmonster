@@ -308,9 +308,13 @@ hashed while streaming, avoiding a second body read.
 
 ## Parser isolation and hostile feeds
 
-Parsing runs in a disposable worker thread rather than the crawl process. The
-worker is terminated when it finishes, exceeds its CPU deadline, is aborted, or
-fails. Defaults are a two-second parser timeout and a 128 MiB old-generation heap,
+Each crawl reuses idle Feedsmith worker threads with the same heap limit.
+Each worker handles one parse at a time with its own source, URL, configuration
+and deadline. A failed, timed-out or aborted parse terminates its worker.
+After a successful parse, a worker whose used heap exceeds half its configured
+old-generation budget returns the result and exits to release memory.
+The crawl closes its pool on exit. Standalone parses use disposable workers.
+Defaults are a two-second parser timeout and a 128 MiB old-generation heap,
 configurable with `FEED_PARSER_TIMEOUT_MS` and `FEED_PARSER_MEMORY_MB`.
 
 Before and after parsing, XML cleanup and input validation reject unsafe entity
