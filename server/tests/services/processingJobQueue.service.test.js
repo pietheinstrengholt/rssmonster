@@ -94,8 +94,7 @@ describe('processing job queue', () => {
     });
   });
 
-  it('rejects an article-scoped job owned by another user', async () => {
-    const articleOwner = await createUser();
+  const createArticle = async articleOwner => {
     const category = await Category.create({
       userId: articleOwner.id,
       name: uniqueName('processing-job-category'),
@@ -107,12 +106,53 @@ describe('processing job queue', () => {
       feedName: 'Processing job ownership feed',
       url: `https://example.com/${uniqueName('processing-job-feed')}.xml`
     });
-    const article = await Article.create({
+    return Article.create({
       userId: articleOwner.id,
       feedId: feed.id,
-      title: 'Owned by another user',
+      title: 'Article with a processing job',
       publishedAt: NOW
     });
+  };
+
+  it('rolls back a newly queued Article job with its transaction', async () => {
+    const article = await createArticle(user);
+    const dedupeKey = uniqueName('article-rollback');
+    await expect(sequelize.transaction(async transaction => {
+      const { created } = await enqueue('rollback', { articleId: article.id, dedupeKey }, { transaction });
+      expect(created).toBe(true);
+      throw new Error('rollback requested');
+    })).rejects.toThrow('rollback requested');
+    expect(await ProcessingJob.count({ where: { userId: user.id, dedupeKey } })).toBe(0);
+  });
+
+  it('inserts a transactional Article job without temporary functions and preserves the winning payload', async () => {
+    const article = await createArticle(user);
+    const key = { articleId: article.id, dedupeKey: uniqueName('article-job') };
+    const statements = [];
+    sequelize.addHook('afterQuery', 'captureJobInsert', (_, query) => statements.push(query.sql));
+    try {
+      const results = await Promise.all(['one', 'two'].map(suffix =>
+        sequelize.transaction(transaction => enqueue(suffix, key, { transaction }))
+      ));
+      expect(results.filter(result => result.created)).toHaveLength(1);
+      expect(results[0].job.id).toBe(results[1].job.id);
+      expect(results[0].job.payload).toEqual(results[1].job.payload);
+      expect(statements.join('\n')).not.toMatch(/CREATE OR REPLACE FUNCTION pg_temp/i);
+      const winner = results.find(result => result.created).job;
+      await winner.update({ status: 'succeeded' });
+      const retry = await sequelize.transaction(transaction =>
+        enqueue('retry', key, { transaction, reactivateTerminal: true })
+      );
+      expect(retry).toMatchObject({
+        created: false, reactivated: true, job: { id: winner.id, status: 'pending', payload: { suffix: 'retry' } }
+      });
+    } finally {
+      sequelize.removeHook('afterQuery', 'captureJobInsert');
+    }
+  });
+
+  it('rejects an article-scoped job owned by another user', async () => {
+    const article = await createArticle(await createUser());
 
     await expect(enqueue('foreign-article', {
       articleId: article.id

@@ -1,73 +1,34 @@
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import db from '../../../models/index.js';
 import { normalizeTitleKey } from './articleDuplicateCache.js';
 
 // Provides the shared dependencies used by this service.
 const { Article, sequelize } = db;
 
-// This function finds an existing article with the same visible-text hash for a user.
-export async function findByUserContentTextHash(identity) {
-  // Returns no result when identity content text hash is unavailable.
-  if (!identity.contentTextHash) return null;
-
-  return Article.findOne({
-    attributes: ['id'],
-    raw: true,
-    where: {
-      userId: identity.userId,
-      contentTextHash: identity.contentTextHash,
-      filteredInd: false
-    }
-  });
-}
-
-// This function finds an existing article with the same original source hash for a user.
-export async function findByUserContentSourceHash(identity) {
-  // Returns no result when identity content source hash is unavailable.
-  if (!identity.contentSourceHash) return null;
-
-  return Article.findOne({
-    attributes: ['id'],
-    raw: true,
-    where: {
-      userId: identity.userId,
-      contentSourceHash: identity.contentSourceHash,
-      filteredInd: false
-    }
-  });
-}
-
-// This function finds an existing article with the same normalized URL hash in one feed.
-export async function findByFeedNormalizedUrlHash(identity) {
-  // Returns no result when identity normalized url hash is unavailable.
-  if (!identity.normalizedUrlHash) return null;
-
-  return Article.findOne({
-    attributes: ['id'],
-    raw: true,
-    where: {
-      userId: identity.userId,
-      feedId: identity.feedId,
-      normalizedUrlHash: identity.normalizedUrlHash
-    }
-  });
-}
-
-// This function finds an existing article with the same raw URL hash in one feed.
-export async function findByFeedUrlHash(identity) {
-  // Returns no result when identity url hash is unavailable.
-  if (!identity.urlHash) return null;
-
-  return Article.findOne({
-    attributes: ['id'],
-    raw: true,
-    where: {
-      userId: identity.userId,
-      feedId: identity.feedId,
-      urlHash: identity.urlHash
-    }
-  });
-}
+// Keep each indexed lookup bounded. The matcher interleaves these results with
+// cache hits in identity priority order. Filtered URLs still identify a Feed item.
+export const findDuplicateHashIds = identity => sequelize.query(`
+  SELECT
+    (SELECT id FROM articles WHERE "userId" = :userId AND "contentTextHash" = :textHash
+      AND "filteredInd" = false LIMIT 1) AS "contentTextHash",
+    (SELECT id FROM articles WHERE "userId" = :userId AND "contentSourceHash" = :sourceHash
+      AND "filteredInd" = false LIMIT 1) AS "contentSourceHash",
+    (SELECT id FROM articles WHERE "userId" = :userId AND "feedId" = :feedId
+      AND "normalizedUrlHash" = :normalizedUrlHash LIMIT 1) AS "normalizedUrlHash",
+    (SELECT id FROM articles WHERE "userId" = :userId AND "feedId" = :feedId
+      AND "urlHash" = :urlHash LIMIT 1) AS "urlHash"
+`, {
+  replacements: {
+    userId: identity.userId,
+    feedId: identity.feedId,
+    textHash: identity.contentTextHash || null,
+    sourceHash: identity.contentSourceHash || null,
+    normalizedUrlHash: identity.normalizedUrlHash || null,
+    urlHash: identity.urlHash || null
+  },
+  type: QueryTypes.SELECT,
+  plain: true
+});
 
 // This function finds exact title candidates near the candidate publish date in one feed.
 export async function findFeedTitleCandidates(identity, windowDays) {

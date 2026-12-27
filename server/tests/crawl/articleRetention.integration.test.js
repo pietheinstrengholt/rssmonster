@@ -39,6 +39,30 @@ afterEach(async () => {
 });
 
 describe('article retention at ingestion', () => {
+  it('loads duplicate and Hotlink seeds once for new entries and skips them on unchanged or expired entries', async () => {
+    const owner = await fixture();
+    const entries = [entry('first'), entry('second')];
+    const articles = vi.spyOn(db.Article, 'findAll');
+    const hotlinks = vi.spyOn(db.Hotlink, 'findAll');
+    const seeds = spy => spy.mock.calls.filter(([options]) => options?.raw && Array.isArray(options.attributes) &&
+      !options.attributes.includes('sourceArticleId') && options.attributes.includes(spy === articles ? 'contentSourceHash' : 'url'));
+    try {
+      expect(await run(owner, entries)).toMatchObject({ articlesNew: 2 });
+      expect(seeds(articles)).toHaveLength(2);
+      expect(seeds(hotlinks)).toHaveLength(1);
+      articles.mockClear();
+      hotlinks.mockClear();
+      expect(await run(owner, [...entries, entry('expired', old)])).toMatchObject({
+        articlesNew: 0, articlesUpdated: 0, articlesFiltered: 1
+      });
+      expect(seeds(articles)).toHaveLength(0);
+      expect(seeds(hotlinks)).toHaveLength(0);
+    } finally {
+      articles.mockRestore();
+      hotlinks.mockRestore();
+    }
+  });
+
   it('filters unseen old entries but keeps recent and undated title-only articles', async () => {
     const owner = await fixture();
     const result = await run(owner, [entry('old', old), entry('recent', new Date().toUTCString()), entry('undated')]);

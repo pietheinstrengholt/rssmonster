@@ -1,28 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocked = vi.hoisted(() => ({
-  findByUserContentTextHash: vi.fn(),
-  findByUserContentSourceHash: vi.fn(),
-  findByFeedNormalizedUrlHash: vi.fn(),
-  findByFeedUrlHash: vi.fn(),
+  findDuplicateHashIds: vi.fn(),
   findFeedTitleCandidates: vi.fn()
 }));
 
 vi.mock('../../services/crawl/identity/findExistingArticle.js', () => ({
-  findByUserContentTextHash: mocked.findByUserContentTextHash,
-  findByUserContentSourceHash: mocked.findByUserContentSourceHash,
-  findByFeedNormalizedUrlHash: mocked.findByFeedNormalizedUrlHash,
-  findByFeedUrlHash: mocked.findByFeedUrlHash,
+  findDuplicateHashIds: mocked.findDuplicateHashIds,
   findFeedTitleCandidates: mocked.findFeedTitleCandidates
 }));
 
 describe('article duplicate matcher', () => {
   beforeEach(() => {
     Object.values(mocked).forEach(mock => mock.mockReset());
-    mocked.findByUserContentTextHash.mockResolvedValue(null);
-    mocked.findByUserContentSourceHash.mockResolvedValue(null);
-    mocked.findByFeedNormalizedUrlHash.mockResolvedValue(null);
-    mocked.findByFeedUrlHash.mockResolvedValue(null);
+    mocked.findDuplicateHashIds.mockResolvedValue({});
     mocked.findFeedTitleCandidates.mockResolvedValue([]);
   });
 
@@ -51,7 +42,7 @@ describe('article duplicate matcher', () => {
       source: 'cache'
     });
     expect(cache.findByUserContentSourceHash).not.toHaveBeenCalled();
-    expect(mocked.findByUserContentTextHash).not.toHaveBeenCalled();
+    expect(mocked.findDuplicateHashIds).not.toHaveBeenCalled();
   });
 
   it('falls back to database lookups when cache misses', async () => {
@@ -64,7 +55,7 @@ describe('article duplicate matcher', () => {
       contentTextHash: 'stripped-hash',
       publishedAt: '2026-07-01T00:00:00.000Z'
     });
-    mocked.findByUserContentSourceHash.mockResolvedValue({ id: 9 });
+    mocked.findDuplicateHashIds.mockResolvedValue({ contentSourceHash: 9 });
 
     await expect(matchArticleDuplicate(identity, null)).resolves.toEqual({
       matchedArticleId: 9,
@@ -72,9 +63,8 @@ describe('article duplicate matcher', () => {
       scope: 'user',
       source: 'database'
     });
-    expect(mocked.findByUserContentTextHash).toHaveBeenCalledWith(identity);
-    expect(mocked.findByUserContentSourceHash).toHaveBeenCalledWith(identity);
-    expect(mocked.findByFeedNormalizedUrlHash).not.toHaveBeenCalled();
+    expect(mocked.findDuplicateHashIds).toHaveBeenCalledWith(identity);
+    expect(mocked.findDuplicateHashIds).toHaveBeenCalledOnce();
   });
 
   it('skips visible-text lookup when content has no text identity', async () => {
@@ -86,7 +76,7 @@ describe('article duplicate matcher', () => {
       contentTextHash: null,
       publishedAt: '2026-07-01T00:00:00.000Z'
     });
-    mocked.findByFeedNormalizedUrlHash.mockResolvedValue({ id: 12 });
+    mocked.findDuplicateHashIds.mockResolvedValue({ normalizedUrlHash: 12 });
 
     await expect(matchArticleDuplicate(identity, null)).resolves.toEqual({
       matchedArticleId: 12,
@@ -94,8 +84,7 @@ describe('article duplicate matcher', () => {
       scope: 'feed',
       source: 'database'
     });
-    expect(mocked.findByUserContentTextHash).not.toHaveBeenCalled();
-    expect(mocked.findByFeedNormalizedUrlHash).toHaveBeenCalledWith(identity);
+    expect(mocked.findDuplicateHashIds).toHaveBeenCalledWith(expect.objectContaining({ contentTextHash: null }));
   });
 
   it('does not use title fallback for normal strong URLs', async () => {

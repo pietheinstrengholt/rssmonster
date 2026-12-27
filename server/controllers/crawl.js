@@ -4,7 +4,7 @@ import { getCrawlEnvironment } from '../config/crawlSettings.js';
 import { withCrawlSettings } from '../services/crawl/configuration.js';
 import db from '../models/index.js';
 import { randomUUID } from 'node:crypto';
-const { Action, Article, CrawlRun, Feed, Hotlink } = db;
+const { Action, CrawlRun, Feed } = db;
 import { resolveEffectiveCrawlConfiguration } from '../config/databaseRuntime.js';
 import { acquireFeed } from '../services/feeds/feedAcquisition.js';
 import {
@@ -60,11 +60,7 @@ import {
   resolveFeedTimeoutMs,
   withExecutionTimeout
 } from '../services/feeds/executionDeadline.js';
-import createArticleDuplicateCache, {
-  addSharedUserArticleHashes,
-  createSharedUserArticleHashIds
-} from '../services/crawl/identity/articleDuplicateCache.js';
-import createHotlinkCountCache from '../services/crawl/runtime/hotlinkCountCache.js';
+import createArticleCacheLoader from '../services/crawl/runtime/articleCacheLoader.js';
 import createHotlinkBatcher from '../services/crawl/runtime/hotlinkBatcher.js';
 import { sanitizeFeedPersistenceMetadata } from '../services/feeds/feedPersistenceMetadata.js';
 import { sendNewArticlePush } from '../services/push/pushNotifications.js';
@@ -127,11 +123,6 @@ const resolveFeedLeaseMs = () => Math.max(
 
 // Overall crawl deadline (default 10 minutes)
 const CRAWL_TIMEOUT_MS = parseInt(process.env.CRAWL_TIMEOUT_MS) || 10 * 60 * 1000;
-
-const parsedDuplicateCacheDays = Number.parseInt(process.env.CRAWL_DUPLICATE_CACHE_DAYS, 10);
-const DUPLICATE_CACHE_DAYS = Number.isInteger(parsedDuplicateCacheDays) && parsedDuplicateCacheDays > 0
-  ? parsedDuplicateCacheDays
-  : 30;
 
 const ACTIVE_CRAWL_INDEX = 'crawl_runs_active_user_unique';
 const CRAWL_TRIGGER_TYPES = new Set(['scheduled', 'api']);
@@ -277,105 +268,6 @@ const getActionsByUserId = async (feeds) => {
   }
 
   return actionsByUserId;
-};
-
-// This function fails cache initialization when a seed query omits article filter state.
-const assertDuplicateCacheSeedFilterState = article => {
-  if (article.filteredInd === undefined || article.filteredInd === null) {
-    throw new Error('Duplicate cache seed article is missing filteredInd.');
-  }
-};
-
-// This function preloads duplicate indexes for every feed in the crawl batch.
-const getDuplicateCachesByFeedId = async (feeds) => {
-  const feedIds = feeds.map(feed => feed.id);
-  const userIds = [...new Set(feeds.map(feed => feed.userId).filter(Boolean))];
-  const cachesByFeedId = new Map();
-
-  if (feedIds.length === 0) {
-    return cachesByFeedId;
-  }
-
-  const duplicateCacheSince = new Date(Date.now() - DUPLICATE_CACHE_DAYS * 24 * 60 * 60 * 1000);
-
-  logFeedDebug(`[Crawl] Building duplicate cache for articles published in the last ${DUPLICATE_CACHE_DAYS} days.`);
-
-  const [feedArticleLists, userContentSourceHashArticles] = await Promise.all([
-    Promise.all(feeds.map(feed => Article.findAll({
-      attributes: [
-        'id',
-        'filteredInd',
-        'urlHash',
-        'normalizedUrlHash',
-        'title',
-        'publishedAt',
-        'contentTextHash',
-        'contentSourceHash'
-      ],
-      where: {
-        feedId: feed.id,
-        publishedAt: { [db.Sequelize.Op.gte]: duplicateCacheSince }
-      },
-      raw: true
-    }))),
-    userIds.length > 0
-      ? Article.findAll({
-        attributes: ['id', 'userId', 'filteredInd', 'contentTextHash', 'contentSourceHash'],
-        where: {
-          userId: { [db.Sequelize.Op.in]: userIds },
-          [db.Sequelize.Op.or]: [
-            { contentTextHash: { [db.Sequelize.Op.not]: null } },
-            { contentSourceHash: { [db.Sequelize.Op.not]: null } }
-          ],
-          publishedAt: { [db.Sequelize.Op.gte]: duplicateCacheSince }
-        },
-        raw: true
-      })
-      : []
-  ]);
-
-  const articleHashIdsByUserId = new Map(userIds.map(id => [id, createSharedUserArticleHashIds()]));
-
-  for (const article of userContentSourceHashArticles) {
-    assertDuplicateCacheSeedFilterState(article);
-    const articleHashIds = articleHashIdsByUserId.get(article.userId);
-    if (articleHashIds) addSharedUserArticleHashes(articleHashIds, article);
-  }
-
-  for (const [index, feed] of feeds.entries()) {
-    feedArticleLists[index].forEach(assertDuplicateCacheSeedFilterState);
-    cachesByFeedId.set(
-      feed.id,
-      createArticleDuplicateCache(
-        feedArticleLists[index],
-        articleHashIdsByUserId.get(feed.userId)
-      )
-    );
-  }
-
-  return cachesByFeedId;
-};
-
-// This function preloads hotlink counts for every user in the crawl batch.
-const getHotlinkCountCachesByUserId = async (feeds) => {
-  const userIds = [...new Set(feeds.map(feed => feed.userId).filter(Boolean))];
-  const cachesByUserId = new Map(userIds.map(id => [id, createHotlinkCountCache()]));
-
-  if (userIds.length === 0) {
-    return cachesByUserId;
-  }
-
-  const hotlinks = await Hotlink.findAll({
-    attributes: ['userId', 'feedId', 'url'],
-    where: { userId: { [db.Sequelize.Op.in]: userIds } },
-    raw: true
-  });
-
-  for (const hotlink of hotlinks) {
-    cachesByUserId.get(hotlink.userId)?.add(hotlink);
-  }
-
-  return cachesByUserId;
 };
 
 /* ------------------------------------------------------------------
@@ -900,15 +792,8 @@ const runCrawl = async (userId = null, options = {}) => {
 
       // Only parsed responses need Article data. Discovery can change the surviving Feed.
       let actionsByUserId;
-      let duplicateCachesByFeedId;
-      let hotlinkCountCachesByUserId;
       try {
-        [actionsByUserId, duplicateCachesByFeedId, hotlinkCountCachesByUserId] =
-          await Promise.all([
-            getActionsByUserId([activeFeed]),
-            getDuplicateCachesByFeedId([activeFeed]),
-            getHotlinkCountCachesByUserId([activeFeed])
-          ]);
+        actionsByUserId = await getActionsByUserId([activeFeed]);
       } catch (error) {
         error.crawlSetupError = true;
         throw error;
@@ -916,8 +801,7 @@ const runCrawl = async (userId = null, options = {}) => {
 
       // Process each article entry. This will add newly discovered articles to the database
       const preloadedActions = actionsByUserId.get(activeFeed.userId) || [];
-      const duplicateCache = duplicateCachesByFeedId.get(activeFeed.id);
-      const hotlinkCountCache = hotlinkCountCachesByUserId.get(activeFeed.userId);
+      execution.loadArticleCaches = createArticleCacheLoader(activeFeed);
       const hotlinkBatcher = createHotlinkBatcher(activeFeed, { execution });
       const publicationTimestamps = entries
         .map(entry => entry.publishedAt)
@@ -929,8 +813,8 @@ const runCrawl = async (userId = null, options = {}) => {
             activeFeed,
             entry,
             preloadedActions,
-            duplicateCache,
-            hotlinkCountCache,
+            null,
+            null,
             hotlinkBatcher,
             parsedFeed.publishedAt,
             parsedFeed.title,

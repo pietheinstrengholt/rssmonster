@@ -1,12 +1,6 @@
 import { createHash } from 'node:crypto';
 import normalizeUrl from '../content/normalizeUrl.js';
-import {
-  findByFeedNormalizedUrlHash,
-  findByFeedUrlHash,
-  findByUserContentSourceHash,
-  findByUserContentTextHash,
-  findFeedTitleCandidates
-} from './findExistingArticle.js';
+import { findDuplicateHashIds, findFeedTitleCandidates } from './findExistingArticle.js';
 
 // Defines the min title fallback length enforced by this service.
 const MIN_TITLE_FALLBACK_LENGTH = 20;
@@ -141,58 +135,24 @@ const matchDatabaseTitleFallback = async identity => {
 export async function matchArticleDuplicate(identity, duplicateCache = null) {
   // Collects the checks while performing match article duplicate.
   const checks = [
-    [
-      'findByUserContentTextHash',
-      findByUserContentTextHash,
-      identity.contentTextHash,
-      'contentTextHash',
-      'user'
-    ],
-    [
-      'findByUserContentSourceHash',
-      findByUserContentSourceHash,
-      identity.contentSourceHash,
-      'contentSourceHash',
-      'user'
-    ],
-    [
-      'findByFeedNormalizedUrlHash',
-      findByFeedNormalizedUrlHash,
-      identity.normalizedUrlHash,
-      'normalizedUrlHash',
-      'feed'
-    ],
-    [
-      'findByFeedUrlHash',
-      findByFeedUrlHash,
-      identity.urlHash,
-      'urlHash',
-      'feed'
-    ]
+    ['findByUserContentTextHash', 'contentTextHash', 'user'],
+    ['findByUserContentSourceHash', 'contentSourceHash', 'user'],
+    ['findByFeedNormalizedUrlHash', 'normalizedUrlHash', 'feed'],
+    ['findByFeedUrlHash', 'urlHash', 'feed']
   ];
-
-  // Processes each checks entry in turn.
-  for (const [method, find, value, reason, scope] of checks) {
-    // Derives the match through match cache while performing match article duplicate.
+  let databaseIds;
+  for (const [method, reason, scope] of checks) {
+    const value = identity[reason];
+    if (!value) continue;
     const match = matchCache(duplicateCache, method, value, reason, scope);
-    // Returns early when match is available.
     if (match) return match;
 
-    // Skips the current entry when value is unavailable.
-    if (!value) continue;
-
-    // Derives the database match through duplicate match while performing match article duplicate.
-    const databaseMatch = duplicateMatch(
-      await find(identity),
-      reason,
-      scope,
-      'database'
-    );
-    // Returns early when database match is available.
+    databaseIds ??= await findDuplicateHashIds(identity);
+    const databaseMatch = duplicateMatch({ id: databaseIds[reason] }, reason, scope, 'database');
     if (databaseMatch) return databaseMatch;
   }
 
-  // Derives the cached title match through match cached title fallback while performing match article duplicate.
+  // Title fallback remains restricted to weak URLs near the publication date.
   const cachedTitleMatch = matchCachedTitleFallback(duplicateCache, identity);
   // Returns early when cached title match is available.
   if (cachedTitleMatch) return cachedTitleMatch;

@@ -127,14 +127,15 @@ describe('article enrichment transaction atomicity', () => {
     const suffix = uniqueName('new');
     const data = articleData(suffix);
     const queueError = new Error('Queue insert failed');
-    const findOrCreate = vi.spyOn(ProcessingJob, 'findOrCreate').mockRejectedValue(queueError);
-
-    await expect(saveArticle(feed, data, analysis, actionResult, {}, {
-      providerTags: data.categories,
-      actionResult
-    })).rejects.toBe(queueError);
-
-    findOrCreate.mockRestore();
+    const insert = vi.spyOn(ProcessingJob, 'create').mockRejectedValue(queueError);
+    try {
+      await expect(saveArticle(feed, data, analysis, actionResult, {}, {
+        providerTags: data.categories,
+        actionResult
+      })).rejects.toBe(queueError);
+    } finally {
+      insert.mockRestore();
+    }
     expect(await Article.findOne({ where: { url: data.link } })).toBeNull();
   });
 
@@ -226,7 +227,7 @@ describe('article enrichment transaction atomicity', () => {
   it('rolls back publisher changes and tags if scheduling the new version fails', async () => {
     const data = articleData(uniqueName('rollback'), { aiAnalysisStatus: 'failed' });
     const { article } = await saveArticle(feed, data, analysis, actionResult);
-    const enqueue = vi.spyOn(ProcessingJob, 'findOrCreate').mockRejectedValueOnce(new Error('queue failure'));
+    const enqueue = vi.spyOn(ProcessingJob, 'create').mockRejectedValueOnce(new Error('queue failure'));
     try {
       await expect(revise(feed, article, { ...data, title: 'Correction', categories: ['Replacement'] }))
         .rejects.toThrow('queue failure');

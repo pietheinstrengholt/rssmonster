@@ -106,7 +106,7 @@ describe('stranded article recovery', () => {
 
   it('rolls back article state if enqueue fails', async () => {
     const article = await createArticle({ aiAnalysisStatus: 'processing' });
-    const insert = vi.spyOn(ProcessingJob, 'findOrCreate').mockRejectedValue(new Error('Queue unavailable'));
+    const insert = vi.spyOn(ProcessingJob, 'create').mockRejectedValue(new Error('Queue unavailable'));
     try {
       await expect(requeueFailedProcessingJobs({ userId: user.id })).rejects.toThrow('Queue unavailable');
     } finally {

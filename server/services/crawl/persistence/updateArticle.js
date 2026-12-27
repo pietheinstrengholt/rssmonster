@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { col, fn, Op, where } from 'sequelize';
+import { col, fn, literal, Op, where } from 'sequelize';
 import db from '../../../models/index.js';
 import { prepareArticleEventRemoval } from '../../events/eventReconciliation.js';
 import buildArticlePersistenceValues, {
@@ -305,44 +305,62 @@ const legacyArticleUrlMatches = (article, data) => {
     incomingNormalizedUrl === storedNormalizedUrl;
 };
 
-// This function finds an unambiguous pre-precedence identity that can be upgraded in place.
-const findLegacyIdentityAlias = async (feed, data) => {
-  // Returns no result unless the incoming identity is a stable format-provided ID.
-  if (!isStableArticleIdentity(data)) return null;
-  // Selects the incoming complete URL required while finding legacy identity alias.
-  const incomingUrl = data.normalizedUrl || data.link || data.url;
-  // Returns no result when incoming url is unavailable.
-  if (!incomingUrl) return null;
+// Keep the full identity comparison alongside the prefix used by the PostgreSQL index.
+// Only placeholder names are interpolated. Sequelize escapes the publisher values.
+const identityId = (type, id) => `(
+  SELECT id FROM articles WHERE "userId" = :userId AND "feedId" = :feedId
+    AND "externalIdType" = ${type} AND left("externalId", 255) = left(${id}, 255)
+    AND "externalId" = ${id} LIMIT 1
+)`;
 
-  // First recovers rows stored under the parser's former normalized-URL fallback.
-  const normalizedUrlArticle = await Article.findOne({
-    attributes: { exclude: ['articleVector'] },
-    where: {
-      userId: feed.userId,
-      feedId: feed.id,
-      externalId: data.normalizedUrl || incomingUrl,
-      externalIdType: 'normalized-url'
-    }
+const findArticleByIdentity = async (feed, data, execution) => {
+  const { externalIdType, externalId } = data;
+  const owner = { userId: feed.userId, feedId: feed.id };
+  const attributes = { exclude: ['articleVector'] };
+  const url = data.normalizedUrl || data.link || data.url;
+  const checkAliases = isStableArticleIdentity(data) && url;
+
+  // Established Feeds mostly hit the exact ID. Keep that read on the direct
+  // index path and defer the legacy probes until a miss.
+  if (feed.initialImportCompletedAt || !checkAliases) {
+    const exact = await Article.findOne({
+      attributes,
+      where: {
+        ...owner,
+        externalIdType,
+        [Op.and]: where(fn('left', col('externalId'), 255), fn('left', externalId, 255)),
+        externalId
+      }
+    });
+    if (exact || !checkAliases) return exact;
+    throwIfExecutionExpired(execution);
+  }
+
+  const replacements = { ...owner, url };
+  const ids = [];
+  if (!feed.initialImportCompletedAt) {
+    replacements.externalIdType = externalIdType;
+    replacements.externalId = externalId;
+    ids.push(identityId(':externalIdType', ':externalId'));
+  }
+  ids.push(identityId("'normalized-url'", ':url'));
+  const suffix = resolvePublisherUrlIdentity(url);
+  if (suffix) {
+    replacements.suffixType = suffix.externalIdType;
+    replacements.suffixId = suffix.externalId;
+    ids.push(identityId(':suffixType', ':suffixId'));
+  }
+
+  // COALESCE stops at the first match, preserving stable ID, URL and suffix precedence.
+  const article = await Article.findOne({
+    attributes,
+    where: literal(`"id" = COALESCE(${ids.join(', ')})`),
+    replacements
   });
-  // Returns early when normalized url article is available.
-  if (normalizedUrlArticle) return normalizedUrlArticle;
-
-  // Resolves the old suffix identity required while finding legacy identity alias.
-  const suffixIdentity = resolvePublisherUrlIdentity(incomingUrl);
-  // Returns no result when suffix identity is unavailable.
-  if (!suffixIdentity) return null;
-  // Loads the suffix article needed while finding legacy identity alias.
-  const suffixArticle = await Article.findOne({
-    attributes: { exclude: ['articleVector'] },
-    where: {
-      userId: feed.userId,
-      feedId: feed.id,
-      ...suffixIdentity
-    }
-  });
-
-  // A suffix alone is collision-prone; migrate only when the complete URL also agrees.
-  return suffixArticle && legacyArticleUrlMatches(suffixArticle, data) ? suffixArticle : null;
+  // A suffix alone is collision-prone. Only upgrade it when the complete URL agrees.
+  if (article && replacements.suffixType && storedValue(article, 'externalIdType') === replacements.suffixType &&
+    !legacyArticleUrlMatches(article, data)) return null;
+  return article;
 };
 
 // This function distinguishes body, title, or description revisions from metadata corrections.
@@ -556,24 +574,9 @@ async function updateArticle(feed, data, options = {}) {
       return { article: null, matched: false, changed: false, changes: null };
     }
 
-    article = await Article.findOne({
-      attributes: { exclude: ['articleVector'] },
-      where: {
-        userId: feed.userId,
-        feedId: feed.id,
-        externalIdType: data.externalIdType,
-        // Match the index in PostgreSQL characters. Only the full ID establishes identity.
-        [Op.and]: where(fn('left', col('externalId'), 255), fn('left', data.externalId, 255)),
-        externalId: data.externalId
-      }
-    });
+    article = await findArticleByIdentity(feed, data, execution);
+    matchedLegacyIdentityAlias = Boolean(article && storedValue(article, 'externalIdType') !== data.externalIdType);
     throwIfExecutionExpired(execution);
-    // Falls back to a narrowly constrained alias lookup for identities stored by old crawls.
-    if (!article) {
-      article = await findLegacyIdentityAlias(feed, data);
-      matchedLegacyIdentityAlias = Boolean(article);
-      throwIfExecutionExpired(execution);
-    }
   }
 
   // Returns early when article is unavailable.

@@ -119,21 +119,33 @@ export const enqueueProcessingJob = async ({
     }
   }
 
-  const [job, created] = await ProcessingJob.findOrCreate({
-    where: {
-      userId: normalizedUserId,
-      type: normalizedType,
-      dedupeKey: normalizedDedupeKey
-    },
-    defaults: {
-      articleId: normalizedArticleId,
-      payload: payload ?? {},
-      priority: normalizedPriority,
-      maxAttempts: positiveInteger(maxAttempts, DEFAULT_PROCESSING_JOB_MAX_ATTEMPTS),
-      availableAt: normalizedDate(availableAt, 'availableAt')
-    },
-    transaction
-  });
+  const where = {
+    userId: normalizedUserId,
+    type: normalizedType,
+    dedupeKey: normalizedDedupeKey
+  };
+  const defaults = {
+    articleId: normalizedArticleId,
+    payload: payload ?? {},
+    priority: normalizedPriority,
+    maxAttempts: positiveInteger(maxAttempts, DEFAULT_PROCESSING_JOB_MAX_ATTEMPTS),
+    availableAt: normalizedDate(availableAt, 'availableAt')
+  };
+
+  // Most Article jobs are new. ON CONFLICT DO NOTHING avoids a savepoint and
+  // a temporary PostgreSQL function per job inside the Article transaction.
+  if (transaction && normalizedArticleId) {
+    try {
+      const job = await ProcessingJob.create({ ...where, ...defaults }, { transaction, ignoreDuplicates: true });
+      return { job, created: true };
+    } catch (error) {
+      // Sequelize raises EmptyResultError when RETURNING has no inserted row.
+      // Resolve the owned winner as usual, including concurrent removal.
+      if (!(error instanceof Sequelize.EmptyResultError)) throw error;
+    }
+  }
+
+  const [job, created] = await ProcessingJob.findOrCreate({ where, defaults, transaction });
 
   if (!created && reactivateTerminal) {
     const [reactivatedCount] = await ProcessingJob.update({

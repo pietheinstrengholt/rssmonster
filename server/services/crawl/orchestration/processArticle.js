@@ -65,40 +65,38 @@ const processArticle = async (
       ? await updateArticle(feed, candidate.articleData, { execution })
       : await updateArticle(feed, candidate.articleData);
     throwIfExecutionExpired(execution);
-    // Handles the case where update plan matched is available.
-    if (updatePlan.matched) {
-      // Returns early when update plan changed is unavailable.
-      if (!updatePlan.changed) return emptyArticleResult;
-
-      return await processArticleRevision({
-        feed,
-        candidate,
-        updatePlan,
-        preloadedActions,
-        duplicateCache,
-        hotlinkCountCache,
-        hotlinkBatcher,
-        ...(hasExecution ? { execution } : {})
-      });
-    }
+    if (updatePlan.matched && !updatePlan.changed) return emptyArticleResult;
 
     // Resolve existing identities first so retention never blocks their revisions.
     // Undated entries receive the ingestion timestamp when persisted.
-    if (execution.articleRetentionCutoff && candidate.articleData.publishedAt &&
+    if (!updatePlan.matched && execution.articleRetentionCutoff && candidate.articleData.publishedAt &&
       new Date(candidate.articleData.publishedAt) < execution.articleRetentionCutoff) {
       return { ...emptyArticleResult, filteredArticles: 1 };
     }
 
-    return await processNewArticle({
+    let caches = { duplicateCache, hotlinkCountCache };
+    if (execution.loadArticleCaches) {
+      try {
+        caches = await execution.loadArticleCaches();
+      } catch (error) {
+        error.crawlSetupError = true;
+        throw error;
+      }
+      throwIfExecutionExpired(execution);
+    }
+    const input = {
       feed,
       candidate,
       preloadedActions,
-      duplicateCache,
-      hotlinkCountCache,
+      ...caches,
       hotlinkBatcher,
       ...(hasExecution ? { execution } : {})
-    });
+    };
+    return updatePlan.matched
+      ? await processArticleRevision({ ...input, updatePlan })
+      : await processNewArticle(input);
   } catch (err) {
+    if (err?.crawlSetupError) throw err;
     if (isFeedTimeoutError(err) || err?.code === 'FEED_LEASE_LOST') throw err;
     await recordProcessingFailure({
       crawlRunId: execution.crawlRunId,

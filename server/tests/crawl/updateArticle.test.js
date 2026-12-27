@@ -341,16 +341,28 @@ describe('updateArticle', () => {
     });
   });
 
+  it('stops before checking aliases if an established Feed loses its lease during the direct lookup', async () => {
+    const { default: updateArticle } = await import('../../services/crawl/persistence/updateArticle.js');
+    const leaseState = { lost: false, error: new Error('lost lease') };
+    mocked.articleFindOne.mockImplementationOnce(async () => {
+      leaseState.lost = true;
+      return null;
+    });
+    const feed = { id: 7, userId: 42, initialImportCompletedAt: new Date() };
+    await expect(updateArticle(feed, incomingArticle(), { execution: { leaseState } })).rejects.toBe(leaseState.error);
+    expect(mocked.articleFindOne).toHaveBeenCalledOnce();
+  });
+
   it('upgrades a legacy normalized-URL identity after an exact stable-ID miss', async () => {
     const legacyArticle = storedArticle({
       externalId: 'https://example.com/article',
       externalIdType: 'normalized-url'
     });
-    mocked.articleFindOne.mockResolvedValueOnce(null).mockResolvedValueOnce(legacyArticle);
+    mocked.articleFindOne.mockResolvedValueOnce(legacyArticle);
     const module = await import('../../services/crawl/persistence/updateArticle.js');
     const result = await module.default({ id: 7, userId: 42 }, incomingArticle());
 
-    expect(mocked.articleFindOne).toHaveBeenCalledTimes(2);
+    expect(mocked.articleFindOne).toHaveBeenCalledOnce();
     expect(result).toMatchObject({
       article: legacyArticle,
       matched: true,
@@ -377,10 +389,7 @@ describe('updateArticle', () => {
       externalId: '92af41c7d8',
       externalIdType: 'url-suffix-hash'
     });
-    mocked.articleFindOne
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(legacyArticle);
+    mocked.articleFindOne.mockResolvedValueOnce(legacyArticle);
     const { default: updateArticle } = await import('../../services/crawl/persistence/updateArticle.js');
     const result = await updateArticle({ id: 7, userId: 42 }, incomingArticle({
       link: legacyArticle.url,
@@ -401,10 +410,7 @@ describe('updateArticle', () => {
       externalId: '92af41c7d8',
       externalIdType: 'url-suffix-hash'
     });
-    mocked.articleFindOne
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(collision);
+    mocked.articleFindOne.mockResolvedValueOnce(collision);
     const { default: updateArticle } = await import('../../services/crawl/persistence/updateArticle.js');
     const result = await updateArticle({ id: 7, userId: 42 }, incomingArticle({
       link: 'https://news.example.com/story-92af41c7d8',
