@@ -96,3 +96,67 @@ describe('isolated local models', () => {
     expect(failure).toHaveBeenCalledOnce();
   });
 });
+
+describe('parallel local generation', () => {
+  it('keeps generation workers exclusive and drains detached calls before shutdown', async () => {
+    const workers = [];
+    const executor = createModelExecutor(() => {
+      const worker = new EventEmitter();
+      worker.postMessage = vi.fn(({ operation }) => {
+        if (operation === 'initialize') worker.emit('message', {});
+      });
+      worker.terminate = vi.fn();
+      workers.push(worker);
+      return worker;
+    });
+    const generation = executor.model('generation', 2);
+    await generation.initialize();
+    expect(generation.isLoaded()).toBe(true);
+    expect(workers).toHaveLength(2);
+    const first = generation.run('first');
+    const second = generation.run('second');
+    await expect(generation.run('third')).rejects.toThrow('Concurrent');
+    const scoring = executor.model('scoring').run('score');
+    workers[2].emit('message', { result: 70 });
+    expect(await scoring).toBe(70);
+    workers[1].emit('message', { error: new Error('bad input') });
+    await expect(second).rejects.toThrow('bad input');
+    const replacement = generation.run('next');
+    workers[1].emit('message', { result: 'next' });
+    expect(await replacement).toBe('next');
+    const closing = executor.close();
+    expect(workers[0].terminate).not.toHaveBeenCalled();
+    workers[0].emit('message', { result: 'first' });
+    expect(await first).toBe('first');
+    await closing;
+    expect(generation.isLoaded()).toBe(false);
+    for (const worker of workers) expect(worker.terminate).toHaveBeenCalledOnce();
+  });
+});
+
+it('reports a failed generation worker once and drains the other worker safely', async () => {
+  const workers = [];
+  const executor = createModelExecutor(() => {
+    const worker = new EventEmitter();
+    worker.postMessage = vi.fn();
+    worker.terminate = vi.fn();
+    workers.push(worker);
+    return worker;
+  });
+  const failure = vi.fn();
+  executor.onFailure(failure);
+  const model = executor.model('generation', 2);
+  const first = model.run('first');
+  const second = model.run('second');
+  workers[1].emit('error', new Error('stopped'));
+  workers[1].emit('exit', 1);
+  await expect(second).rejects.toThrow('worker stopped');
+  expect(failure).toHaveBeenCalledOnce();
+  await expect(model.run('third')).rejects.toThrow('worker stopped');
+  const closing = executor.close();
+  expect(workers[0].terminate).not.toHaveBeenCalled();
+  workers[0].emit('message', { result: 'finished' });
+  expect(await first).toBe('finished');
+  await closing;
+  expect(workers[0].terminate).toHaveBeenCalledOnce();
+});

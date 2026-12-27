@@ -313,3 +313,28 @@ describe('Qwen generation provider', () => {
     expect(fromModel.mock.calls.at(-1).at(-1).session_options).toEqual({ enableCpuMemArena: false, intraOpNumThreads: 1 });
   });
 });
+
+it('bounds parallel generation and holds a cancelled worker until its model settles', async () => {
+  const calls = Array.from({ length: 3 }, () => Promise.withResolvers());
+  const run = vi.fn(({ index }) => calls[index].promise);
+  const provider = createQwenGenerationProvider({
+    execution: { concurrency: 2, run },
+    environment: { GENERATION_QUEUE_MAX_PENDING: '1' }
+  });
+  const controller = new AbortController();
+  const first = provider.generate({ index: 0, signal: controller.signal });
+  const second = provider.generate({ index: 1 });
+  const third = provider.generate({ index: 2 });
+  await expect(provider.generate({})).rejects.toMatchObject({ code: 'INFERENCE_QUEUE_FULL' });
+  controller.abort();
+  await expect(first).rejects.toMatchObject({ code: 'INFERENCE_QUEUE_ABORTED' });
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(provider.getQueueSnapshot()).toMatchObject({ running: 2, pending: 1 });
+  calls[1].resolve('second');
+  expect(await second).toBe('second');
+  expect(run).toHaveBeenCalledTimes(3);
+  calls[0].resolve('discard');
+  calls[2].resolve('third');
+  expect(await third).toBe('third');
+  expect(provider.getQueueSnapshot()).toMatchObject({ running: 0, pending: 0 });
+});

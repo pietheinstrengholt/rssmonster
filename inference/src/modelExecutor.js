@@ -4,68 +4,83 @@ const startWorker = () => new Worker(new URL('./modelWorker.js', import.meta.url
   workerData: { localModels: true }
 });
 
-// Startup initializes models sequentially. Once ready, the shared priority gate
-// owns scheduling and keeps exactly one native operation in flight, even on abort.
+// Each worker owns its native models and accepts one call at a time, even on abort.
 export const createModelExecutor = (start = startWorker) => {
-  let worker;
-  let active;
+  const shared = {};
+  const slots = [shared];
   let failure;
   let closing = false;
   let onFailure;
-  const fail = () => {
-    if (failure) return;
-    failure = new Error('Local inference worker stopped');
-    active?.reject(failure);
-    active = undefined;
-    onFailure?.();
+
+  const startSlot = slot => {
+    const worker = start();
+    const fail = () => {
+      failure ??= new Error('Local inference worker stopped');
+      slot.active?.reject(failure);
+      slot.active = undefined;
+      onFailure?.();
+      onFailure = undefined;
+    };
+    worker.once('error', fail);
+    worker.once('exit', fail);
+    worker.on('message', ({ error, result }) => {
+      if (!slot.active) return;
+      if (error) slot.active.reject(error);
+      else slot.active.resolve(result);
+      slot.active = undefined;
+    });
+    slot.worker = worker;
   };
 
-  const call = async (capability, operation, input) => {
+  const call = async (slot, capability, operation, input) => {
     if (failure) throw failure;
     if (closing) throw new Error('Local inference worker is shutting down');
-    if (active) throw new Error('Concurrent local model dispatch');
-    if (!worker) {
-      worker = start();
-      worker.once('error', fail);
-      worker.once('exit', fail);
-      worker.on('message', ({ error, result }) => {
-        if (!active) return;
-        if (error) active.reject(error);
-        else active.resolve(result);
-        active = undefined;
-      });
-    }
+    if (!slot || slot.active) throw new Error('Concurrent local model dispatch');
+    if (!slot.worker) startSlot(slot);
     const task = Promise.withResolvers();
-    active = task;
+    slot.active = task;
     try {
-      worker.postMessage({ capability, operation, input });
+      slot.worker.postMessage({ capability, operation, input });
     } catch (error) {
-      active = undefined;
+      slot.active = undefined;
       throw error;
     }
     return task.promise;
   };
 
-  const model = capability => {
+  const model = (capability, concurrency = 1) => {
+    // Dedicated generation workers leave the shared worker available for scoring and embeddings.
+    const pool = concurrency === 1 ? [shared] : Array.from({ length: concurrency }, () => ({}));
+    if (concurrency > 1) slots.push(...pool);
     let initialization;
     let loaded = false;
+    const initialize = async () => {
+      for (const slot of pool) await call(slot, capability, 'initialize');
+      loaded = true;
+    };
     return {
-      initialize: () => initialization ??= call(capability, 'initialize').then(() => { loaded = true; }),
+      concurrency,
+      initialize: () => initialization ??= initialize(),
       isLoaded: () => loaded && !failure && !closing,
-      run: input => call(capability, 'run', input)
+      run: input => call(pool.find(slot => !slot.active), capability, 'run', input)
     };
   };
 
   return {
     model,
-    onFailure: callback => { onFailure = callback; },
+    onFailure: callback => {
+      if (failure) throw failure;
+      onFailure = callback;
+    },
     close: async () => {
       closing = true;
       onFailure = undefined;
       // A disconnected HTTP client can leave ONNX running. Terminating its
       // thread before the native callback settles can abort the entire process.
-      if (active) await active.promise.catch(() => {});
-      return worker?.terminate();
+      await Promise.all(slots.map(async slot => {
+        if (slot.active) await slot.active.promise.catch(() => {});
+        await slot.worker?.terminate();
+      }));
     }
   };
 };

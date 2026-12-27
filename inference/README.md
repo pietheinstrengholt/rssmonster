@@ -23,7 +23,7 @@ The server and inference service now use an explicit reliability contract:
   admitted by a provider but still waiting at the shared local model gate.
   Cancelling those requests removes them before native work begins.
 - Local Qwen embeddings and generation and ModernBERT scoring use
-  concurrency-one bounded FIFO queues. Saturated queues reject immediately with HTTP `503`,
+  bounded FIFO queues with one running job per capability by default. Saturated queues reject immediately with HTTP `503`,
   `Retry-After: 5`, and `{"error":"inference_queue_full"}`.
 - The listener opens before configured models initialize. `/health` reports
   process liveness, `/ready` reports lifecycle and required-model readiness, and
@@ -47,7 +47,7 @@ created, ensuring model, dtype, provider, and queue settings take effect.
 
 ## Local execution and readiness
 
-The HTTP service starts one Node worker thread on the first configured local
+By default, the HTTP service starts one Node worker thread on the first configured local
 model initialization. It loads the selected models serially and reuses them
 for embedding, generation and Article scoring. Remote-only configurations
 do not start a model worker. The HTTP thread owns admission, queue limits,
@@ -55,18 +55,40 @@ priority, request cancellation and health responses. Only model inputs and
 results cross the worker boundary. Cancelling a running request still holds
 the shared execution slot until the native operation finishes.
 
-Embeddings have priority over scoring and generation at execution boundaries.
+On the shared worker, embeddings have priority over scoring and generation at execution boundaries.
 When lower-priority work is waiting, one event-loop turn after an embedding
 lets its serial provider submit the next queued embedding. The shared gate
 allows one such handoff before draining normally. It never interrupts native
-work or loads a second copy of the models.
+work.
+
+### Parallel local generation
+
+`GENERATION_WORKERS` defaults to 1. Values from 2 through 4 give local Qwen
+generation its own worker pool. Each worker loads one copy of the model
+and runs one request at a time. ModernBERT and embeddings continue sharing
+one separate worker. Embeddings can take priority over scoring there.
+Generation can overlap both and competes for the same host CPU and RAM.
+The pool also serves other local Qwen generation tasks, such as Smart Folder
+recommendations. Remote provider concurrency is unchanged.
+
+For a backlog of Articles, start with two workers and measure memory and
+request latency with the other services running. Give each worker a CPU
+budget using `GENERATION_CPU_THREADS`. Set `PROCESSING_JOB_CONCURRENCY`
+on the server AI worker to allow multiple Articles in flight. This setting
+applies to all processing jobs. A single Article still generates its Summary
+and Tags together before scoring. Restart the affected services after changes.
+
+A higher worker count can reduce total batch time while increasing latency
+per Article. Keep `GENERATION_WORKERS=1` for low memory or latency-sensitive
+deployments. The queue limit applies across the pool. Cancellation does not
+free a worker until its native call settles.
 
 Readiness waits for all configured models. A model call error rejects its
 request. An unexpected worker exit fails readiness, rejects outstanding work
 and closes the listener with a failing process exit code. Restart the service
 through its supervisor. A normal shutdown drains HTTP connections before
-terminating the worker. Worker threads share process memory and CPU resources.
-A process-wide out-of-memory kill still takes down both threads.
+terminating the workers. Worker threads share process memory and CPU resources.
+A process-wide out-of-memory kill still takes down the entire service.
 
 ## Resource diagnostics
 
@@ -80,7 +102,7 @@ contains no request IDs, Article data, prompts, model output or credentials.
 
 - `elapsedMs` is the actual sample duration. `cpuCores` divides process user
   and system CPU time by elapsed time, including work on native threads.
-- `rss` covers the process including the worker. `heapUsed` and `external`
+- `rss` covers the process including all workers. `heapUsed` and `external`
   describe the HTTP thread only. These byte measurements overlap.
 - `loopUtilization` is a fraction. `loopDelayP95Ms` and `loopDelayMaxMs`
   measure HTTP event-loop delay at 20 ms resolution.
@@ -199,8 +221,8 @@ not prove truncation. Summary-only requests do not retry these outcomes.
 Qwen generation uses `onnx-community/Qwen3.5-0.8B-ONNX` in non-thinking mode
 through the model card's Transformers.js processor and conditional-generation
 API. The configured `q4` model runs on CPU, initializes during startup, and
-serializes generation through one shared model instance. Its bounded queue runs
-one generation job and accepts four pending jobs by default. Configure the
+runs one generation job per model instance. Its bounded queue accepts four
+pending jobs by default. Configure the
 positive pending limit with `GENERATION_QUEUE_MAX_PENDING`; excess work is
 rejected instead of growing an unbounded in-memory backlog.
 Qwen-backed HTTP requests rejected at that boundary return `503`, a

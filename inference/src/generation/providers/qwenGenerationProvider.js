@@ -48,7 +48,7 @@ export const createQwenGenerationProvider = ({
   let model;
   let initializationPromise;
   const generationQueue = createInferenceWorkQueue({
-    concurrency: 1,
+    concurrency: execution?.concurrency ?? 1,
     maximumPending: config.queueMaxPending,
     onEvent: event => {
       const message = [
@@ -109,6 +109,7 @@ export const createQwenGenerationProvider = ({
       () => execution ? execution.run(input) : runGeneration(input),
       {
         priority: LOCAL_INFERENCE_PRIORITIES.generation,
+        dedicated: execution?.concurrency > 1,
         signal,
         requestId,
         operation
@@ -132,4 +133,6 @@ export const createQwenGenerationProvider = ({
   });
 };
 
-export default createQwenGenerationProvider({ execution: modelExecutor.model('generation') });
+export default createQwenGenerationProvider({
+  execution: modelExecutor.model('generation', getGenerationConfig().workers)
+});

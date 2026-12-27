@@ -21,7 +21,7 @@ const DEFAULT_GENERATION_QUEUE_MAX_PENDING = 4;
 
 // Preserve ONNX Runtime's default thread selection when no CPU budget is configured.
 export const getLocalSessionOptions = (environment, { threadKey, capacity = availableParallelism() } = {}) => {
-  // The models run serially. Avoid retaining each session's largest temporary buffers.
+  // Avoid retaining each session's largest temporary buffers.
   const options = { enableCpuMemArena: false };
   const key = threadKey && environment[threadKey] ? threadKey : 'INFERENCE_CPU_THREADS';
   const value = environment[key];
@@ -143,8 +143,14 @@ export const getGenerationConfig = (env = process.env) => {
     throw new Error('GENERATION_QUEUE_MAX_PENDING must be a positive integer');
   }
 
+  const workers = provider === 'local' ? Number(env.GENERATION_WORKERS || 1) : 1;
+  if (!Number.isInteger(workers) || workers < 1 || workers > 4) {
+    throw new Error('GENERATION_WORKERS must be an integer between 1 and 4');
+  }
+
   return {
     provider,
+    ...(provider === 'local' ? { workers } : {}),
     queueMaxPending,
     modelId: provider === 'local'
       ? env.GENERATION_MODEL || DEFAULT_GENERATION_MODEL

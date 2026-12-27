@@ -26,7 +26,7 @@ export const runLocalInference = (task, options) => {
   const queued = performance.now();
   const capability = Object.keys(LOCAL_INFERENCE_PRIORITIES)
     .find(key => LOCAL_INFERENCE_PRIORITIES[key] === options.priority);
-  return localInferenceQueue.enqueue(async () => {
+  const execute = async () => {
     const started = performance.now();
     try {
       return await task();
@@ -39,5 +39,7 @@ export const runLocalInference = (task, options) => {
       stats.executionMs += Math.round(performance.now() - started);
       totals.set(capability, stats);
     }
-  }, options);
+  };
+  // Dedicated workers are already bounded by their provider queue.
+  return options.dedicated ? execute() : localInferenceQueue.enqueue(execute, options);
 };

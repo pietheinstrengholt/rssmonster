@@ -228,3 +228,10 @@ describe('embedding config', () => {
     }
   );
 });
+
+it('bounds the number of local generation workers and defaults to one', () => {
+  const config = value => getGenerationConfig({ GENERATION_PROVIDER: 'local', GENERATION_WORKERS: value });
+  expect(config().workers).toBe(1);
+  expect(config('3').workers).toBe(3);
+  for (const value of ['0', '1.5', '5', 'many']) expect(() => config(value)).toThrow('GENERATION_WORKERS');
+});
