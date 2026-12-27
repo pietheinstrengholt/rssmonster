@@ -71,6 +71,7 @@ export const classifyCrawlOutcome = ({
       : CRAWL_OUTCOMES.SUCCESS;
   }
 
+  if (outcome?.error?.code === 'FEED_PARSER_WORKER_FAILED') return CRAWL_OUTCOMES.UNKNOWN_ERROR;
   if (outcome?.error?.code === 'REDIRECT_LOOP') {
     return CRAWL_OUTCOMES.REDIRECT_LOOP;
   }

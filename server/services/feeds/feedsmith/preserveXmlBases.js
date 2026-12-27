@@ -6,6 +6,11 @@ const xmlBase = node => node?.attribs?.['xml:base']?.trim() || null;
 // This function preserves feed and entry xml:base values discarded by Feedsmith.
 export default function preserveXmlBases(parsedFeed, source) {
   if (!['rss', 'rdf', 'atom'].includes(parsedFeed?.format)) return parsedFeed;
+  // Feedsmith retains content-level bases. Only feed and entry elements need
+  // a second XML tree, which can exceed the worker heap for large archives.
+  if (!/<(?:[^<>\s:]+:)?(?:rss|rdf|channel|feed|item|entry)\s[^<]*?xml:base\s*=/i.test(source)) {
+    return parsedFeed;
+  }
 
   const {
     rootElement,

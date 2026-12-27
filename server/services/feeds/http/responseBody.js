@@ -10,7 +10,7 @@ import {
   throwIfExecutionExpired
 } from '../executionDeadline.js';
 
-export const DEFAULT_FEED_RESPONSE_MAX_BYTES = 10 * 1024 * 1024;
+export const DEFAULT_FEED_RESPONSE_MAX_BYTES = 32 * 1024 * 1024;
 
 // Resolves the shared feed and discovery response limit from configuration.
 export const getFeedResponseMaxBytes = () => {

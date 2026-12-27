@@ -1,6 +1,8 @@
 // Claims due feeds transactionally so concurrent crawl workers cannot overlap.
 
 import { randomUUID } from 'node:crypto';
+import { DAY_MS } from './feedScheduling.js';
+import { FETCH_OUTCOMES } from './http/contracts.js';
 import db from '../../models/index.js';
 import { isRetryableTransactionConflict } from '../../utils/databaseRetry.js';
 
@@ -19,8 +21,18 @@ const positiveInteger = (value, fallback) => {
 
 // Builds the indexed eligibility predicate shared by all crawl triggers.
 export const buildDueFeedWhere = ({ userId = null, now, excludeIds = [] }) => ({
-  status: 'active',
-  nextFetchAt: { [Op.lte]: now },
+  [Op.or]: [
+    { status: 'active', nextFetchAt: { [Op.lte]: now } },
+    {
+      // Imported errors and malformed feeds may have no remaining scheduled deadline.
+      status: 'error',
+      updateIntervalMinutes: { [Op.or]: [null, { [Op.gt]: 0 }] },
+      nextFetchAt: { [Op.or]: [null, { [Op.lte]: now }] },
+      lastAttemptAt: { [Op.or]: [null, { [Op.lte]: new Date(now.getTime() - DAY_MS) }] },
+      lastFetchOutcome: { [Op.or]: [null, { [Op.ne]: FETCH_OUTCOMES.SECURITY_REJECTED }] },
+      lastCrawlErrorCategory: { [Op.or]: [null, { [Op.ne]: 'SECURITY_REJECTED' }] }
+    }
+  ],
   ...(excludeIds.length > 0 ? { id: { [Op.notIn]: excludeIds } } : {}),
   [Op.and]: [
     {

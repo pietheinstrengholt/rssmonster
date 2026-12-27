@@ -46,7 +46,7 @@ export const buildFetchOutcomeState = ({
     updates.errorCount = failureCount;
     updates.errorMessage = diagnosticMessage || 'Feed acquisition failed';
     updates.errorSince = feed?.errorSince || completedAt;
-    updates.status = quarantined ? 'error' : 'active';
+    updates.status = quarantined || feed?.status === 'error' ? 'error' : 'active';
     return updates;
   }
 

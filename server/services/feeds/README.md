@@ -175,7 +175,7 @@ Retry classification is explicit:
 - `404` and `410` wait 24 hours;
 - other permanent failures and oversized responses wait 12 hours;
 - malformed feeds wait 6 hours multiplied by the failure count and are
-  quarantined after three consecutive malformed results; and
+  moved to daily recovery checks after three consecutive malformed results; and
 - security rejections are quarantined immediately and are not automatically
   retried.
 
@@ -298,7 +298,7 @@ bytes so missing or dishonest headers cannot evade the limit. Decoded UTF-8
 output is checked again to prevent encoding expansion from exceeding the same
 budget.
 
-The default maximum response size is 10 MiB and can be configured with
+The default maximum response size is 32 MiB and can be configured with
 `FEED_RESPONSE_MAX_BYTES`. Reads observe the caller's abort signal and overall
 deadline. Oversized, timed-out, and discarded bodies are cancelled.
 
@@ -310,18 +310,28 @@ hashed while streaming, avoiding a second body read.
 
 Parsing runs in a disposable worker thread rather than the crawl process. The
 worker is terminated when it finishes, exceeds its CPU deadline, is aborted, or
-fails. Defaults are a two-second parser timeout and a 64 MiB old-generation heap,
+fails. Defaults are a two-second parser timeout and a 128 MiB old-generation heap,
 configurable with `FEED_PARSER_TIMEOUT_MS` and `FEED_PARSER_MEMORY_MB`.
 
 Before and after parsing, XML cleanup and input validation reject unsafe entity
 constructs and hostile shapes. Default normalized limits are:
 
-- 1,000 entries per feed;
+- 1,000 entries per feed (see archive selection below);
 - 4 KiB per external ID;
 - 8 KiB per URL;
 - 4 KiB per title;
 - 2 KiB per author; and
 - 2 MiB combined content and description per entry.
+
+For oversized RSS, Atom, RDF and JSON feeds with publication dates on every
+entry, the parser keeps the newest entries up to the configured count in
+publisher order. Ties favor earlier entries in the source. If any publication
+date is missing or invalid, the oversized feed is rejected. Download, heap,
+time and per-entry limits still apply.
+
+Worker failures use the transient fetch outcome and the error code
+`FEED_PARSER_WORKER_FAILED` under `UNKNOWN_ERROR`. Heap exhaustion is reported
+as `TOO_LARGE`. Neither case triggers malformed-feed endpoint discovery.
 
 Each limit has a corresponding `FEED_MAX_*` environment setting. Parsed library
 objects are immediately normalized into the canonical contract documented in
@@ -331,8 +341,11 @@ namespaces or container shapes.
 ## Execution deadlines and lease safety
 
 Scheduled crawls claim due feeds in short transactions using row locks and
-`SKIP LOCKED`. Eligibility requires an active feed whose `nextFetchAt` is due,
-whose mute period has expired, and whose previous lease is absent or expired.
+`SKIP LOCKED`. Active feeds require a due `nextFetchAt`. Error feeds can be
+checked once per 24 hours since the last attempt when their deadline is due
+or missing. A failed check keeps the error state and respects later deadlines.
+Success restores active scheduling. Security rejections, manual-only and
+disabled feeds are excluded. Both paths respect mutes and existing leases.
 Claims use stable `nextFetchAt`, then feed ID, ordering.
 
 Each claimed feed receives an owner token and lease deadline. A heartbeat renews

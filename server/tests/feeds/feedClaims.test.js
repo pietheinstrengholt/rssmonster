@@ -72,6 +72,20 @@ describe('atomic due-feed claims', () => {
     expect(claimed.every(feed => feed.leaseOwner === 'worker-a')).toBe(true);
   });
 
+  it('rechecks overdue error feeds at most daily while respecting quarantine and scheduling', async () => {
+    const error = { status: 'error', nextFetchAt: null, lastFetchOutcome: 'malformed' };
+    const due = await createFeed('due', { status: 'error' });
+    const old = await createFeed('old', { ...error, lastAttemptAt: new Date(NOW - 86400000) });
+    await createFeed('recent', { ...error, lastAttemptAt: new Date(NOW - 60000) });
+    await createFeed('security', { ...error, lastFetchOutcome: 'security_rejected' });
+    await createFeed('manual', { ...error, updateIntervalMinutes: 0 });
+    await createFeed('future-error', { ...error, nextFetchAt: new Date(NOW.getTime() + 60000) });
+    await createFeed('muted', { ...error, mutedUntil: new Date(NOW.getTime() + 60000) });
+
+    const claimed = await claimDueFeeds({ userId: user.id, now: NOW });
+    expect(claimed.map(feed => feed.id)).toEqual([due.id, old.id]);
+  });
+
   it('recovers an expired lease without accepting the old owner completion', async () => {
     const feed = await createFeed('expired', {
       leaseUntil: new Date(NOW.getTime() - 1),

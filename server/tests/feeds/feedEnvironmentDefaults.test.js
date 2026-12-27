@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
+import { CRAWL_FIELDS } from '../../services/crawl/configuration.js';
 import { DEFAULT_FEED_LEASE_MS } from '../../services/feeds/feedClaims.js';
 import { DEFAULT_FEED_INPUT_LIMITS } from '../../services/feeds/feedsmith/feedInputLimits.js';
 import { DEFAULT_FEED_PARSER_MEMORY_MB } from '../../services/feeds/feedsmith/isolatedFeedParser.js';
@@ -25,6 +26,15 @@ const exampleValue = name => EXAMPLE_ENV.match(
 )?.[1];
 
 describe('feed environment example defaults', () => {
+  it('keeps the download and parser budgets consistent with crawl settings', () => {
+    expect(DEFAULT_FEED_RESPONSE_MAX_BYTES).toBe(32 * 1024 * 1024);
+    expect(DEFAULT_FEED_PARSER_MEMORY_MB).toBe(128);
+    expect(Object.fromEntries(CRAWL_FIELDS.map(field => [field.key, field.defaultValue]))).toMatchObject({
+      FEED_RESPONSE_MAX_BYTES: DEFAULT_FEED_RESPONSE_MAX_BYTES,
+      FEED_PARSER_MEMORY_MB: DEFAULT_FEED_PARSER_MEMORY_MB
+    });
+  });
+
   it('matches runtime defaults for feed acquisition and parser limits', () => {
     expect(Number(exampleValue('FEED_RESPONSE_MAX_BYTES')))
       .toBe(DEFAULT_FEED_RESPONSE_MAX_BYTES);

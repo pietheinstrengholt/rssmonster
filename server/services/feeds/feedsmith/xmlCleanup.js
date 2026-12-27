@@ -62,19 +62,18 @@ const findDoctypeEnd = (source, start) => {
 // Removes complete DOCTYPE declarations without evaluating their internal subset.
 export const removeDoctypeDeclarations = source => {
   let result = '';
+  let start = 0;
   let index = 0;
   while (index < source.length) {
     if (source.startsWith('<![CDATA[', index)) {
       const end = source.indexOf(']]>', index + 9);
       const next = end < 0 ? source.length : end + 3;
-      result += source.slice(index, next);
       index = next;
       continue;
     }
     if (source.startsWith('<!--', index)) {
       const end = source.indexOf('-->', index + 4);
       const next = end < 0 ? source.length : end + 3;
-      result += source.slice(index, next);
       index = next;
       continue;
     }
@@ -84,13 +83,14 @@ export const removeDoctypeDeclarations = source => {
       if (/<!\s*ENTITY\b/i.test(source.slice(index, end))) {
         throw unsafeXmlError();
       }
+      result += source.slice(start, index);
+      start = end;
       index = end;
       continue;
     }
-    result += source[index];
     index += 1;
   }
-  return result;
+  return result + source.slice(start);
 };
 
 // Reports whether a dangerous declaration remains outside comments and CDATA.
@@ -142,11 +142,17 @@ const isLegalXmlCharacter = (codePoint, version) => {
 export const removeIllegalXmlCharacters = source => {
   const version = source.match(/<\?xml\s+[^?]*\bversion\s*=\s*(['"])(1\.[01])\1/i)?.[2] || '1.0';
   let result = '';
+  let start = 0;
+  let index = 0;
   for (const char of source) {
     const codePoint = char.codePointAt(0);
-    if (isLegalXmlCharacter(codePoint, version)) result += char;
+    if (!isLegalXmlCharacter(codePoint, version)) {
+      result += source.slice(start, index);
+      start = index + char.length;
+    }
+    index += char.length;
   }
-  return result;
+  return result + source.slice(start);
 };
 
 // Converts one known HTML entity into XML-safe numeric character references.
@@ -168,6 +174,7 @@ const replaceNamedEntity = entity => {
 // Replaces HTML named entities only outside comments, CDATA, and processing instructions.
 export const replaceHtmlNamedEntities = source => {
   let result = '';
+  let start = 0;
   let index = 0;
   while (index < source.length) {
     const protectedToken = source.startsWith('<![CDATA[', index)
@@ -180,20 +187,22 @@ export const replaceHtmlNamedEntities = source => {
     if (protectedToken) {
       const end = source.indexOf(protectedToken, index + 2);
       const next = end < 0 ? source.length : end + protectedToken.length;
-      result += source.slice(index, next);
       index = next;
       continue;
     }
     const entity = source.slice(index).match(/^&[A-Za-z][A-Za-z0-9]+;/)?.[0];
     if (entity) {
-      result += replaceNamedEntity(entity);
+      const replacement = replaceNamedEntity(entity);
+      if (replacement !== entity) {
+        result += source.slice(start, index) + replacement;
+        start = index + entity.length;
+      }
       index += entity.length;
       continue;
     }
-    result += source[index];
     index += 1;
   }
-  return result;
+  return result + source.slice(start);
 };
 
 // Cleans only plausible XML feeds and preserves decoded JSON source text unchanged.

@@ -191,8 +191,10 @@ worker receives the remaining absolute deadline, has its own configurable CPU ti
 configurable memory limit where Node.js supports worker resource limits. A parser timeout is not
 complete until the worker has been terminated cleanly.
 
-Parsed feeds are rejected before enrichment when they exceed the configured entry count or UTF-8
-byte limits for an individual GUID, URL, title, author, or combined content and description.
+Oversized native feeds retain the newest entries up to the configured count when every
+entry has a publication date. Otherwise they are rejected. Before enrichment, retained
+entries must meet UTF-8 byte limits for GUID, URL, title, author and combined content
+and description.
 
 ## Feed URL identity and convergence
 
@@ -239,7 +241,7 @@ backoff, and deterministic non-negative feed-identity jitter. Publisher `Retry-A
 bounded by the activity ceiling, but hostile or accidental extreme publisher deadlines are capped
 by the configurable operational limits `FEED_CACHE_FRESHNESS_MAX_MS` and
 `FEED_RETRY_AFTER_MAX_MS`. SSRF rejection is a non-retryable security outcome;
-malformed feeds use slower retry/quarantine behavior, while `404` and `410` use long retry
+malformed feeds move to daily recovery checks after three failures, while `404` and `410` use long retry
 intervals.
 
 Due feeds are claimed in indexed `nextFetchAt`, then stable feed-ID order. Claims use expiring

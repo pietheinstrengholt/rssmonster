@@ -18,6 +18,9 @@ describe('feed crawl operational results', () => {
     ['empty valid feed', {
       outcome: { type: 'changed' }, parsedFeed: true, itemCount: 0
     }, CRAWL_OUTCOMES.EMPTY_FEED],
+    ['parser worker failure', {
+      outcome: { type: 'transient_failure', error: { code: 'FEED_PARSER_WORKER_FAILED' } }
+    }, CRAWL_OUTCOMES.UNKNOWN_ERROR],
     ['timeout', { outcome: { type: 'timed_out' } }, CRAWL_OUTCOMES.TIMEOUT],
     ['rate limit', { outcome: { type: 'rate_limited' } }, CRAWL_OUTCOMES.RATE_LIMITED],
     ['not found', {

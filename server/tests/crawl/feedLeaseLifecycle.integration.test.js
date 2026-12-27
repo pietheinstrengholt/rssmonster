@@ -107,6 +107,26 @@ describe('crawl feed-lease lifecycle integration', () => {
     ownedUserIds = [];
   });
 
+  it('keeps failed recovery checks in backoff and restores active scheduling on success', async () => {
+    const { user, feeds: [feed] } = await createFixture(1);
+    await feed.update({ status: 'error', nextFetchAt: null });
+    mocked.acquireFeed.mockResolvedValueOnce({
+      type: 'transient_failure', error: { message: 'Temporary outage' }
+    });
+    await crawlController.performCrawl(user.id);
+    await feed.reload();
+    expect(feed.status).toBe('error');
+    expect(feed.lastAttemptAt).toBeInstanceOf(Date);
+    expect(await claimDueFeeds({ userId: user.id, now: new Date(Date.now() + 3600000) })).toEqual([]);
+
+    await feed.update({ lastAttemptAt: new Date(Date.now() - 86400000), nextFetchAt: null });
+    mocked.acquireFeed.mockResolvedValueOnce({ type: 'not_modified', url: feed.url });
+    await crawlController.performCrawl(user.id);
+    await feed.reload();
+    expect(feed).toMatchObject({ status: 'active', errorCount: 0, errorMessage: null });
+    expect(feed.nextFetchAt.getTime()).toBeGreaterThan(Date.now());
+  });
+
   it('applies saved batch and lease limits to a real crawl invocation', async () => {
     const { user } = await createFixture(3);
     const values = Object.fromEntries(CRAWL_FIELDS.map(field => [field.key, field.suggestedValue ?? field.defaultValue]));

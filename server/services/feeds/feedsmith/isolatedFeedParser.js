@@ -12,7 +12,7 @@ import { assertSafeFeedSource } from './parseFeedSync.js';
 import { prepareFeedSource } from './xmlCleanup.js';
 
 export const DEFAULT_FEED_PARSER_TIMEOUT_MS = 2000;
-export const DEFAULT_FEED_PARSER_MEMORY_MB = 64;
+export const DEFAULT_FEED_PARSER_MEMORY_MB = 128;
 
 const DEFAULT_WORKER_URL = new URL('./parseFeedWorker.js', import.meta.url);
 
@@ -55,6 +55,7 @@ export const parseFeedSourceIsolated = async (source, {
     Date.now() + parserTimeoutMs
   );
   const worker = new Worker(workerUrl, {
+    execArgv: [],
     workerData: { source: safeSource, feedUrl, crawlOverrides: getCrawlOverrides() },
     resourceLimits: {
       maxOldGenerationSizeMb: parserMemoryMb,
@@ -97,10 +98,18 @@ export const parseFeedSourceIsolated = async (source, {
         result.parsedFeed
       );
     });
-    worker.once('error', error => void settle(error));
+    // Worker failures bypass publisher-format diagnostics and endpoint discovery.
+    const failWorker = cause => {
+      const error = new Error(cause.message, { cause });
+      error.code = cause.code === 'ERR_WORKER_OUT_OF_MEMORY'
+        ? 'FEED_INPUT_LIMIT_EXCEEDED'
+        : 'FEED_PARSER_WORKER_FAILED';
+      void settle(error);
+    };
+    worker.once('error', failWorker);
     worker.once('exit', code => {
-      if (!settled && code !== 0) {
-        void settle(new Error(`Feed parser worker exited with code ${code}`));
+      if (!settled) {
+        failWorker(new Error(`Feed parser worker exited with code ${code}`));
       }
     });
     signal?.addEventListener('abort', abortWorker, { once: true });

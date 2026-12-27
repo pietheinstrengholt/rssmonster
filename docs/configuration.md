@@ -349,7 +349,7 @@ pipeline is active; crawling never waits for the optional queue to drain.
 | --- | ---: | --- | --- |
 | `FEED_CONNECT_TIMEOUT_MS` | `10000` | ms | Maximum time allowed to establish a feed TCP/TLS connection. |
 | `FEED_BODY_TIMEOUT_MS` | `30000` | ms | Maximum time allowed to download a feed body after response headers arrive. |
-| `FEED_RESPONSE_MAX_BYTES` | `10485760` | bytes | Maximum downloaded response body (10 MiB). |
+| `FEED_RESPONSE_MAX_BYTES` | `33554432` | bytes | Maximum downloaded response body (32 MiB). |
 | `FEED_ORIGIN_MAX_CONCURRENCY` | `2` | requests | Simultaneous requests to the same origin. |
 | `FEED_ORIGIN_MIN_SPACING_MS` | `250` | ms | Minimum delay between requests to the same origin. Set to `0` to disable spacing. |
 | `FEED_CACHE_FRESHNESS_MAX_MS` | `86400000` | ms | Maximum accepted cache-freshness period from publisher headers (one day). |
@@ -376,8 +376,8 @@ enrichment and persistence.
 | Variable | Default | Unit | Effect |
 | --- | ---: | --- | --- |
 | `FEED_PARSER_TIMEOUT_MS` | `2000` | ms | Parser worker deadline. |
-| `FEED_PARSER_MEMORY_MB` | `64` | MiB | Parser worker old-generation heap limit. |
-| `FEED_MAX_ENTRIES` | `1000` | entries | Maximum entries accepted in one feed response. |
+| `FEED_PARSER_MEMORY_MB` | `128` | MiB | Parser worker old-generation heap limit. |
+| `FEED_MAX_ENTRIES` | `1000` | entries | Keep the newest dated entries up to this limit. Oversized feeds with missing dates are rejected. |
 | `FEED_MAX_GUID_BYTES` | `4096` | bytes | Maximum normalized entry identifier size. |
 | `FEED_MAX_URL_BYTES` | `8192` | bytes | Maximum normalized entry URL size. |
 | `FEED_MAX_TITLE_BYTES` | `4096` | bytes | Maximum normalized title size. |
@@ -740,8 +740,8 @@ removes only the `crawlConfiguration` row from `server_settings`.
 
 The form displays inherited environment values. **Use suggested values** loads
 60-second worker polling, a 60-minute stale-heartbeat threshold, a 100-feed batch,
-10 MiB response limit, a 120-second requested lease, 2 requests per origin with
-250 ms spacing, a 2-second/64 MiB parser, 2,000 entries, 4 KiB IDs/titles, 8 KiB
+32 MiB response limit, a 120-second requested lease, 2 requests per origin with
+250 ms spacing, a 2-second/128 MiB parser, 2,000 entries, 4 KiB IDs/titles, 8 KiB
 URLs, 2 KiB authors, 2 MiB entry content, a 10-second HTTP fallback, and a
 300-second feed deadline. These suggestions are not saved automatically. Existing
 code defaults of 1,000 entries and a 60-second deadline remain unchanged when no

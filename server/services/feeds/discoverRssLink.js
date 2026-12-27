@@ -225,6 +225,7 @@ const parseFeedBody = async (
   } catch (error) {
     if (
       isFeedTimeoutError(error) ||
+      error?.code === 'FEED_PARSER_WORKER_FAILED' ||
       error?.code === 'UNSAFE_FEED_XML' ||
       error?.code === 'FEED_INPUT_LIMIT_EXCEEDED'
     ) {
@@ -451,6 +452,7 @@ const isFatalDiscoveryError = error =>
   error?.code === 'FEED_EXECUTION_CONTEXT_INVALID' ||
   error?.code === 'UNSAFE_FEED_XML' ||
   error?.code === 'FEED_INPUT_LIMIT_EXCEEDED' ||
+  error?.code === 'FEED_PARSER_WORKER_FAILED' ||
   error?.code === 'FEED_RECONCILIATION_FAILED' ||
   error?.code === 'FEED_AUTHENTICATION_ORIGIN_CHANGED';
 

@@ -1,4 +1,4 @@
-import normalizeEntry, { readDisplayText, resolveFeedPublishedDate } from './normalizeEntry.js';
+import normalizeEntry, { readDisplayText, resolveEntryPublishedDate, resolveFeedPublishedDate } from './normalizeEntry.js';
 import {
   assertFeedEntryCount,
   getFeedInputLimits
@@ -15,6 +15,23 @@ const readUrl = value => {
   return readUrl(value.url || value.href || value.src);
 };
 
+// Keep publisher order and break date ties by source position. Without dates
+// we cannot tell which end of an archive contains the newest articles.
+const selectEntries = (entries, format) => {
+  const limits = getFeedInputLimits();
+  if (entries.length <= limits.entries) return entries;
+
+  const dated = entries.map((entry, index) => ({
+    index,
+    date: resolveEntryPublishedDate(entry, format)
+  }));
+  if (dated.some(item => !item.date)) assertFeedEntryCount(entries, limits);
+  return dated.sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, limits.entries)
+    .sort((a, b) => a.index - b.index)
+    .map(item => entries[item.index]);
+};
+
 // This function converts a Feedsmith parse result into RSSMonster's canonical feed contract.
 export default function normalizeFeed(parsedFeed, { feedUrl = null } = {}) {
   const sourceFeed = parsedFeed?.feed;
@@ -28,9 +45,8 @@ export default function normalizeFeed(parsedFeed, { feedUrl = null } = {}) {
   // Derives the source entries required while normalizing feed.
   const sourceEntries = sourceFeed.entries ?? sourceFeed.items ?? [];
   const normalizedSourceEntries = Array.isArray(sourceEntries)
-    ? sourceEntries
+    ? selectEntries(sourceEntries, format)
     : [];
-  assertFeedEntryCount(normalizedSourceEntries, getFeedInputLimits());
   // Selects the self link based on whether source feed links is an array.
   const feedLinks = [...(sourceFeed.links || []), ...(sourceFeed.atom?.links || [])];
   const selfLink = feedLinks

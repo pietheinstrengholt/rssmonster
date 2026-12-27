@@ -34,6 +34,7 @@ export const parseHtmlXpathIsolated = async (source, options = {}, {
   throwIfExecutionExpired({ signal, deadlineAt });
   const parserDeadlineAt = Math.min(resolveDeadlineAt(deadlineAt, parserTimeoutMs), Date.now() + parserTimeoutMs);
   const worker = new Worker(workerUrl, {
+    execArgv: [],
     workerData: { source: String(source || ''), options, crawlOverrides: getCrawlOverrides() },
     resourceLimits: {
       maxOldGenerationSizeMb: parserMemoryMb,

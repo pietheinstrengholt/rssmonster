@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import db from '../../models/index.js';
@@ -24,6 +25,23 @@ afterEach(() => {
 });
 
 describe('hard feed execution bounds', () => {
+  it('starts a file worker from a module evaluated on the command line', () => {
+    const script = `
+      import { parseFeedSourceIsolated } from './services/feeds/feedsmith/isolatedFeedParser.js';
+      const feed = await parseFeedSourceIsolated('<rss version="2.0"><channel><title>Healthy</title></channel></rss>');
+      console.log(feed.title);
+    `;
+    expect(execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+      encoding: 'utf8'
+    }).trim()).toBe('Healthy');
+  });
+
+  it('distinguishes worker startup failures from malformed publisher data', async () => {
+    await expect(parseFeedSourceIsolated('<rss/>', {
+      workerUrl: new URL('../fixtures/missingParser.js', import.meta.url)
+    })).rejects.toMatchObject({ code: 'FEED_PARSER_WORKER_FAILED' });
+  });
+
   it('cancels a body read that never produces another chunk', async () => {
     const cancel = vi.fn();
     const response = createHttpResponse({
@@ -81,7 +99,40 @@ describe('hard feed execution bounds', () => {
     })).rejects.toMatchObject({ code: 'UNSAFE_FEED_XML' });
   });
 
-  it('rejects excessive entry counts inside the parser isolate', async () => {
+  it('parses a large XML description within a 64 MiB worker heap', async () => {
+    const description = 'a'.repeat(1800000);
+    const feed = await parseFeedSourceIsolated(
+      `<rss version="2.0"><channel><title>Large</title><item><description>${description}</description></item></channel></rss>`,
+      { parserMemoryMb: 64, parserTimeoutMs: 5000 }
+    );
+    expect(feed.entries[0].description.length).toBe(description.length);
+  });
+
+  it('preserves Atom content bases without building a second large XML tree', async () => {
+    const content = '&lt;p&gt;Example&lt;/p&gt;'.repeat(12000);
+    const entries = Array.from({ length: 28 }, (_, index) =>
+      `<entry><id>${index}</id><content type="html" xml:base="articles/">${content}</content></entry>`
+    ).join('');
+    const feed = await parseFeedSourceIsolated(
+      `<feed xmlns="http://www.w3.org/2005/Atom"><title>Archive</title>${entries}</feed>`,
+      { feedUrl: 'https://example.test/atom.xml', parserMemoryMb: 64, parserTimeoutMs: 10000 }
+    );
+    expect(feed.entries).toHaveLength(28);
+    expect(feed.entries[0].contentBaseUrl).toBe('https://example.test/articles/');
+  }, 15000);
+
+  it('retains the newest dated entries within the limit in publisher order', async () => {
+    process.env.FEED_MAX_ENTRIES = '2';
+    const items = [2, 1, 3].map(day =>
+      `<item><title>Day ${day}</title><pubDate>2026-01-0${day}T00:00:00Z</pubDate></item>`
+    ).join('');
+    const feed = await parseFeedSourceIsolated(
+      `<rss version="2.0"><channel><title>Archive</title>${items}</channel></rss>`
+    );
+    expect(feed.entries.map(entry => entry.title)).toEqual(['Day 2', 'Day 3']);
+  });
+
+  it('rejects excessive undated entry counts inside the parser isolate', async () => {
     process.env.FEED_MAX_ENTRIES = '2';
     const items = [1, 2, 3]
       .map(index => `<item><title>${index}</title></item>`)

@@ -54,6 +54,14 @@ export const acquireFeedSource = async (feedUrl, requestState = {}) => {
       })
     });
   } catch (error) {
+    if (error?.code === 'FEED_PARSER_WORKER_FAILED') {
+      return createFetchOutcome(FETCH_OUTCOMES.TRANSIENT_FAILURE, {
+        request: outcome.request,
+        response: outcome.response,
+        policy: outcome.policy,
+        error: { type: FETCH_OUTCOMES.TRANSIENT_FAILURE, code: error.code, message: error.message }
+      });
+    }
     const type = isFeedTimeoutError(error)
       ? FETCH_OUTCOMES.TIMED_OUT
       : error?.code === 'FEED_INPUT_LIMIT_EXCEEDED'
