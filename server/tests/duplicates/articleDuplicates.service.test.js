@@ -4,12 +4,33 @@ import {
   DUPLICATE_ARTICLE_STATUS,
   findCanonicalDuplicateForArticle,
   markArticleAsDuplicate,
+  markDuplicateArticlesForUser,
   repairDuplicateCounts
 } from '../../services/duplicates/articleDuplicates.js';
 
 describe('articleDuplicates', () => {
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('refills the candidate limit after a prior match and never links to another duplicate', async () => {
+    const user = await db.User.create({ username: 'duplicate-batch' });
+    const userId = user.id;
+    const category = await db.Category.create({ userId, name: 'News' });
+    const feed = await db.Feed.create({ userId, categoryId: category.id, feedName: 'News', url: 'https://example.com/feed' });
+    const [canonical, other, first, second] = await db.Article.bulkCreate(
+      [[1, 0], [0, 1], [1, 0], [1, 0]].map((articleVector, index) => ({
+        userId, feedId: feed.id, title: 'News ' + index, url: 'https://example.com/' + index,
+        articleVector, embedding_model: 'test-model', publishedAt: new Date('2026-03-01')
+      }))
+    );
+    const query = vi.spyOn(db.sequelize, 'query');
+    const result = await markDuplicateArticlesForUser(userId, { afterId: other.id, limit: 2 });
+    expect(query.mock.calls.filter(([sql]) => typeof sql === 'string' && sql.includes('LATERAL'))).toHaveLength(1);
+    expect(result.duplicates).toEqual([first, second].map(row => ({
+      articleId: row.id, duplicateOfArticleId: canonical.id, similarity: 1
+    })));
+    expect((await canonical.reload()).duplicateCount).toBe(2);
   });
 
   it('rejects articles without an id or usable vector before querying candidates', async () => {

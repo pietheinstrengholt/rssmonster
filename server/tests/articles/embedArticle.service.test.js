@@ -1,10 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+const getEmbeddingInfo = vi.fn();
 const embedTextsMock = vi.fn();
 const recordProcessingFailureMock = vi.fn();
 
 vi.mock('../../services/embeddings/embeddingService.js', () => ({
   DEFAULT_EMBEDDING_MODEL: 'text-embedding-3-small',
+  getEmbeddingInfo,
   embedTexts: embedTextsMock
 }));
 
@@ -23,6 +25,25 @@ describe('embedArticle token limit guard', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+  });
+
+  it.each([true, false])('maps eligible rows in order with independent batch success=%s', async success => {
+    const { embedArticleBatch, buildArticleEventEmbeddingText } = await import('../../services/articles/embedArticle.js');
+    const articles = ['first', 'short', 'second', 'third'].map(title => ({
+      title: title === 'short' ? title : title.repeat(30), update: vi.fn()
+    }));
+    getEmbeddingInfo.mockResolvedValue({ supportsIndependentInputs: true, maxBatchSize: 2 });
+    const result = (...embeddings) => ({ model: 'model', embeddings });
+    if (success) embedTextsMock.mockResolvedValueOnce(result([1], [2]));
+    else embedTextsMock.mockRejectedValueOnce(new Error('batch failed'))
+      .mockResolvedValueOnce(result([1])).mockResolvedValueOnce(result([2]));
+    embedTextsMock.mockResolvedValueOnce(result([3]));
+
+    const vectors = await embedArticleBatch(articles);
+    expect(embedTextsMock.mock.calls[0]).toEqual([[articles[0], articles[2]].map(buildArticleEventEmbeddingText), { independent: true }]);
+    expect(vectors.map(row => row?.eventVector)).toEqual([[1], undefined, [2], [3]]);
+    expect(articles[1].update).not.toHaveBeenCalled();
+    expect(articles[2].update).toHaveBeenCalledWith({ articleVector: [2], embedding_model: 'model' });
   });
 
   it.each([

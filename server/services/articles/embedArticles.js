@@ -3,7 +3,7 @@ import { isInferenceConfigured } from '../inference/configuration.js';
 // services/articles/embedArticles.js
 import db from '../../models/index.js';
 import { Op } from 'sequelize';
-import embedArticle from './embedArticle.js';
+import { embedArticleBatch } from './embedArticle.js';
 import { unfilteredCanonicalArticleWhere } from '../duplicates/articleDuplicates.js';
 import { shouldSkipArticleEmbeddings } from '../../config/intelligentFeatures.js';
 
@@ -12,7 +12,7 @@ import { shouldSkipArticleEmbeddings } from '../../config/intelligentFeatures.js
  *
  * Responsibilities:
  * 1) Scan a user's articles in batches.
- * 2) Call `embedArticle` for each row.
+ * 2) Embed eligible rows in bounded batches.
  * 3) Report summary counters (scanned/reused/embedded/skipped).
  *
  * This module orchestrates batch processing only; persistence is delegated to
@@ -109,19 +109,13 @@ async function embedArticlesOperation(userId, options = {}) {
     // Stops collecting values when articles is empty.
     if (!articles.length) break;
 
-    // Processes each articles entry in turn.
-    for (const article of articles) {
-      scannedCount++;
-      lastId = article.id;
-
-      // `embedArticle` handles both reuse checks and persistence.
-      const vectors = await embedArticle(article, {
-        persist: true,
-        ...(options.processingContext
-          ? { processingContext: options.processingContext }
-          : {})
-      });
-
+    const results = await embedArticleBatch(articles, {
+      persist: true,
+      ...(options.processingContext ? { processingContext: options.processingContext } : {})
+    });
+    lastId = articles.at(-1).id;
+    scannedCount += articles.length;
+    for (const vectors of results) {
       // Handles the case where event vector is unavailable.
       if (!vectors?.eventVector) {
         skippedCount++;

@@ -21,6 +21,7 @@ export const createEmbeddingsRouter = ({
     const cancellation = createRequestCancellation(req, res);
     try {
       const result = await service.embed(req.body?.texts, {
+        independent: req.body?.independent === true,
         requestId: req.inferenceRequestId,
         signal: cancellation.signal,
         operation: 'embeddings'

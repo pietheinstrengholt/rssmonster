@@ -76,6 +76,7 @@ export const createEmbeddingService = ({
   const embed = async (texts, {
     signal,
     requestId,
+    independent = false,
     operation = 'embeddings'
   } = {}) => {
     validateTexts(texts);
@@ -95,7 +96,18 @@ export const createEmbeddingService = ({
           `[INFERENCE DEBUG] calling embedding provider=${metadata.provider} count=${texts.length}`
         );
       }
-      const providerOperation = () => selectedProvider.embed(texts);
+      // Padding mixed-length inputs can change Qwen vectors. Article batches
+      // share transport and queue admission while retaining single-input math.
+      const providerOperation = async () => {
+        if (!independent || texts.length === 1) return selectedProvider.embed(texts);
+        const vectors = [];
+        for (const text of texts) {
+          signal?.throwIfAborted();
+          const [vector] = await selectedProvider.embed([text]);
+          vectors.push(vector);
+        }
+        return vectors;
+      };
       return config.provider === 'local'
         ? runLocalInference(providerOperation, {
             priority: LOCAL_INFERENCE_PRIORITIES.embedding,
@@ -129,6 +141,7 @@ export const createEmbeddingService = ({
       model: metadata.modelId,
       dimensions: metadata.dimensions,
       maxBatchSize,
+      supportsIndependentInputs: true,
       loaded: selectedProvider.isLoaded(),
       ...(metadata.task ? { task: metadata.task } : {})
     };

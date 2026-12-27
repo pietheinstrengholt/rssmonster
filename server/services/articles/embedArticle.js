@@ -1,7 +1,7 @@
 import { getInferenceEnvironment } from '../inference/runtimeConfiguration.js';
 import { isInferenceConfigured } from '../inference/configuration.js';
 // services/articles/embedArticle.js
-import { embedTexts } from '../embeddings/embeddingService.js';
+import { embedTexts, getEmbeddingInfo } from '../embeddings/embeddingService.js';
 import { LEGACY_EMBEDDING_MODEL } from '../embeddings/legacyEmbeddingMetadata.js';
 import { shouldSkipArticleEmbeddings } from '../../config/intelligentFeatures.js';
 import { recordProcessingFailure } from '../observability/processingFailures.js';
@@ -240,17 +240,9 @@ function isArticleInstance(record) {
 export async function embedArticle(articleOrInput, options = {}) {
   if (shouldSkipArticleEmbeddings(await getInferenceEnvironment()) || !await isInferenceConfigured()) return null;
 
-  // `persist=true` means this function owns writing vectors to the Article row.
-  const { allowShortEventText = false, persist = true } = options;
+  const { allowShortEventText = false } = options;
   // Selects the article based on whether article or input is article instance.
   const article = isArticleInstance(articleOrInput) ? articleOrInput : null;
-
-  // Selects the title based on whether article is available.
-  const title = article ? article.title : articleOrInput?.title;
-  // Selects the description based on whether article is available.
-  const description = article ? article.description : articleOrInput?.description;
-  // Selects the content text based on whether article is available.
-  const contentText = article ? article.contentText : articleOrInput?.contentText;
 
   // Returns early when article is available and has article vector succeeds.
   if (article && hasArticleVector(article)) {
@@ -263,17 +255,24 @@ export async function embedArticle(articleOrInput, options = {}) {
   }
 
   // Builds the article event embedding text while performing embed article.
-  const eventText = buildArticleEventEmbeddingText({ title, description, contentText });
+  const eventText = buildArticleEventEmbeddingText(articleOrInput);
 
   // Returns no result when event text is unavailable or allow short event text is unavailable and event text count is below min event length.
   if (!eventText || (!allowShortEventText && eventText.length < MIN_EVENT_LENGTH)) {
     return null;
   }
 
+  return embedPrepared(articleOrInput, eventText, options);
+}
+
+async function embedPrepared(articleOrInput, eventText, options, response, index = 0) {
+  const article = isArticleInstance(articleOrInput) ? articleOrInput : null;
+  // `persist=true` means this function owns writing vectors to the Article row.
+  const { persist = true } = options;
   try {
-    const response = await embedTexts([eventText]);
-    const eventVector = response.embeddings[0] || null;
-    const embeddingModel = response.model;
+    const result = response ?? await embedTexts([eventText]);
+    const eventVector = result.embeddings[response ? index : 0] || null;
+    const embeddingModel = result.model;
 
     // Handles the case where article is available and persist is available and event vector is available.
     if (article && persist && eventVector) {
@@ -322,6 +321,35 @@ export async function embedArticle(articleOrInput, options = {}) {
     }
     return null;
   }
+}
+
+// Only use independent batches when the inference service guarantees singleton semantics.
+export async function embedArticleBatch(articles, options = {}) {
+  const results = Array(articles.length).fill(null);
+  const pending = [];
+  for (const [index, article] of articles.entries()) {
+    if (hasArticleVector(article)) {
+      results[index] = await embedArticle(article, options);
+      continue;
+    }
+    const text = buildArticleEventEmbeddingText(article);
+    if (isArticleEventEmbeddingTextUsable(text)) pending.push({ index, text });
+  }
+
+  const info = pending.length > 1 ? await getEmbeddingInfo().catch(() => null) : null;
+  const size = info?.supportsIndependentInputs && Number.isSafeInteger(info.maxBatchSize) && info.maxBatchSize > 0
+    ? Math.min(info.maxBatchSize, 8) : 1;
+  for (let offset = 0; offset < pending.length; offset += size) {
+    const batch = pending.slice(offset, offset + size);
+    // Fall back to the existing per-Article error handling if a batch fails.
+    const response = batch.length > 1
+      ? await embedTexts(batch.map(item => item.text), { independent: true }).catch(() => null)
+      : null;
+    for (const [position, { index, text }] of batch.entries()) {
+      results[index] = await embedPrepared(articles[index], text, options, response, position);
+    }
+  }
+  return results;
 }
 
 export default embedArticle;

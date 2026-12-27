@@ -2,7 +2,8 @@ import { requestInferenceJson, requestInferenceStream } from '../../inference/in
 
 // This adapter knows only the RSSMonster inference HTTP contract, never model providers.
 export const createInferenceProvider = ({ json = requestInferenceJson, stream = requestInferenceStream } = {}) => ({
-  embedTexts: (texts, options = {}) => json('/api/embeddings', { texts }, { ...options, circuitKey: 'embeddings' }),
+  embedTexts: (texts, { independent, ...options } = {}) => json('/api/embeddings',
+    independent ? { texts, independent } : { texts }, { ...options, circuitKey: 'embeddings' }),
   getEmbeddingInfo: (options = {}) => json('/api/embeddings/info', undefined, {
     ...options, circuitKey: 'embeddings', method: 'GET'
   }),

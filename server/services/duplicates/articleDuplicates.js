@@ -37,24 +37,63 @@ function duplicateCandidateWindow(article) {
   };
 }
 
+const DUPLICATE_BATCH_SIZE = 32;
+
+function canCompare(article) {
+  return article?.id && hasEmbeddingModel(article.embedding_model) &&
+    Array.isArray(article.articleVector) && article.articleVector.length > 0;
+}
+
+// Fetch each overlapping vector once. Earlier rows in this batch may become
+// duplicates, so reserve enough candidates to refill each ordered window.
+async function loadDuplicateCandidates(articles, limit) {
+  const targets = articles.filter(canCompare).map(article => {
+    const [start, end] = duplicateCandidateWindow(article)[Op.between];
+    return { id: article.id, model: article.embedding_model, start_at: start, end_at: end };
+  });
+  const byArticle = new Map(targets.map(({ id }) => [id, []]));
+  if (!targets.length) return byArticle;
+
+  const candidates = await sequelize.query(`
+    SELECT a.id, a."articleVector", a.embedding_model, matches.targets
+    FROM (
+      SELECT candidate.id, array_agg(t.id) AS targets
+      FROM jsonb_to_recordset($targets::jsonb)
+        AS t(id integer, model text, start_at timestamptz, end_at timestamptz)
+      CROSS JOIN LATERAL (
+        SELECT id FROM articles
+        WHERE "userId" = $userId AND embedding_model = t.model AND id < t.id
+          AND "duplicateOfArticleId" IS NULL AND "filteredInd" = false
+          AND "articleVector" IS NOT NULL AND "publishedAt" BETWEEN t.start_at AND t.end_at
+        ORDER BY "publishedAt" DESC, id DESC
+        LIMIT $candidateLimit
+      ) candidate
+      GROUP BY candidate.id
+    ) matches JOIN articles a ON a.id = matches.id
+    ORDER BY a."publishedAt" DESC, a.id DESC
+  `, {
+    model: Article,
+    bind: {
+      targets: JSON.stringify(targets),
+      userId: articles[0].userId,
+      candidateLimit: limit + targets.length - 1
+    }
+  });
+  for (const candidate of candidates) {
+    for (const id of candidate.get('targets')) byArticle.get(id).push(candidate);
+  }
+  return byArticle;
+}
+
 // This function finds the strongest canonical article matching a candidate duplicate.
 export async function findCanonicalDuplicateForArticle(article, options = {}) {
-  // Resolves the threshold that governs finding canonical duplicate for article.
-  const threshold = options.threshold ?? DUPLICATE_SIMILARITY_THRESHOLD;
-
-  // Returns no result when id is unavailable or article article vector is not an array or article article vector is empty.
-  if (!hasEmbeddingModel(article?.embedding_model) || !article?.id || !Array.isArray(article.articleVector) || !article.articleVector.length) {
-    return null;
-  }
-
-  // Loads the candidates needed while finding canonical duplicate for article.
+  if (!canCompare(article)) return null;
   const candidates = await Article.findAll({
     where: {
       userId: article.userId,
       embedding_model: article.embedding_model,
       id: { [Op.lt]: article.id },
       ...unfilteredCanonicalArticleWhere(),
-      filteredInd: false,
       articleVector: { [Op.ne]: null },
       publishedAt: duplicateCandidateWindow(article)
     },
@@ -62,7 +101,11 @@ export async function findCanonicalDuplicateForArticle(article, options = {}) {
     order: [['publishedAt', 'DESC'], ['id', 'DESC']],
     limit: options.limit || 300
   });
+  return strongestDuplicate(article, candidates, options);
+}
 
+function strongestDuplicate(article, candidates, options) {
+  const threshold = options.threshold ?? DUPLICATE_SIMILARITY_THRESHOLD;
   let best = null;
 
   // Processes each candidates entry in turn.
@@ -200,20 +243,26 @@ export async function markDuplicateArticlesForUser(userId, options = {}) {
   // Collects the duplicates while performing mark duplicate articles for user.
   const duplicates = [];
 
-  // Processes each articles entry in turn.
-  for (const article of articles) {
-    // Finds the canonical duplicate for article while performing mark duplicate articles for user.
-    const match = await findCanonicalDuplicateForArticle(article, options);
-    // Skips the current entry when id is unavailable.
-    if (!match?.article?.id) continue;
+  const limit = options.limit || 300;
+  for (let offset = 0; offset < articles.length; offset += DUPLICATE_BATCH_SIZE) {
+    const batch = articles.slice(offset, offset + DUPLICATE_BATCH_SIZE);
+    const candidates = await loadDuplicateCandidates(batch, limit);
+    const removed = new Set();
+    for (const article of batch) {
+      const eligible = candidates.get(article.id)?.filter(row => !removed.has(row.id));
+      if (!eligible?.length) continue;
+      const match = strongestDuplicate(article, eligible.slice(0, limit), options);
+      if (!match) continue;
 
-    await markArticleAsDuplicate(article, match.article, options);
-    duplicateCount++;
-    duplicates.push({
-      articleId: article.id,
-      duplicateOfArticleId: match.article.id,
-      similarity: Number(match.similarity.toFixed(6))
-    });
+      await markArticleAsDuplicate(article, match.article, options);
+      removed.add(article.id);
+      duplicateCount++;
+      duplicates.push({
+        articleId: article.id,
+        duplicateOfArticleId: match.article.id,
+        similarity: Number(match.similarity.toFixed(6))
+      });
+    }
   }
 
   return {

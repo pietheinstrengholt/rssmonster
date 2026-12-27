@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocked = vi.hoisted(() => ({
   articleFindAll: vi.fn(),
-  embedArticle: vi.fn()
+  embedArticleBatch: vi.fn()
 }));
 
 vi.mock('../../models/index.js', async importOriginal => ({
@@ -19,13 +19,13 @@ vi.mock('../../models/index.js', async importOriginal => ({
 }));
 
 vi.mock('../../services/articles/embedArticle.js', () => ({
-  default: mocked.embedArticle
+  embedArticleBatch: mocked.embedArticleBatch
 }));
 
 describe('embedArticles', () => {
   beforeEach(() => {
     mocked.articleFindAll.mockReset();
-    mocked.embedArticle.mockReset();
+    mocked.embedArticleBatch.mockReset();
     vi.stubEnv('SKIP_ARTICLE_EMBEDDINGS', 'false');
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -42,7 +42,7 @@ describe('embedArticles', () => {
       skippedCount: 0
     });
     expect(mocked.articleFindAll).not.toHaveBeenCalled();
-    expect(mocked.embedArticle).not.toHaveBeenCalled();
+    expect(mocked.embedArticleBatch).not.toHaveBeenCalled();
   });
 
   it('selects a newly created active article from a feed that allows embeddings', async () => {
@@ -55,10 +55,10 @@ describe('embedArticles', () => {
     mocked.articleFindAll
       .mockResolvedValueOnce([article])
       .mockResolvedValueOnce([]);
-    mocked.embedArticle.mockResolvedValue({
+    mocked.embedArticleBatch.mockResolvedValue([{
       eventVector: [0.1, 0.2, 0.3],
       reused: false
-    });
+    }]);
 
     const { embedArticles } = await import('../../services/articles/embedArticles.js');
     const summary = await embedArticles(42, { batchSize: 10 });
@@ -80,7 +80,7 @@ describe('embedArticles', () => {
         }
       }]
     }));
-    expect(mocked.embedArticle).toHaveBeenCalledWith(article, { persist: true });
+    expect(mocked.embedArticleBatch).toHaveBeenCalledWith([article], { persist: true });
     expect(summary).toMatchObject({
       userId: 42,
       scannedCount: 1,
@@ -179,9 +179,7 @@ describe('embedArticles', () => {
     mocked.articleFindAll
       .mockResolvedValueOnce([skippedArticle, reusedArticle])
       .mockResolvedValueOnce([]);
-    mocked.embedArticle
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({ eventVector: [0.2], reused: true });
+    mocked.embedArticleBatch.mockResolvedValueOnce([null, { eventVector: [0.2], reused: true }]);
 
     const { embedArticles } = await import('../../services/articles/embedArticles.js');
     const summary = await embedArticles(42, { batchSize: 2 });

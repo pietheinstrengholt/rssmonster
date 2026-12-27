@@ -181,9 +181,21 @@ describe('inference app', () => {
       model: 'onnx-community/Qwen3-Embedding-0.6B-ONNX',
       dimensions: 1024,
       maxBatchSize: 8,
+      supportsIndependentInputs: true,
       loaded: false
     });
     expect(provider.embed).not.toHaveBeenCalled();
+  });
+
+  it('keeps independent batch inputs unpadded and in order', async () => {
+    const provider = createProvider();
+    provider.embed.mockResolvedValueOnce([[1]]).mockResolvedValueOnce([[2]]);
+    const response = await request(createApp({ provider }))
+      .post('/api/embeddings')
+      .send({ texts: ['first', 'second'], independent: true });
+
+    expect(provider.embed.mock.calls).toEqual([[['first']], [['second']]]);
+    expect(response.body.embeddings).toEqual([[1], [2]]);
   });
 
   it('returns embeddings from the shared provider', async () => {
