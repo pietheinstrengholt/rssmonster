@@ -10,6 +10,9 @@ async function jump(page, i) {
   await page.mouse.move(900, 600);
   await page.mouse.wheel(0, Math.ceil(target.y - 60));
   await page.waitForTimeout(300);
+  const destination = await row(page, i).boundingBox();
+  assert.ok(destination && destination.y < page.viewportSize().height && destination.y + destination.height > 0,
+    'The destination Article stays in view after the initial scroll');
 }
 const ids = list => list.map(a => a.id);
 

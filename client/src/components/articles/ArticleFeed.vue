@@ -49,6 +49,7 @@ import {
   articleFeedReadStateMethods
 } from './feed/readState.js';
 import {
+  cancelScrollReset,
   createArticleFeedVisibilityState,
   articleFeedVisibilityMethods,
   resolveVisibleArticles
@@ -383,14 +384,7 @@ export default {
     this.overviewStore.setCurrentSelectionNewArticleCount(0);
     window.removeEventListener("scroll", this.handleScroll);
     window.removeEventListener("keydown", this.handleGlobalShortcut);
-    if (this.scrollResetFrameId !== null) {
-      window.cancelAnimationFrame?.(this.scrollResetFrameId);
-      this.scrollResetFrameId = null;
-    }
-    if (this.scrollResetTimeoutId !== null) {
-      window.clearTimeout(this.scrollResetTimeoutId);
-      this.scrollResetTimeoutId = null;
-    }
+    cancelScrollReset(this);
     this.connectScrollContainer(null);
   },
 
@@ -427,13 +421,8 @@ export default {
         window.scrollTo({ top: 0, behavior: 'auto' });
       };
 
+      cancelScrollReset(this);
       resetScrollSurfaces();
-      if (this.scrollResetFrameId !== null) {
-        window.cancelAnimationFrame?.(this.scrollResetFrameId);
-      }
-      if (this.scrollResetTimeoutId !== null) {
-        window.clearTimeout(this.scrollResetTimeoutId);
-      }
 
       // iOS Safari may restore its scroll anchor after the toolbar and visual viewport finish
       // settling, which happens later than Vue's DOM update and the next paint frames.

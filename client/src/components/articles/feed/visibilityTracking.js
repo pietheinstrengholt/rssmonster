@@ -97,6 +97,17 @@ export function createArticleFeedVisibilityState() {
   };
 }
 
+export function cancelScrollReset(feed) {
+  if (feed.scrollResetFrameId !== null) {
+    window.cancelAnimationFrame?.(feed.scrollResetFrameId);
+    feed.scrollResetFrameId = null;
+  }
+  if (feed.scrollResetTimeoutId !== null) {
+    window.clearTimeout(feed.scrollResetTimeoutId);
+    feed.scrollResetTimeoutId = null;
+  }
+}
+
 function isScrollInput(event) {
   if (event.type === 'wheel') return event.deltaY > 0 && !event.ctrlKey;
   if (event.type === 'touchmove') return event.touches?.length === 1;
@@ -226,9 +237,15 @@ export const articleFeedVisibilityMethods = {
     }
 
     const selection = this.selectionStore.currentSelection;
-    if (!isScrollInput(event) || this.isReaderLayoutActive || !this.selectionStore.effectiveMarkAsReadOnScroll ||
+    const input = isScrollInput(event);
+    const pageKey = type === 'keydown' && target === document.body;
+    // Once the user scrolls, Safari's pending anchor corrections must yield,
+    // even in Reader or when automatic read marking is disabled.
+    if (input && (pageKey || this.scrollContainer?.contains(target))) cancelScrollReset(this);
+
+    if (!input || this.isReaderLayoutActive || !this.selectionStore.effectiveMarkAsReadOnScroll ||
       !['unread', 'briefing'].includes(selection.status) ||
-      !(this.$refs.articleLayout?.$el.contains(target) || (type === 'keydown' && target === document.body))) {
+      !(this.$refs.articleLayout?.$el.contains(target) || pageKey)) {
       this.scrollPass = null;
       return;
     }
