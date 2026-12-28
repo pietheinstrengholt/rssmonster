@@ -212,6 +212,12 @@ describe('App authentication form', () => {
     expect(submitButton.classes()).toContain('auth-submit');
   });
 
+  it('disables automatic capitalization for the username', async () => {
+    const wrapper = await mountAuthForm();
+
+    expect(wrapper.get('#username').attributes('autocapitalize')).toBe('none');
+  });
+
   it('submits login through the form when Enter is pressed in a login field', async () => {
     authApi.login.mockResolvedValueOnce({ message: 'Signed in.' });
     const wrapper = await mountAuthForm();

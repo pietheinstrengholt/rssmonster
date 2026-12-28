@@ -8,6 +8,7 @@
 <script>
 let nextDropdownId = 0;
 let activeDropdown = null;
+const enabledMenuClicks = new WeakSet();
 
 // This function closes the active menu when a pointer press starts outside it.
 const handleDocumentPointerDown = event => {
@@ -36,6 +37,7 @@ const activateDropdown = dropdown => {
   if (activeDropdown === dropdown) return;
 
   activeDropdown = dropdown;
+  dropdown.$refs.root.addEventListener('click', dropdown.captureMenuClick, true);
   document.addEventListener('pointerdown', handleDocumentPointerDown);
   document.addEventListener('keydown', handleDocumentKeydown);
   window.addEventListener('resize', handleViewportChange);
@@ -47,6 +49,7 @@ const deactivateDropdown = dropdown => {
   if (activeDropdown !== dropdown) return;
 
   activeDropdown = null;
+  dropdown.$refs.root.removeEventListener('click', dropdown.captureMenuClick, true);
   document.removeEventListener('pointerdown', handleDocumentPointerDown);
   document.removeEventListener('keydown', handleDocumentKeydown);
   window.removeEventListener('resize', handleViewportChange);
@@ -291,11 +294,14 @@ export default {
         this.focusMenuItem(keyActions[event.key]);
       }
     },
-    // This function closes after an enabled menu action has handled its selection.
-    handleMenuClick(event) {
+    // A pending action can disable its button before the click bubbles back to the menu.
+    captureMenuClick(event) {
       const item = event.target.closest('.app-dropdown__item, [role="menuitem"], [role="menuitemradio"]');
       if (!item || item.matches(':disabled, [aria-disabled="true"], .app-dropdown__item--disabled')) return;
-      this.close();
+      enabledMenuClicks.add(event);
+    },
+    handleMenuClick(event) {
+      if (enabledMenuClicks.delete(event)) this.close();
     }
   }
 };

@@ -193,6 +193,7 @@
         <div v-if="!isManualOrder || !categoryReordering" class="sidebar-category-list">
           <SidebarCategoryGroup
             v-for="category in visibleCategories"
+            :can-reorder-feeds="isManualOrder && !offlineReadingStore.readOnly"
             :key="category.id"
             :category="category"
             :selected-category-id="selectionStore.currentSelection.categoryId"

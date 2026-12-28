@@ -87,7 +87,7 @@ const loadCategoriesStructure = userId => Category.findAll({
     attributes: OVERVIEW_FEED_ATTRIBUTES,
     required: false
   }],
-  order: ['categoryOrder', 'name']
+  order: ['categoryOrder', 'name', [Feed, 'feedOrder', 'ASC NULLS LAST'], [Feed, 'id', 'ASC']]
 });
 
 // The Briefing list always groups Events, even while the ordinary list is ungrouped.
@@ -449,6 +449,46 @@ export const categoryUpdateOrder = async (req, res, _next) => {
   }
 };
 
+// A stale sidebar must not reorder a different set of subscriptions.
+export const feedUpdateOrder = async (req, res) => {
+  const userId = req.userData.userId;
+  if (!userId) return res.status(401).json({ error: 'Unauthorized: missing userId' });
+
+  const { categoryId, order } = req.body;
+  const validId = id => Number.isSafeInteger(id) && id > 0 && id <= 2147483647;
+  if (!validId(categoryId) || !Array.isArray(order) || !order.length ||
+      !order.every(validId) || new Set(order).size !== order.length) {
+    return res.status(400).json({ error: 'Invalid category or feed order' });
+  }
+
+  try {
+    const saved = await sequelize.transaction(async transaction => {
+      const feeds = await Feed.findAll({
+        attributes: ['id'],
+        where: { userId, categoryId },
+        order: [['id', 'ASC']],
+        transaction,
+        lock: transaction.LOCK.UPDATE
+      });
+      const ids = new Set(feeds.map(feed => feed.id));
+      if (ids.size !== order.length || !order.every(id => ids.has(id))) return false;
+
+      await sequelize.query(`
+        UPDATE feeds AS f SET "feedOrder" = position - 1
+        FROM unnest($1::integer[]) WITH ORDINALITY AS sorted(id, position)
+        WHERE f.id = sorted.id AND f."userId" = $2 AND f."categoryId" = $3
+          AND f."feedOrder" IS DISTINCT FROM position - 1
+      `, { bind: [order, userId, categoryId], transaction });
+      return true;
+    });
+    if (!saved) return res.status(409).json({ error: 'Feed list changed. Reload and try again.' });
+    return res.status(200).json('order updated');
+  } catch (error) {
+    console.error('Error in feedUpdateOrder:', error);
+    return res.status(500).json({ error: 'Unable to update feed order' });
+  }
+};
+
 // Moves a user-owned feed into a user-owned category.
 export const feedChangeCategory = async (req, res, _next) => {
   const userId = req.userData.userId;
@@ -489,7 +529,8 @@ export const feedChangeCategory = async (req, res, _next) => {
     }
 
     await feed.update({
-      categoryId: req.body.categoryId
+      categoryId: category.id,
+      ...(feed.categoryId !== category.id ? { feedOrder: null } : {})
     }, { where: { userId: userId } });
 
     return res.status(200).json(feed);
@@ -504,5 +545,6 @@ export default {
   getOverviewLite,
   getOverviewCounts,
   categoryUpdateOrder,
+  feedUpdateOrder,
   feedChangeCategory
 }

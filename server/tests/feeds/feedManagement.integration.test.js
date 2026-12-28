@@ -124,6 +124,45 @@ describe('shared feed-management integration', () => {
     ownedUserIds = [];
   });
 
+  it('persists only complete, owned Feed orders within a Category', async () => {
+    const user = trackUser(await createGreaderUser());
+    const other = trackUser(await createGreaderUser());
+    const auth = regularAuthHeaderFor(user);
+    const category = await createCategory(user);
+    const second = await createCategory(user, 'Other category');
+    const foreign = await createCategory(other);
+    const add = (owner, group, name) => Feed.create({
+      userId: owner.id, categoryId: group.id, feedName: name, url: `https://example.com/${name}`
+    });
+    const first = await add(user, category, 'z');
+    const next = await add(user, category, 'a');
+    const outside = await add(user, second, 'outside');
+    const hidden = await add(other, foreign, 'foreign');
+    const save = (order, categoryId = category.id) => request(app)
+      .post('/api/manager/feedorder').set('Authorization', auth).send({ categoryId, order });
+    const read = async () => {
+      const response = await request(app).get('/api/manager/overview-lite').set('Authorization', auth).expect(200);
+      return response.body.categories.find(item => item.id === category.id).feeds.map(feed => feed.id);
+    };
+
+    expect(await read()).toEqual([first.id, next.id]);
+    await save([next.id, first.id]).expect(200);
+    await first.update({ feedName: 'Renamed' });
+    expect(await read()).toEqual([next.id, first.id]);
+    await save([first.id, first.id]).expect(400);
+    await save([first.id]).expect(409);
+    await save([first.id, outside.id]).expect(409);
+    await save([first.id, hidden.id]).expect(409);
+    await save([hidden.id], foreign.id).expect(409);
+    expect((await hidden.reload()).feedOrder).toBeNull();
+    const added = await add(user, category, 'new');
+    expect(await read()).toEqual([next.id, first.id, added.id]);
+    await request(app).post('/api/manager/changecategory').set('Authorization', auth)
+      .send({ feedId: next.id, categoryId: second.id }).expect(200);
+    expect((await next.reload()).feedOrder).toBeNull();
+    expect(await read()).toEqual([first.id, added.id]);
+  });
+
   it('completes empty onboarding durably without creating subscriptions or categories', async () => {
     const user = trackUser(await createGreaderUser());
     const other = trackUser(await createGreaderUser());

@@ -68,7 +68,7 @@ const crawlDetailAttributes = [
   'id', 'status', 'errorCategory', 'errorCode', 'httpStatus', 'errorMessage',
   'requestedUrl', 'resolvedUrl', 'recoveryAttempted', 'recoverySucceeded',
   'attemptCount', 'attemptSummary', 'itemsFetched', 'articlesNew',
-  'articlesUpdated', 'articlesFiltered', 'articlesUnchanged', 'articlesDuplicate', 'durationMs',
+  'articlesUpdated', 'articlesFiltered', 'articlesUnchanged', 'articlesSkippedDeleted', 'articlesDuplicate', 'durationMs',
   'startedAt', 'completedAt'
 ];
 

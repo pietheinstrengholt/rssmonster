@@ -15,7 +15,7 @@ afterEach(() => {
   generate.mockReset();
 });
 
-const article = { text: 'Confidential source. '.repeat(30), categories: ['News'] };
+const article = { text: 'Confidential source. Another sentence. Final fact. '.repeat(12), categories: ['News'] };
 
 it.each([
   ['', 'empty'],
@@ -25,7 +25,7 @@ it.each([
   ['{"contentSummaryBullets":[]}', 'empty_array'],
   ['{"contentSummaryBullets":[null," "]}', 'filtered'],
   ['{"contentSummaryBullets":["unfinished', 'limit_incomplete']
-])('attributes empty local summaries without leaking content or retrying (%s)', async (text, reason) => {
+])('retries an empty local summary once and extracts facts without leaking content (%s)', async (text, reason) => {
   vi.stubEnv('GENERATION_PROVIDER', 'local');
   vi.stubEnv('CLASSIFICATION_PROVIDER', 'local');
   vi.stubEnv('INFERENCE_DEBUG', 'true');
@@ -36,8 +36,9 @@ it.each([
   const { createApp } = await import('../src/app.js');
   const response = await request(createApp()).post('/api/classifications/article').send(article);
   expect(response.status).toBe(200);
-  expect(response.body.contentSummaryBullets).toEqual([]);
-  expect(generate).toHaveBeenCalledTimes(1);
+  expect(response.body.contentSummaryBullets).toEqual(['Confidential source.', 'Another sentence.', 'Final fact.']);
+  expect(response.body.tags).toEqual([]);
+  expect(generate).toHaveBeenCalledTimes(2);
   const logs = JSON.stringify(log.mock.calls);
   expect(logs).toContain('outcome=' + reason);
   expect(logs).toContain('completionTokens=');
@@ -56,6 +57,7 @@ it('retains only complete facts from a capped local response and reports recover
   const { createApp } = await import('../src/app.js');
   const response = await request(createApp()).post('/api/classifications/article').send(article);
   expect(response.body.contentSummaryBullets).toEqual(['One, two', 'A "quote"', 'Three']);
+  expect(generate).toHaveBeenCalledTimes(1);
   expect(JSON.stringify(log.mock.calls)).toContain('parse=recovered');
 });
 
@@ -118,9 +120,14 @@ it('counts summary outcomes from HTTP requests even when debug logging is off', 
     generate.mockResolvedValue({ text: 'not JSON', completionTokens: 11 });
     await request(createApp()).post('/api/classifications/article').send(article).expect(200);
     vi.advanceTimersByTime(60000);
-    expect(logger.log.mock.lastCall[1].summaries).toMatchObject({ malformed: { count: 1, completionTokens: 11 } });
+    expect(logger.log.mock.lastCall[1].summaries).toMatchObject({ malformed: { count: 2, completionTokens: 22 } });
+    expect(logger.log.mock.lastCall[1].articleGeneration).toEqual({ retries: 1, fallbacks: 1, incomplete: 0 });
     vi.advanceTimersByTime(60000);
     expect(logger.log.mock.lastCall[1].summaries).toEqual({});
+    expect(logger.log.mock.lastCall[1].articleGeneration).toEqual({ retries: 0, fallbacks: 0, incomplete: 0 });
+    await request(createApp()).post('/api/classifications/article').send({ text: '!'.repeat(500) }).expect(200);
+    vi.advanceTimersByTime(60000);
+    expect(logger.log.mock.lastCall[1].articleGeneration).toEqual({ retries: 1, fallbacks: 1, incomplete: 1 });
   } finally {
     stop();
     vi.useRealTimers();

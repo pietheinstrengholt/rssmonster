@@ -13,7 +13,8 @@ import {
   findFeedByUrlAlias,
   registerFeedUrlAliases
 } from './feedUrlAliases.js';
-import { isSuccessfulFetchOutcome } from './http/contracts.js';
+import { isFeedTimeoutError } from './executionDeadline.js';
+import { FETCH_OUTCOMES, isSuccessfulFetchOutcome } from './http/contracts.js';
 import {
   calculateIntervalChangeNextFetchAt,
   deterministicJitterMs
@@ -117,8 +118,24 @@ const discoveryAliasCandidates = ({
 };
 
 // Distinguishes a healthy webpage response from transport and malformed-feed failures.
-const htmlPageDiscoveryError = (observedOutcomes, parseFailures) => {
+const discoveryFailure = (observedOutcomes, parseFailures, requireDirectFeed, error) => {
   const primaryOutcome = observedOutcomes[0];
+  const upstreamStatus = primaryOutcome?.response?.status;
+  const details = { upstreamStatus };
+  if (primaryOutcome?.type === FETCH_OUTCOMES.TIMED_OUT || isFeedTimeoutError(error)) {
+    return new FeedManagementError('FEED_DISCOVERY_TIMEOUT', 'Feed discovery timed out.', details);
+  }
+  if (primaryOutcome?.botProtection) {
+    return new FeedManagementError('FEED_BOT_PROTECTION',
+      `The publisher returned a bot protection challenge (HTTP ${upstreamStatus}).`, details);
+  }
+  if (requireDirectFeed && upstreamStatus >= 400 && upstreamStatus <= 599) {
+    if (primaryOutcome.type === FETCH_OUTCOMES.TRANSIENT_FAILURE || upstreamStatus === 503) {
+      return new FeedManagementError('FEED_TEMPORARILY_UNAVAILABLE',
+        `The publisher is temporarily unavailable (HTTP ${upstreamStatus}).`, details);
+    }
+    return new FeedManagementError('FEED_HTTP_ERROR', `The publisher returned HTTP ${upstreamStatus}.`, details);
+  }
   const primaryContentType = String(
     primaryOutcome?.response?.headers?.['content-type'] || ''
   );
@@ -136,12 +153,13 @@ const htmlPageDiscoveryError = (observedOutcomes, parseFailures) => {
     return new FeedManagementError(
       'NON_FEED_CONTENT',
       'The URL returned HTML but not a valid RSS or Atom feed',
-      { pageUrl: primaryOutcome.response?.url || null }
+      { pageUrl: primaryOutcome.response?.url || null, upstreamStatus }
     );
   }
   return new FeedManagementError(
     'DISCOVERY_FAILED',
-    'Unable to discover a valid RSS or Atom feed'
+    'Unable to discover a valid RSS or Atom feed',
+    details
   );
 };
 
@@ -392,7 +410,7 @@ export const renameFeedCategory = async ({
   }
 
   await Feed.update(
-    { categoryId: destination.id },
+    { categoryId: destination.id, feedOrder: null },
     {
       where: { userId, categoryId: source.id },
       transaction
@@ -435,7 +453,7 @@ export const disableFeedCategories = async ({ userId, categoryNames }) =>
     // Transforms source values into the category id required while performing disable feed categories.
     const categoryIds = removable.map(category => category.id);
     await Feed.update(
-      { categoryId: defaultCategory.id },
+      { categoryId: defaultCategory.id, feedOrder: null },
       {
         where: { userId, categoryId: { [Op.in]: categoryIds } },
         transaction
@@ -524,7 +542,8 @@ export const discoverFeedSubscription = async ({
     const denied = observedOutcomes.find(outcome => [401, 403].includes(outcome.response?.status));
     if (denied) throw new FeedManagementError(
       denied.response.status === 401 ? 'FEED_AUTHENTICATION_FAILED' : 'FEED_ACCESS_DENIED',
-      denied.response.status === 401 ? 'Authentication failed. Check the username and password.' : 'Access to this feed was denied.'
+      denied.response.status === 401 ? 'Authentication failed. Check the username and password.' : 'Access to this feed was denied.',
+      { upstreamStatus: denied.response.status }
     );
   };
   try {
@@ -533,6 +552,7 @@ export const discoverFeedSubscription = async ({
       undefined,
       {
         includeParsedFeed: true,
+        inspectChallenge: requireDirectFeed && !requestAuthentication,
         ...(requestAuthentication ? { authentication: requestAuthentication } : {}),
         userId,
         // Retains redirect evidence from the input request and accepted feed.
@@ -545,11 +565,11 @@ export const discoverFeedSubscription = async ({
   } catch (error) {
     if (error?.code === 'FEED_AUTHENTICATION_ORIGIN_CHANGED') throw new FeedManagementError(error.code, error.message);
     authenticationFailure();
-    throw htmlPageDiscoveryError(observedOutcomes, parseFailures);
+    throw discoveryFailure(observedOutcomes, parseFailures, requireDirectFeed, error);
   }
 
   if (requireDirectFeed && !requestAuthentication) {
-    const directInputError = htmlPageDiscoveryError(observedOutcomes, parseFailures);
+    const directInputError = discoveryFailure(observedOutcomes, parseFailures, requireDirectFeed);
     if (directInputError.code === 'NON_FEED_CONTENT') throw directInputError;
   }
 
@@ -559,7 +579,7 @@ export const discoverFeedSubscription = async ({
     throw new FeedManagementError(
       'CLOUDFLARE_BLOCKED',
       'Feed discovery was blocked by Cloudflare',
-      { feedUrl: discoveryResult.url }
+      { feedUrl: discoveryResult.url, upstreamStatus: observedOutcomes[0]?.response?.status }
     );
   }
 
@@ -570,7 +590,7 @@ export const discoverFeedSubscription = async ({
   // Rejects processing when discovered url is unavailable.
   if (!discoveredUrl) {
     authenticationFailure();
-    throw htmlPageDiscoveryError(observedOutcomes, parseFailures);
+    throw discoveryFailure(observedOutcomes, parseFailures, requireDirectFeed);
   }
 
   // Normalizes the feed url before performing discover feed subscription.
@@ -787,7 +807,7 @@ export const updateFeedSubscription = async ({
     // Selects the result based on whether target category is available.
     await feed.update({
       ...normalizedUpdates,
-      ...(targetCategory ? { categoryId: targetCategory.id } : {})
+      ...(targetCategory && targetCategory.id !== feed.categoryId ? { categoryId: targetCategory.id, feedOrder: null } : {})
     }, { transaction, logging: false });
 
     return feed;
@@ -846,7 +866,7 @@ export const addFeedSubscription = async ({
     }
   }
 
-  // OPML already supplies the subscription metadata and must remain importable while offline.
+  // Manual subscriptions and imports provide metadata without requiring another discovery request.
   const discovery = skipDiscovery
     ? importedFeedSubscription(inputUrl)
     : await discoverFeedSubscription({ userId, inputUrl, authentication: authenticationValues });

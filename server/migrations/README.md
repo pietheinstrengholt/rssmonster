@@ -6,8 +6,8 @@ Use a **new, dedicated PostgreSQL 18 database** with an empty public schema. No 
 
 From server, set DB_DIALECT=postgres, DB_HOSTNAME, DB_DATABASE, DB_USERNAME and DB_PASSWORD privately. DB_PORT defaults to 5432. The migration role needs to connect, use and create objects in public and own the application objects it changes. The PostgreSQL installation must provide `pg_trgm`. The database owner can enable it on the pinned image without cluster administrator rights. On managed databases, allow the extension or have the administrator enable it in `public` first.
 
-- `npm run db:status -- --json` takes the same lock as startup and uses a read-only transaction. An empty database reports zero applied and seven pending. An incompatible target exits with status 1.
-- `npm run db` applies pending SQL and its ledger entries in one transaction. The first install creates seven entries through `0007-overview-revision.mjs`. Each account gets a persistent UUID binding browser sessions and offline data to that account. Existing sessions without this claim must sign in again. A second run validates the catalog and leaves rows and timestamps unchanged.
+- `npm run db:status -- --json` takes the same lock as startup and uses a read-only transaction. An empty database reports zero applied and eight pending. An incompatible target exits with status 1.
+- `npm run db` applies pending SQL and its ledger entries in one transaction. The first install creates nine entries through `0009-deleted-articles.mjs`. Each account gets a persistent UUID binding browser sessions and offline data to that account. Existing sessions without this claim must sign in again. A second run validates the catalog and leaves rows and timestamps unchanged.
 - `npm run seed:island-taxonomy` is optional. Bootstrap does not create users, secrets or official sources.
 
 Use the RSSMonster runner exclusively. Sequelize CLI migration commands create their own metadata. Do not initialize a 3.0 installation with model sync.
@@ -67,9 +67,13 @@ preferences. The migration initializes existing accounts and a trigger initializ
 Apply the migration before starting the updated server. When adding count inputs,
 include their invalidation in a new migration and test the overview after a write.
 
+[0008](0008-feed-order.mjs) adds a nullable position within each Category. Existing Feeds keep a null position and are listed by ID until manually ordered.
+
+[0009](0009-deleted-articles.mjs) records the identity of manually deleted Articles in `deleted_articles` and adds `articlesSkippedDeleted` to Crawl runs and per-Feed results. Previously removed Articles cannot be backfilled from the Articles table.
+
 The integration suite pins the three baseline SQL checksums. The candidate script tests
 a future migration in a private copy of the runner after seeding. It checks one
 pending migration, applies it, runs it again and verifies the final status.
 The test-only file never enters the release directory.
 
-For a new forward migration, append the next four-digit numbered .mjs file exporting a constant named sql. The next available number is `0008`. Keep the SQL transactional and independent of runtime models. Do not put transaction commands in migrations. Add fresh-install and upgrade coverage before distribution.
+For a new forward migration, append the next four-digit numbered .mjs file exporting a constant named sql. The next available number is `0010`. Keep the SQL transactional and independent of runtime models. Do not put transaction commands in migrations. Add fresh-install and upgrade coverage before distribution.

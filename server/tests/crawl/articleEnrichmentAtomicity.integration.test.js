@@ -86,6 +86,49 @@ describe('article enrichment transaction atomicity', () => {
     });
   });
 
+  it.each([
+    [493, 538, false, false, true],
+    [499, 500, false, true, true],
+    [499, 500, true, false, true],
+    [499, 500, true, true, false],
+    [499, 499, false, false, false],
+    [500, 530, false, false, false]
+  ])('handles %i to %i characters with summary=%s and publisher Tags=%s', async (before, after, summary, tagged, expected) => {
+    const categories = tagged ? ['Publisher'] : [];
+    const data = articleData(uniqueName('crossing'), {
+      aiAnalysisStatus: 'complete', contentText: 'a'.repeat(before), categories
+    });
+    const { article } = await saveArticle(feed, data, {
+      ...analysis, contentSummaryBullets: summary ? ['Existing summary'] : []
+    }, actionResult);
+    const clock = new Date('2026-08-28T12:00:00Z');
+    const retained = { status: 'read', readAt: clock, savedInd: 1, savedAt: clock, openedOriginalCount: 2 };
+    await article.update({ ...retained, aiAnalysisCompletedAt: clock });
+    const where = { articleId: article.id, userId: feed.userId };
+    await Tag.create({ ...where, tagType: 'manual', name: 'manual' });
+    const revised = { ...data, contentText: 'b'.repeat(after), contentTextHash: 'revised-text',
+      contentOriginal: '<p>Revised</p>', contentHtml: '<p>Revised</p>', contentSourceHash: 'revised-source' };
+    await revise(feed, article, revised);
+    await article.reload();
+    expect(article).toMatchObject({ ...retained, aiAnalysisStatus: expected ? 'pending' : 'complete',
+      aiAnalysisCompletedAt: expected ? null : clock });
+    expect(await ProcessingJob.count({ where })).toBe(expected ? 1 : 0);
+    if (!expected) return;
+    const job = await ProcessingJob.findOne({ where });
+    expect(job.payload.expectedContentTextHash).toBe(revised.contentTextHash);
+    mocked.analyzeArticleContent.mockResolvedValue({ ...analysis, contentSummaryBullets: ['Revised fact'],
+      tags: tagged ? [] : ['generated'] });
+    await expect(handleArticleEnrichmentJob(job)).resolves.toMatchObject({ status: 'completed' });
+    await article.reload();
+    expect(article).toMatchObject({ ...retained, aiAnalysisStatus: 'complete', contentSummaryBullets: ['Revised fact'],
+      aiAnalysisProvenance: { contentTextHash: revised.contentTextHash } });
+    const tags = await Tag.findAll({ where });
+    expect(tags.map(tag => tag.name)).toEqual(expect.arrayContaining(['manual', tagged ? 'publisher' : 'generated']));
+    await revise(feed, article, { ...revised, title: 'Ordinary correction' });
+    expect(await ProcessingJob.count({ where })).toBe(1);
+    expect((await article.reload()).aiAnalysisStatus).toBe('complete');
+  });
+
   it.each(['rule', 'feed'])('preserves completed analysis through revisions with overlapping %s tags', async tagType => {
     const suffix = uniqueName(tagType);
     const data = articleData(suffix, { categories: ['Provider', 'OpenAI'] });
@@ -170,6 +213,15 @@ describe('article enrichment transaction atomicity', () => {
       contentSummaryBullets: ['Previously analyzed fact'], qualityScore: 70,
       toneScore: 70, advertisementScore: 70 });
     expect(await Tag.count({ where: { articleId: article.id, tagType: 'inferred', name: 'inferred-topic' } })).toBe(1);
+    expect(await ProcessingJob.count({ where: { articleId: article.id } })).toBe(0);
+  });
+
+  it('keeps completed scoring when a longer revision is filtered', async () => {
+    const data = articleData(uniqueName('filtered-crossing'), { aiAnalysisStatus: 'complete' });
+    const { article } = await saveArticle(feed, data, analysis, actionResult);
+    await revise(feed, article, { ...data, contentText: 'x'.repeat(500), contentTextHash: 'longer',
+      contentOriginal: '<p>Longer</p>', contentSourceHash: 'longer-source' }, { ...actionResult, shouldDiscard: true });
+    expect((await article.reload()).aiAnalysisStatus).toBe('complete');
     expect(await ProcessingJob.count({ where: { articleId: article.id } })).toBe(0);
   });
 

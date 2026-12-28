@@ -89,6 +89,19 @@ transport-specific errors through the crawler. Outcomes are `changed`,
 `permanent_failure`, `malformed`, `security_rejected`, `too_large`, and
 `timed_out`.
 
+During direct Feed validation, RSSMonster checks the primary unauthenticated
+response for bot protection. It can inspect up to 32 KiB of a 403 or transient
+HTTP error page for up to one second within the existing request deadline.
+Validation never executes publisher scripts. Ordinary crawls still discard
+error bodies and respect rate limits.
+
+The Add Feed dialog offers **Add feed anyway** for a detected challenge,
+a validation timeout, or a temporary HTTP failure such as 502, 503 or 504.
+Manual creation skips discovery and retains URL, ownership and duplicate
+checks. The publisher may still block subsequent crawls. Validation failure
+logs include the classification, upstream status when available and elapsed
+milliseconds, without the submitted URL, credentials or response body.
+
 ## Main components
 
 | Component | Responsibility |

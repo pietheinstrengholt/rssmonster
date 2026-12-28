@@ -131,6 +131,18 @@ for (const scroll of [true, false]) {
   });
 }
 
+test('Save and Mark original as opened close adjacent menus without reading an Event', async t => {
+  const s = await session(t, { grouped: true, mode: 'summarized' });
+  const { page, articles } = s;
+  const trigger = i => button(row(page, i), 'Article actions');
+  await action(page, 'Save article');
+  assert.equal(await trigger(0).getAttribute('aria-expanded'), 'false');
+  await trigger(1).click();
+  await page.getByRole('menuitem', { name: 'Mark original as opened', exact: true }).click();
+  assert.equal(await trigger(1).getAttribute('aria-expanded'), 'false');
+  await check(s, [], [articles[0].id], [articles[2].id]);
+});
+
 test('saved and opened states survive a change of layout width and reload', async t => {
   const s = await session(t);
   const target = [s.articles[0].id];

@@ -18,6 +18,12 @@ import { resolveDeadlineAt } from '../executionDeadline.js';
 import { feedAuthenticationIdentity } from './feedRequestAuthentication.js';
 
 const TRANSIENT_HTTP_STATUSES = new Set([408, 425, 500, 502, 503, 504]);
+const CHALLENGE_MAX_BYTES = 32 * 1024;
+
+const isBotChallenge = (text = '') =>
+  /verify (?:that )?you(?: are|'re) (?:a )?human|checking your browser|captcha-delivery\.com|\/cdn-cgi\/challenge-platform\//i.test(text)
+  || (/document\.cookie\s*=/i.test(text) && /location\.reload\s*\(/i.test(text)
+    && /bots?|scrapers?|automated requests/i.test(text));
 
 // Creates a failure outcome from a neutral transport error.
 const outcomeFromError = (
@@ -32,7 +38,8 @@ const outcomeFromError = (
 );
 
 // Builds a coalescing key without merging requests with different validators.
-const requestIdentity = request => JSON.stringify({
+const requestIdentity = (request, inspectChallenge) => JSON.stringify({
+  inspectChallenge,
   url: canonicalizeRequestUrl(request.url),
   headers: request.headers,
   authentication: feedAuthenticationIdentity(request.authentication),
@@ -53,7 +60,7 @@ const cancelDiscardedBody = (response, type) => cancelResponseBody(
 );
 
 // Acquires one already-normalized request and returns one neutral outcome.
-const acquireRequest = async (request, transport) => {
+const acquireRequest = async (request, transport, inspectChallenge) => {
   const transportResult = await transport(request);
   if (transportResult.error) {
     return outcomeFromError(
@@ -98,31 +105,30 @@ const acquireRequest = async (request, transport) => {
     });
   }
 
-  if (TRANSIENT_HTTP_STATUSES.has(response.status)) {
-    cancelDiscardedBody(response, FETCH_OUTCOMES.TRANSIENT_FAILURE);
-    return createFetchOutcome(FETCH_OUTCOMES.TRANSIENT_FAILURE, {
-      request,
-      response,
-      policy,
-      attempts,
-      error: {
-        type: FETCH_OUTCOMES.TRANSIENT_FAILURE,
-        message: `Server returned HTTP ${response.status}`,
-        status: response.status,
-        retryAfter: policy.retryAfterAt
-      }
-    });
-  }
-
   if (response.status < 200 || response.status >= 300) {
-    cancelDiscardedBody(response, FETCH_OUTCOMES.PERMANENT_FAILURE);
-    return createFetchOutcome(FETCH_OUTCOMES.PERMANENT_FAILURE, {
+    const type = TRANSIENT_HTTP_STATUSES.has(response.status)
+      ? FETCH_OUTCOMES.TRANSIENT_FAILURE : FETCH_OUTCOMES.PERMANENT_FAILURE;
+    let botProtection = false;
+    // Only direct validation inspects small challenge pages. Never retain their contents.
+    if (inspectChallenge && (response.status === 403 || type === FETCH_OUTCOMES.TRANSIENT_FAILURE)) {
+      const { text } = await readResponseText(response, {
+        maxBytes: Math.min(CHALLENGE_MAX_BYTES, getFeedResponseMaxBytes()),
+        timeoutMs: Math.min(1000, request.bodyTimeoutMs),
+        deadlineAt: request.deadlineAt,
+        signal: request.signal
+      });
+      botProtection = isBotChallenge(text);
+    } else {
+      cancelDiscardedBody(response, type);
+    }
+    return createFetchOutcome(type, {
+      ...(botProtection ? { botProtection } : {}),
       request,
       response,
       policy,
       attempts,
       error: {
-        type: FETCH_OUTCOMES.PERMANENT_FAILURE,
+        type,
         message: request.authentication && response.status === 401
           ? 'Authentication failed. Check the username and password.'
           : request.authentication && response.status === 403
@@ -151,6 +157,8 @@ const acquireRequest = async (request, transport) => {
     : FETCH_OUTCOMES.CHANGED;
 
   return createFetchOutcome(type, {
+    ...(inspectChallenge && /text\/html/i.test(response.headers['content-type'])
+      && isBotChallenge(bodyResult.text.slice(0, CHALLENGE_MAX_BYTES)) ? { botProtection: true } : {}),
     request,
     response,
     policy,
@@ -164,7 +172,7 @@ const acquireRequest = async (request, transport) => {
 // Acquires one HTTP resource while sharing semantically identical in-flight work.
 export const acquireHttp = async (
   requestInput,
-  { transport = executeHttpRequest } = {}
+  { transport = executeHttpRequest, inspectChallenge = false } = {}
 ) => {
   const request = createHttpRequest(requestInput);
   const callerDeadlineAt = resolveDeadlineAt(
@@ -173,14 +181,14 @@ export const acquireHttp = async (
   );
   try {
     const sharedOutcome = await requestCoalescer.run(
-      requestIdentity(request),
+      requestIdentity(request, inspectChallenge),
       sharedSignal => {
         const sharedRequest = createHttpRequest({
           ...request,
           deadlineAt: callerDeadlineAt,
           signal: sharedSignal
         });
-        return acquireRequest(sharedRequest, transport);
+        return acquireRequest(sharedRequest, transport, inspectChallenge);
       },
       {
         deadlineAt: callerDeadlineAt,

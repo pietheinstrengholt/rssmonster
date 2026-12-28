@@ -535,7 +535,7 @@ export const discoverRssLink = async (url, feed, options = {}) => {
         signal: execution.signal,
         ...requestState,
         ...(authentication ? { authentication } : {})
-      });
+      }, { inspectChallenge: options.inspectChallenge === true && provenance.role === 'primary' });
       options.onFetchOutcome?.(outcome, {
         ...provenance,
         requestedUrl: candidate,
@@ -621,7 +621,7 @@ export const discoverRssLink = async (url, feed, options = {}) => {
       );
     }
 
-    // Detect Cloudflare bot protection early (check headers + status only, no body read)
+    // Keep supporting Cloudflare responses identified by their headers alone.
     if (initialResponse && !isSuccessfulFetchOutcome(initialOutcome)) {
       // Normalizes the server before performing discover rss link.
       const server = (initialResponse.headers.server || '').toLowerCase();
@@ -688,6 +688,8 @@ export const discoverRssLink = async (url, feed, options = {}) => {
         if (!completion?.recoveryRejected) return completion;
         recoveryRejections.push(completion.recovery);
       }
+
+      if (!parsedFeed && initialOutcome.botProtection) return undefined;
 
       // Handles the case where ct is not likely feed content type.
       if (!isLikelyFeedContentType(ct)) {

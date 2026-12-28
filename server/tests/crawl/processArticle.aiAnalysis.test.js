@@ -439,6 +439,20 @@ describe('processArticle AI analysis controls', () => {
     }));
   });
 
+  it('counts an identical concurrent winner once as unchanged', async () => {
+    const winner = { id: 99 };
+    mocked.saveArticle.mockResolvedValue({ article: winner, created: false });
+    mocked.updateArticle
+      .mockResolvedValueOnce({ matched: false, changed: false })
+      .mockResolvedValueOnce({ article: winner, matched: true, changed: false });
+    const { default: processArticle } = await import('../../services/crawl/orchestration/processArticle.js');
+    const result = await processArticle(
+      { id: 1, userId: 42, feedName: 'Concurrent feed', applyAiAnalysis: false },
+      {}, [], null, { count: () => 0 }, null
+    );
+    expect(result).toEqual({ newArticles: 0, updatedArticles: 0, unchangedArticles: 1, errors: 0 });
+  });
+
   it('counts a concurrently committed winner as an update', async () => {
     const winner = { id: 99 };
     const duplicateCache = { add: vi.fn() };
@@ -833,6 +847,7 @@ describe('processArticle AI analysis controls', () => {
     expect(result).toEqual({
       newArticles: 0,
       updatedArticles: 0,
+      unchangedArticles: 1,
       errors: 0
     });
   });
@@ -1126,6 +1141,7 @@ describe('processArticle AI analysis controls', () => {
     expect(result).toEqual({
       newArticles: 0,
       updatedArticles: 0,
+      duplicateArticles: 1,
       errors: 0
     });
   });
@@ -1654,6 +1670,7 @@ describe('processArticle AI analysis controls', () => {
     expect(result).toEqual({
       newArticles: 0,
       updatedArticles: 0,
+      duplicateArticles: 1,
       errors: 0
     });
   });

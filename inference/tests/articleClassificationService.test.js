@@ -69,7 +69,7 @@ vi.stubEnv('ASSISTANT_API_KEY', 'test-key');
       choices: [{
         message: {
           content: JSON.stringify({
-            contentSummaryBullets: [],
+            contentSummaryBullets: ['Useful fact'],
             tags: [],
             toneScore: 'invalid',
             qualityScore: 86
@@ -140,7 +140,7 @@ vi.stubEnv('ASSISTANT_BASE_URL', 'https://litellm.example/v1');
 
   it('omits temperature from every OpenAI classification request when configured', async () => {
     vi.stubEnv('OPENAI_OMIT_TEMPERATURE', 'true');
-    completionsCreate.mockResolvedValue({ choices: [{ message: { content: '{}' } }] });
+    completionsCreate.mockResolvedValue({ choices: [{ message: { content: '{"contentSummaryBullets":["Useful fact"]}' } }] });
     const { default: analyzeArticleContent } = await import(
       '../src/classifications/articleClassificationService.js'
     );
@@ -199,7 +199,7 @@ vi.stubEnv('ASSISTANT_BASE_URL', 'https://litellm.example/v1');
 
   it('does not use writingScore as an alternative to qualityScore', async () => {
     completionsCreate
-      .mockResolvedValueOnce({ choices: [{ message: { content: '{}' } }] })
+      .mockResolvedValueOnce({ choices: [{ message: { content: '{"contentSummaryBullets":["Useful fact"]}' } }] })
       .mockResolvedValueOnce({ choices: [{ message: { content: '{}' } }] })
       .mockResolvedValueOnce({
         choices: [{
@@ -288,6 +288,30 @@ vi.stubEnv('ASSISTANT_BASE_URL', 'https://litellm.example/v1');
     });
 
     expect(result.tags).toEqual(['nieuws', 'computers', 'browsers', 'browser privacy', 'firefox']);
+  });
+
+  it.each([
+    ['{"contentSummaryBullets":["Recovered fact."]}', ['Recovered fact.']],
+    ['{"contentSummaryBullets":["  "]}', ['First sentence.', 'Second sentence.', 'Third sentence.']]
+  ])('recovers a malformed local summary without generating publisher Tags %#', async (retry, expected) => {
+    vi.stubEnv('GENERATION_PROVIDER', 'local');
+    qwenGenerate.mockResolvedValueOnce('invalid JSON').mockResolvedValueOnce(retry);
+    completionsCreate.mockResolvedValueOnce({ choices: [{ message: { content: '{}' } }] });
+    const { default: analyzeArticleContent } = await import('../src/classifications/articleClassificationService.js');
+    const result = await analyzeArticleContent({
+      text: 'First sentence. Second sentence. Third sentence. '.repeat(12),
+      categories: ['windows 11']
+    }, { requestId: 'publisher-summary' });
+
+    expect(result.contentSummaryBullets).toEqual(expected);
+    expect(result.tags).toEqual([]);
+    expect(qwenGenerate).toHaveBeenCalledTimes(2);
+    const [first, second] = qwenGenerate.mock.calls.map(([request]) => request);
+    expect(second.prompt).not.toEqual(first.prompt);
+    for (const request of [first, second]) {
+      expect(request).toMatchObject({ operation: 'article-bullet-summary', requestId: 'publisher-summary' });
+      expect(request.prompt).not.toContain('keywords');
+    }
   });
 
   it('skips AI tag generation when the provider supplied article tags', async () => {
@@ -549,7 +573,7 @@ vi.stubEnv('ASSISTANT_API_KEY', '');
     });
 
     expect(result).toMatchObject({
-      contentSummaryBullets: [],
+      contentSummaryBullets: ['Long article content '.repeat(40).trim()],
       tags: [],
       advertisementScore: 70,
       toneScore: 70,
@@ -569,7 +593,7 @@ vi.stubEnv('ASSISTANT_API_KEY', '');
       text: 'Long article content '.repeat(40),
       categories: []
     })).resolves.toMatchObject({
-      contentSummaryBullets: [],
+      contentSummaryBullets: ['Long article content '.repeat(40).trim()],
       tags: [],
       qualityScore: 70
     });
@@ -751,7 +775,7 @@ vi.stubEnv('ASSISTANT_API_KEY', '');
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     completionsCreate
       .mockRejectedValueOnce(new Error('429 rate limit'))
-      .mockResolvedValue({ choices: [{ message: { content: '{}' } }] });
+      .mockResolvedValue({ choices: [{ message: { content: '{"contentSummaryBullets":["Useful fact"]}' } }] });
     const { default: analyzeArticleContent } = await import(
       '../src/classifications/articleClassificationService.js'
     );

@@ -29,6 +29,11 @@ export default (sequelize) => {
         type: DataTypes.INTEGER,
         allowNull: false
       },
+      // Unranked subscriptions follow manually ordered Feeds in ID order.
+      feedOrder: {
+        type: DataTypes.INTEGER,
+        allowNull: true
+      },
       // Stores the feed name shown in navigation and article metadata.
       feedName: {
         type: DataTypes.STRING,

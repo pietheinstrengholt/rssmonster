@@ -1,5 +1,6 @@
 import { literal, Op } from 'sequelize';
 import db from '../../../models/index.js';
+import { deletionGuard } from '../identity/deletedArticles.js';
 import { saveArticleTags } from './tags.js';
 import buildArticlePersistenceValues from './buildArticlePersistenceValues.js';
 import { enqueueArticleEnrichmentJob } from '../enrichment/articleEnrichmentJobs.js';
@@ -160,8 +161,9 @@ async function saveArticle(
         transaction,
         additionalAttributes: [[literal(
           'EXISTS (SELECT 1 FROM webhooks w WHERE w."userId" = "feeds"."userId" AND w.enabled)'
-        ), 'hasWebhooks']]
+        ), 'hasWebhooks'], ...(execution.lease ? [deletionGuard(articleValues)] : [])]
       });
+      if (lockedFeed?.getDataValue?.('wasDeleted') === true) return null;
       // Performs the create operation while performing save article.
       const createdArticle = await Article.create(articleValues, { transaction });
       throwIfExecutionExpired(execution);
@@ -213,6 +215,7 @@ async function saveArticle(
       return createdArticle;
     });
 
+    if (!article) return { skippedDeleted: true };
     return { article, created: true };
   } catch (err) {
     throwIfExecutionExpired(execution);

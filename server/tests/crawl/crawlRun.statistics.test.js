@@ -362,6 +362,37 @@ describe('crawl run article statistics', () => {
     expect(feed.status).toBe('active');
   });
 
+  it('counts manually deleted entries separately without processing them again', async () => {
+    const { user, feed } = await createUserFeed('deleted');
+    const identity = { externalIdType: 'guid', externalId: 'publisher-id' };
+    await db.DeletedArticle.create({ userId: user.id, feedId: feed.id, ...identity });
+    mocked.acquireFeed.mockResolvedValueOnce({
+      type: 'changed', url: feed.url,
+      parsedFeed: { format: 'rss', entries: [{ ...identity, url: 'https://example.com/new-url' }] }
+    });
+    await crawlController.performCrawl(user.id);
+    expect(mocked.processArticle).not.toHaveBeenCalled();
+    const run = await CrawlRun.findOne({ where: { userId: user.id } });
+    const result = await FeedCrawlResult.findOne({ where: { crawlRunId: run.id } });
+    const totals = { articlesSkippedDeleted: 1, articlesDuplicate: 0, articlesUnchanged: 0, articlesFiltered: 0 };
+    expect(run).toMatchObject({ ...totals, newArticles: 0, updatedArticles: 0 });
+    expect(result).toMatchObject({ ...totals, articlesNew: 0, itemsFetched: 1 });
+  });
+
+  it('persists unchanged and suppressed duplicate totals separately for the Feed and crawl', async () => {
+    const { user } = await createUserFeed('repeatcrawlstats');
+    mocked.processArticle
+      .mockResolvedValueOnce({ unchangedArticles: 1 })
+      .mockResolvedValueOnce({ duplicateArticles: 1 });
+
+    await crawlController.performCrawl(user.id);
+    const run = await CrawlRun.findOne({ where: { userId: user.id } });
+    const feedResult = await FeedCrawlResult.findOne({ where: { crawlRunId: run.id } });
+    const totals = { articlesUnchanged: 1, articlesDuplicate: 1, articlesFiltered: 0 };
+    expect(run).toMatchObject({ ...totals, newArticles: 0, updatedArticles: 0 });
+    expect(feedResult).toMatchObject({ ...totals, articlesNew: 0, articlesUpdated: 0 });
+  });
+
   it('does not count filtered inserts as new visible articles', async () => {
     const { user } = await createUserFeed('filteredcrawlstats');
     mocked.processArticle

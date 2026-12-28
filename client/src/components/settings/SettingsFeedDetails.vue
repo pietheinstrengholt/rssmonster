@@ -142,6 +142,7 @@
                 <div><dt>New</dt><dd>{{ selectedCrawl.articlesNew ?? 0 }}</dd></div>
                 <div><dt>Updated</dt><dd>{{ selectedCrawl.articlesUpdated ?? 0 }}</dd></div>
                 <div><dt>Unchanged</dt><dd>{{ selectedCrawl.articlesUnchanged ?? 0 }}</dd></div>
+                <div><dt>Skipped deleted</dt><dd>{{ selectedCrawl.articlesSkippedDeleted ?? 0 }}</dd></div>
                 <div><dt>Duplicate</dt><dd>{{ selectedCrawl.articlesDuplicate ?? 0 }}</dd></div>
               </dl>
             </div>

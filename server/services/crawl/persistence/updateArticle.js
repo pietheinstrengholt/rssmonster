@@ -7,6 +7,7 @@ import buildArticlePersistenceValues, {
   selectMutableArticleSourceValues
 } from './buildArticlePersistenceValues.js';
 import { readArticleProviderTags, replaceArticleDerivedTags } from './tags.js';
+import { meetsGenerationThreshold } from '../enrichment/articleAnalysis.js';
 import { buildArticleAnalysisInputHash } from '../enrichment/articleEnrichmentJobs.js';
 import { hasUnfinishedAnalysis, scheduleRevisedArticleAnalysis } from '../../jobs/strandedArticleRecovery.js';
 import {
@@ -674,9 +675,12 @@ export const applyArticleUpdate = async ({
   }
   const { article } = updatePlan;
   let previousInputHash;
+  const crossedThreshold = updatePlan.changes?.contentChanged &&
+    !meetsGenerationThreshold(storedValue(article, 'contentText')) && meetsGenerationThreshold(updatePlan.updateValues.contentText);
   const analysisMayChange = tagUpdates || updatePlan.sourceChangedFields?.some(field =>
     ['title', 'description', 'contentTextHash', 'language'].includes(field));
-  if (analysisMayChange && !sourceDerivedValues.filteredInd && hasUnfinishedAnalysis(article)) {
+  if (analysisMayChange && !sourceDerivedValues.filteredInd &&
+      (hasUnfinishedAnalysis(article) || (crossedThreshold && article.aiAnalysisStatus === 'complete'))) {
     const providerTags = await readArticleProviderTags(article.id, userId, transaction);
     previousInputHash = buildArticleAnalysisInputHash({ article, providerTags });
   }
@@ -700,7 +704,9 @@ export const applyArticleUpdate = async ({
   }
 
   if (previousInputHash) {
-    const scheduled = await scheduleRevisedArticleAnalysis({ articleId: article.id, userId, previousInputHash, transaction });
+    const scheduled = await scheduleRevisedArticleAnalysis({
+      articleId: article.id, userId, previousInputHash, crossedThreshold, transaction
+    });
     if (scheduled) article.set({ aiAnalysisStatus: 'pending', aiAnalysisCompletedAt: null }, { raw: true });
     throwIfExecutionExpired(execution);
   }

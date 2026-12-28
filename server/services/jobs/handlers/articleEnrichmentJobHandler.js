@@ -1,5 +1,6 @@
 import { getInferenceEnvironment } from '../../inference/runtimeConfiguration.js';
 import { isInferenceConfigured } from '../../inference/configuration.js';
+import { getInferenceStatus } from '../../inference/status.js';
 import db from '../../../models/index.js';
 import { isClassificationScore, validateArticleClassification } from '../../ai/capabilities/classification.js';
 import { shouldSkipArticleClassification } from '../../../config/intelligentFeatures.js';
@@ -7,7 +8,7 @@ import analyzeArticleContent, {
   isInferenceQueueFullError
 } from '../../crawl/enrichment/analyzeArticleContent.js';
 import {
-  applyAnalysisScoreOverrides
+  applyAnalysisScoreOverrides, hasSummary, meetsGenerationThreshold
 } from '../../crawl/enrichment/articleAnalysis.js';
 import {
   ARTICLE_ANALYSIS_CONTRACT_VERSION,
@@ -314,6 +315,16 @@ export const handleArticleEnrichmentJob = async (job, {
     validateAnalysis(analysis),
     target.scoreOverrides
   );
+  // Check capability only on missing output. Scoring can run without generation.
+  if (meetsGenerationThreshold(prepared.input.text) && !hasSummary(resolvedAnalysis.contentSummaryBullets)) {
+    const { capabilities } = await getInferenceStatus();
+    if (capabilities?.generation?.configured !== false) {
+      throw new ArticleEnrichmentJobError(
+        'ARTICLE_ENRICHMENT_INVALID_RESULT', 'Article enrichment returned an empty summary',
+        { retryable: false, feedId: prepared.feedId }
+      );
+    }
+  }
   await assertLease();
   return persistAnalysis({ target, analysis: resolvedAnalysis, completedAt: now() });
 };

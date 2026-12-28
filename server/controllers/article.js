@@ -1,3 +1,4 @@
+import { rememberDeletedArticle } from '../services/crawl/identity/deletedArticles.js';
 import { notifyOverviewChange } from './overviewEvents.js';
 import { ARTICLE_STATUSES, ARTICLE_VIEW_MODES } from '../utils/articleStateContract.js';
 import { observationBucket, recordObservations, validObservations } from '../services/articles/observations.js';
@@ -965,18 +966,27 @@ const deleteArticle = async (req, res, _next) => {
     }
 
     const deleted = await db.sequelize.transaction(async transaction => {
-      const article = await Article.findOne({
-        where: { id: articleId, userId },
-        attributes: ['id'],
-        transaction
+      const owner = await Article.findOne({
+        where: { id: articleId, userId }, attributes: ['feedId'], transaction
       });
+      if (!owner) return false;
 
+      // Take locks in the same order as crawl writes, then read the current identity.
+      await Feed.findOne({
+        where: { id: owner.feedId, userId }, attributes: ['id'], transaction, lock: transaction.LOCK.UPDATE
+      });
+      const article = await Article.findOne({
+        where: { id: articleId, userId, feedId: owner.feedId },
+        attributes: ['userId', 'feedId', 'externalIdType', 'externalId', 'url', 'normalizedUrl', 'normalizedUrlHash', 'urlHash'],
+        transaction, lock: transaction.LOCK.UPDATE, raw: true
+      });
       if (!article) return false;
+      await rememberDeletedArticle(article, transaction);
 
       // Repair Event membership/representative FKs before the row is gone.
-      await prepareArticleEventRemoval(userId, { id: article.id }, transaction);
+      await prepareArticleEventRemoval(userId, { id: articleId }, transaction);
 
-      await Article.destroy({ where: { id: article.id, userId }, transaction });
+      await Article.destroy({ where: { id: articleId, userId }, transaction });
       return true;
     });
 

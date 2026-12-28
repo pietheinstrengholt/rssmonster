@@ -211,12 +211,25 @@ Publisher Tags skip Tag generation and keep the local Summary budget of 144
 new tokens. When a capped local response starts with the Summary array, the
 parser can recover three complete, nonempty strings, discarding partial ones.
 Each generation attempt is counted separately in Summary diagnostics.
+The one-minute resource log also reports `articleGeneration.retries` for alternate
+prompts, `fallbacks` for Articles needing source extraction, and `incomplete`
+for eligible responses still missing a Summary or required generated Tags.
+Extracting both fields counts as one fallback. Publisher Tags satisfy the Tag
+requirement. These counters reset after each interval.
 
 The outcome is `accepted` for usable JSON (including wrapped JSON) or
 `recovered` for a salvaged prefix. Empty results distinguish `empty` (no text),
 `malformed`, `limit_incomplete` (malformed at the cap), `invalid_shape`,
 `empty_array` and `filtered` (no usable strings). Reaching the cap alone does
-not prove truncation. Summary-only requests do not retry these outcomes.
+not prove truncation. Summary-only requests retry an empty result once with
+a different prompt. If the retry also yields no usable bullets, the service
+extracts up to three opening sentences from the Article. Neither attempt
+requests Tags. Provider errors and cancellations still propagate.
+
+The enrichment worker rejects an empty or whitespace-only Summary for
+Articles with at least 500 content characters unless inference explicitly
+reports that generation is unconfigured. Shorter Articles can still receive
+scores without a Summary.
 
 Qwen generation uses `onnx-community/Qwen3.5-0.8B-ONNX` in non-thinking mode
 through the model card's Transformers.js processor and conditional-generation

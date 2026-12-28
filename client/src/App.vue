@@ -39,7 +39,7 @@
             <label class="app-form-label" for="username">Username</label>
             <div class="auth-input-wrapper">
               <span class="auth-input-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 21a8 8 0 0 0-16 0" /><circle cx="12" cy="7" r="4" /></svg></span>
-              <input class="app-form-control auth-input" type="text" id="username" v-model="username" autocomplete="username" placeholder="Enter your username" />
+              <input class="app-form-control auth-input" type="text" id="username" v-model="username" autocomplete="username" autocapitalize="none" placeholder="Enter your username" />
             </div>
           </div>
 

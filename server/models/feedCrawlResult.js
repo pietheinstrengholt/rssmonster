@@ -45,6 +45,7 @@ export default (sequelize) => sequelize.define('feed_crawl_results', {
   articlesFiltered: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   // Counts known publisher entries that required no persistence change.
   articlesUnchanged: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+  articlesSkippedDeleted: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   // Counts entries suppressed by duplicate detection.
   articlesDuplicate: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
   // Records end-to-end feed processing time in milliseconds.

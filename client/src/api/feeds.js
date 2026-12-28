@@ -33,8 +33,9 @@ const authenticationData = input => input.authenticationType === 'basic'
   ? { authenticationType: 'basic', authenticationUsername: input.authenticationUsername, authenticationPassword: input.authenticationPassword }
   : input.authenticationType === null ? { authenticationType: null } : {};
 
+// Allow the default 60-second discovery deadline to return a specific error.
 export const validateFeed = (url, categoryId, authentication = {}) =>
-  api.post('/feeds/validate', { url, categoryId, ...authenticationData(authentication) });
+  api.post('/feeds/validate', { url, categoryId, ...authenticationData(authentication) }, { timeout: 65000 });
 
 /**
  * Test an HTML/XPath source without persisting it.
@@ -63,6 +64,7 @@ export const createFeed = ({
   url,
   status,
   crawlSince,
+  manual,
   sourceConfig,
   ...authentication
 }) => api.post('/feeds', {
@@ -73,9 +75,10 @@ export const createFeed = ({
   url,
   status,
   crawlSince,
+  ...(manual === true ? { manual } : {}),
   ...(sourceConfig ? { sourceConfig } : {}),
   ...authenticationData(authentication)
-});
+}, { timeout: 65000 });
 
 /**
  * Update a feed

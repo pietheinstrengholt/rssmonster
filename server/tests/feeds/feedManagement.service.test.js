@@ -138,6 +138,18 @@ describe('feed management helpers', () => {
 
   it.each([
     [
+      'a discovery deadline',
+      () => mocked.discoverRssLink.mockRejectedValue(Object.assign(new Error(), { name: 'TimeoutError' })),
+      'FEED_DISCOVERY_TIMEOUT'
+    ],
+    [
+      'a primary transport timeout',
+      () => mocked.discoverRssLink.mockImplementation(async (_url, _feed, options) => {
+        options.onFetchOutcome({ type: 'timed_out' });
+      }),
+      'FEED_DISCOVERY_TIMEOUT'
+    ],
+    [
       'a discovery exception',
       () => mocked.discoverRssLink.mockRejectedValue(new Error('offline')),
       'DISCOVERY_FAILED'
@@ -165,6 +177,36 @@ describe('feed management helpers', () => {
       name: 'FeedManagementError',
       code: expectedCode
     });
+  });
+
+  it.each([
+    [500, false, 'FEED_TEMPORARILY_UNAVAILABLE'],
+    [502, false, 'FEED_TEMPORARILY_UNAVAILABLE'],
+    [503, false, 'FEED_TEMPORARILY_UNAVAILABLE'],
+    [504, false, 'FEED_TEMPORARILY_UNAVAILABLE'],
+    [503, true, 'FEED_BOT_PROTECTION'],
+    [403, true, 'FEED_BOT_PROTECTION'],
+    [403, false, 'FEED_HTTP_ERROR'],
+    [404, false, 'FEED_HTTP_ERROR'],
+    [429, false, 'FEED_HTTP_ERROR']
+  ])('classifies direct HTTP %i with challenge %s', async (status, botProtection, code) => {
+    mocked.discoverRssLink.mockImplementation(async (_url, _feed, options) => {
+      expect(options.inspectChallenge).toBe(true);
+      const type = status === 503 ? 'rate_limited' : status >= 500 ? 'transient_failure' : 'permanent_failure';
+      options.onFetchOutcome({ type, response: { status }, botProtection });
+    });
+    await expect(discoverFeedSubscription({ inputUrl: 'https://example.com/feed', requireDirectFeed: true }))
+      .rejects.toMatchObject({ code, details: { upstreamStatus: status }, message: expect.stringContaining(`HTTP ${status}`) });
+  });
+
+  it('prioritizes authenticated denial over bot protection', async () => {
+    mocked.discoverRssLink.mockImplementation(async (_url, _feed, options) => {
+      options.onFetchOutcome({ response: { status: 403 }, botProtection: true });
+    });
+    await expect(discoverFeedSubscription({
+      inputUrl: 'https://example.com/feed', requireDirectFeed: true,
+      authentication: { authenticationType: 'basic', authenticationUsername: 'reader', authenticationPassword: 'test' }
+    })).rejects.toMatchObject({ code: 'FEED_ACCESS_DENIED' });
   });
 
   it('identifies a successfully fetched HTML page as non-feed content', async () => {

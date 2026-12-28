@@ -84,6 +84,8 @@ Category aggregation is also dynamic when subscriptions are managed. Adding or r
 
 Categories can be reordered by selecting **Reorder** and dragging them into place. Selecting **Done** returns to normal navigation. Drag-and-drop support is loaded only when reorder mode is opened, and each new order is reflected immediately and persisted for future sessions.
 
+With **Manual order** selected, expand a Category with at least two visible Feeds and select **Reorder** beside its name. Drag a Feed or focus it and use the up and down arrow keys. Each move saves within that Category. Select **Done** to resume navigation. Hidden Feeds retain their positions. Feeds without a saved position follow the ordered Feeds by subscription ID. Automatic sorting leaves the manual order intact.
+
 Feed rows use the feed favicon when available and otherwise use an RSS icon. Error and disabled feeds retain health-state styling while still participating in selection and count display.
 
 The category area remains available for the Hot view. Its All, category, and feed rows use the authoritative Hot counts from the overview hierarchy, allowing Hot articles to be scoped without deriving totals from the partially loaded article list.

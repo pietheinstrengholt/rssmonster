@@ -2,6 +2,12 @@ import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { takeLocalInferenceMetrics } from './queue/localInferencePriorityGate.js';
 
 // Keys are fixed outcome codes. Never retain prompts, completions or request identifiers.
+const generationCounters = () => ({ retries: 0, fallbacks: 0, incomplete: 0 });
+let articleGeneration = generationCounters();
+export const recordGenerationRetry = () => { articleGeneration.retries++; };
+export const recordGenerationFallback = () => { articleGeneration.fallbacks++; };
+export const recordIncompleteGeneration = () => { articleGeneration.incomplete++; };
+
 let summaries = {};
 export const recordSummary = (outcome, durationMs, { completionTokens, limitReached }) => {
   const stats = summaries[outcome] ??= { count: 0, durationMs: 0, limitHits: 0 };
@@ -31,9 +37,11 @@ export const startResourceMonitor = (logger = console) => {
       loopDelayP95Ms: delay.percentile(95) / 1e6,
       loopDelayMaxMs: delay.max / 1e6,
       summaries,
+      articleGeneration,
       local: takeLocalInferenceMetrics()
     });
     summaries = {};
+    articleGeneration = generationCounters();
     delay.reset();
     previousTime = now;
     previousCpu = cpu;

@@ -68,6 +68,36 @@ const withFeedPhaseTimeouts = (connectValue, bodyValue, assertion) => {
 };
 
 describe('feed HTTP acquisition contract', () => {
+  it.each([
+    [503, '<script>document.cookie="test";window.location.reload()</script>JavaScript required to stop scrapers', true],
+    [403, '<html>Verify you are human</html>', true],
+    [200, '<html>Checking your browser</html>', true],
+    [403, 'Forbidden', false],
+    [401, 'Verify you are human', false],
+    [503, 'Maintenance', false],
+    [503, 'Checking your browser' + 'x'.repeat(32768), false]
+  ])('inspects bounded validation challenges for HTTP %i (%#)', async (status, body, expected) => {
+    const response = neutralResponse({ status, body, headers: { server: 'nginx', 'content-type': 'text/html' } });
+    const outcome = await acquireHttp({ url: response.url }, {
+      transport: transportWith({ response }), inspectChallenge: true
+    });
+    expect(Boolean(outcome.botProtection)).toBe(expected);
+    if (status !== 200) expect(outcome.bodyText).toBeUndefined();
+  });
+
+  it('keeps simultaneous crawl and validation response handling separate', async () => {
+    const transport = vi.fn(async () => ({
+      response: neutralResponse({ status: 503, body: 'Checking your browser' })
+    }));
+    const request = { url: 'https://example.com/feed.xml' };
+    const [crawl, validation] = await Promise.all([
+      acquireHttp(request, { transport }), acquireHttp(request, { transport, inspectChallenge: true })
+    ]);
+    expect(crawl.botProtection).toBeUndefined();
+    expect(validation.botProtection).toBe(true);
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
   it('isolates concurrent crawl timeouts while honoring explicit environments', async () => {
     const read = value => withCrawlConfiguration({
       FEED_CONNECT_TIMEOUT_MS: value, FEED_BODY_TIMEOUT_MS: value * 2

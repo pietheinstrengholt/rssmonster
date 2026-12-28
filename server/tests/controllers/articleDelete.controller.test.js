@@ -3,6 +3,9 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
 import jwt from 'jsonwebtoken';
 import db from '../../models/index.js';
+import { deletedEntries } from '../../services/crawl/identity/deletedArticles.js';
+import { assertFeedLeaseOwnership, claimFeedById } from '../../services/feeds/feedClaims.js';
+import saveArticle from '../../services/crawl/persistence/saveArticle.js';
 import { getJwtSecret } from '../../config/auth.js';
 
 let app;
@@ -28,6 +31,47 @@ describe('DELETE /api/articles/:articleId', () => {
     expect(response.body).toMatchObject({ message: 'Article deleted successfully' });
     expect(await db.Article.count({ where: { id: article.id } })).toBe(0);
     expect((await del(article.id)).status).toBe(404);
+  });
+
+  it('remembers publisher revisions and URL aliases only for this subscription until it is removed', async () => {
+    const { user, article, feed, del } = await fixture();
+    const url = 'https://example.test/article';
+    const identity = { externalIdType: 'guid', externalId: "publisher's " + 'a'.repeat(300) };
+    await article.update({ ...identity, url, normalizedUrl: url });
+    expect((await del(article.id)).status).toBe(200);
+    const entries = [
+      { ...identity, url: url + '/new', title: 'Revised' },
+      { url: url + '?utm_source=feed' },
+      { title: article.title, url: url + '/other' },
+      { ...identity, externalId: identity.externalId + 'b', url: url + '/different' },
+      { ...identity, externalIdType: 'atom-id', url: url + '/unrelated' }
+    ];
+    expect(await deletedEntries(feed, entries)).toEqual(new Set(entries.slice(0, 2)));
+    const other = await fixture();
+    expect((await deletedEntries(other.feed, entries)).size).toBe(0);
+    expect((await deletedEntries({ id: feed.id, userId: other.user.id }, entries)).size).toBe(0);
+    const where = { userId: user.id, feedId: feed.id };
+    expect(await db.DeletedArticle.count({ where })).toBe(1);
+    await feed.destroy();
+    expect(await db.DeletedArticle.count({ where })).toBe(0);
+  });
+
+  it('prevents a stale crawl batch from inserting an Article deleted before its write', async () => {
+    const { user, article, feed, del } = await fixture();
+    const item = { externalIdType: 'guid', externalId: "editor's entry", title: 'Revised' };
+    await article.update(item);
+    const leased = await claimFeedById({ userId: user.id, feedId: feed.id });
+    const lease = { feedId: feed.id, leaseOwner: leased.leaseOwner };
+    expect((await deletedEntries(leased, [item])).size).toBe(0);
+    expect((await del(article.id)).status).toBe(200);
+    const result = await saveArticle(leased, item, {}, {}, {
+      lease, deadlineAt: Date.now() + 30000,
+      assertLeaseOwnership: options => assertFeedLeaseOwnership(lease, options)
+    });
+    expect(result).toEqual({ skippedDeleted: true });
+    expect(await db.Article.count({ where: { feedId: feed.id } })).toBe(0);
+    await user.destroy();
+    expect(await db.DeletedArticle.count({ where: { userId: user.id } })).toBe(0);
   });
 
   it('rejects a foreign-user article without deleting it', async () => {

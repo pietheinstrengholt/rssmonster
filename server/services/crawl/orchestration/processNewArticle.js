@@ -48,7 +48,7 @@ const processNewArticle = async ({
   const duplicateMatch = await matchArticleDuplicate(articleIdentity, duplicateCache);
   throwIfExecutionExpired(execution);
   // Returns early when duplicate match is available.
-  if (duplicateMatch) return emptyArticleResult;
+  if (duplicateMatch) return { ...emptyArticleResult, duplicateArticles: 1 };
 
   // Retrieve actions before enrichment so discard matches can take the persistence-only path.
   const actions = await resolveArticleActions(feed, preloadedActions);
@@ -108,6 +108,7 @@ const processNewArticle = async ({
     });
   }
   const saveResult = await saveArticle(...saveArguments);
+  if (saveResult.skippedDeleted) return { ...emptyArticleResult, skippedDeletedArticles: 1 };
   const savedArticle = saveResult.article;
 
   // Handles the case where save result created is unavailable.
@@ -121,7 +122,7 @@ const processNewArticle = async ({
     // Handles the case where concurrent update changed is unavailable.
     if (!concurrentUpdate.changed) {
       duplicateCache?.add(savedArticle);
-      return emptyArticleResult;
+      return { ...emptyArticleResult, unchangedArticles: 1 };
     }
 
     return processArticleRevision({

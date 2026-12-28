@@ -10,7 +10,9 @@ import {
 import modernBertArticleScoringProvider from './providers/modernBertArticleScoringProvider.js';
 import qwenGenerationProvider from '../generation/providers/qwenGenerationProvider.js';
 import { getSafeErrorDetails, logInferenceDebug } from '../debug.js';
-import { recordSummary } from '../resourceMonitor.js';
+import {
+  recordSummary, recordGenerationRetry, recordGenerationFallback, recordIncompleteGeneration
+} from '../resourceMonitor.js';
 import { getInferenceRequestId } from '../middleware/requestLifecycle.js';
 import { isInferenceQueueControlError } from '../queue/inferenceWorkQueue.js';
 
@@ -279,11 +281,22 @@ const generateLocalSummaryAndTags = async (input, context, keywordsFirst = false
   return { contentSummaryBullets: bullets, tags };
 };
 
+const extractSummary = text => {
+  const bullets = [];
+  const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+  for (const { segment } of sentences.segment(text.trim().slice(0, 3500))) {
+    if (segment.trim()) bullets.push(segment.trim());
+    if (bullets.length === 3) break;
+  }
+  return bullets;
+};
+
 const localArticleGeneration = async (input, context) => {
   const result = await generateLocalSummaryAndTags(input, context);
   if (result.contentSummaryBullets.length === 3 && result.tags.length) return result;
 
   // Greedy decoding repeats the same failure on the same prompt. Change field order once.
+  recordGenerationRetry();
   const retry = await generateLocalSummaryAndTags(input, context, true);
   if (retry.contentSummaryBullets.length > result.contentSummaryBullets.length) {
     result.contentSummaryBullets = retry.contentSummaryBullets;
@@ -291,13 +304,8 @@ const localArticleGeneration = async (input, context) => {
   if (!result.tags.length) result.tags = retry.tags;
 
   // If both responses omit a field, extract it from the source without another model call.
-  if (!result.contentSummaryBullets.length) {
-    const sentences = new Intl.Segmenter(undefined, { granularity: 'sentence' });
-    for (const { segment } of sentences.segment(input.text.trim().slice(0, 3500))) {
-      if (segment.trim()) result.contentSummaryBullets.push(segment.trim());
-      if (result.contentSummaryBullets.length === 3) break;
-    }
-  }
+  if (!result.contentSummaryBullets.length || !result.tags.length) recordGenerationFallback();
+  if (!result.contentSummaryBullets.length) result.contentSummaryBullets = extractSummary(input.text);
   if (!result.tags.length) {
     const words = `${input.title || ''} ${input.text.trim().slice(0, 500)}`.match(/[\p{L}\p{N}]+/gu) || [];
     const terms = words.filter(word => word.length >= 4);
@@ -307,18 +315,35 @@ const localArticleGeneration = async (input, context) => {
 };
 
 // Generates only the concise factual bullets used by article presentation.
-export async function generateBulletSummary({
+export async function generateBulletSummary(input, context = {}) {
+  const bullets = await requestBulletSummary(input, context);
+  if (bullets.length) return bullets;
+
+  // Change the prompt once so greedy decoding can recover without requesting Tags.
+  recordGenerationRetry();
+  const retry = await requestBulletSummary(input, context, true);
+  if (retry.length) return retry;
+  recordGenerationFallback();
+  return extractSummary(input.text);
+}
+
+async function requestBulletSummary({
   text,
   title,
   feedName,
   language,
   rateLimitDelayMs = 0
-}, context = {}) {
+}, context, retry = false) {
   const startedAt = Date.now();
   logInferenceDebug(
     `calling bullet-summary provider=${generationConfig.provider}`
   );
-  const prompt = [
+  const prompt = (retry ? [
+    'Write three short standalone facts in the article language. Return only compact JSON.',
+    '{"contentSummaryBullets":["First fact.","Second fact.","Third fact."]}',
+    ...languageHintLines(language),
+    `Title: ${title || ''}`, 'Article:', truncateContentForLLM(text)
+  ] : [
     'You are a precise, neutral, and reliable assistant summarizing one RSS article.',
     '',
     generationConfig.provider === 'local'
@@ -340,7 +365,7 @@ export async function generateBulletSummary({
     '```',
     truncateContentForLLM(text),
     '```'
-  ].join('\n');
+  ]).join('\n');
   const diagnostics = {};
   const parsed = await callGenerationProvider({
     diagnostics,
@@ -629,6 +654,9 @@ async function analyzeArticleContent({
       } else {
         analysis.tags = articleTags(await generateTags(input, context));
       }
+    }
+    if (!analysis.contentSummaryBullets.length || (!hasProviderTags && !analysis.tags.length)) {
+      recordIncompleteGeneration();
     }
   } else if (text.length < 500) {
     logInferenceDebug(

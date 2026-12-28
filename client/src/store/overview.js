@@ -7,6 +7,7 @@ import {
 } from '../api/smartfolders';
 import { fetchTopTags as fetchTopTagsAPI } from '../api/tags';
 import {
+  updateFeedOrder,
   fetchOverview as fetchOverviewAPI,
   fetchOverviewLite as fetchOverviewLiteAPI,
   fetchOverviewCounts as fetchOverviewCountsAPI
@@ -832,6 +833,27 @@ export const useOverviewStore = defineStore('overview', {
         ...ordered,
         ...this.categories.filter(category => !includedIds.has(String(category.id)))
       ];
+    },
+
+    async saveFeedOrder(categoryId, visibleFeeds) {
+      const category = this.categories.find(item => idsMatch(item.id, categoryId));
+      if (!category) return;
+
+      // Keep zero-count and inactive Feeds in their original slots.
+      const visibleIds = new Set(visibleFeeds.map(feed => feed.id));
+      let index = 0;
+      const order = category.feeds.map(feed =>
+        visibleIds.has(feed.id) ? visibleFeeds[index++].id : feed.id
+      );
+      await updateFeedOrder(categoryId, order);
+
+      // A refresh during the save may have replaced Feed objects and their counts.
+      const current = this.categories.find(item => idsMatch(item.id, categoryId));
+      if (!current) return;
+      const positions = new Map(order.map((id, i) => [id, i]));
+      current.feeds.sort((a, b) =>
+        (positions.get(a.id) ?? order.length) - (positions.get(b.id) ?? order.length)
+      );
     },
 
     // This action adds a normalized feed to an existing category.

@@ -27,6 +27,23 @@ Individual feeds can also reject entries before identity lookup, persistence,
 and semantic processing. See [Filtering Feed Items]({% link feed-item-filters.md %}) for
 the supported expressions and non-retroactive behavior.
 
+## Manually deleted Articles
+
+Deleting an Article removes it and records its publisher identity and URL
+hashes in `deleted_articles` in the same transaction. Each crawl checks
+entries against the current user's Feed before Article processing. A matching
+publisher ID and type, exact URL hash or normalized URL hash suppresses the
+entry, even if its title or content has changed. Titles and content alone
+never trigger this check.
+
+Each skipped entry increments `articlesSkippedDeleted` for the Feed and crawl
+run. It does not count as a duplicate, filtered or unchanged Article. A Feed
+that returns HTTP 304 supplies no entries to check.
+
+Removing the Feed or user clears its deletion records. Automatic retention
+cleanup leaves no deletion record. The protection applies to manual deletions
+made after migration 0009.
+
 ## Scheduling Due Feeds
 
 `nextFetchAt` is the scheduling authority. A feed is eligible only when that

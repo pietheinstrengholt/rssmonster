@@ -117,6 +117,17 @@ describe('application dropdown runtime boundary', () => {
     expect(document.activeElement).toBe(items[2].element);
   });
 
+  it('closes when an enabled action disables itself while handling the click', async () => {
+    const wrapper = mountDropdown();
+    const trigger = wrapper.get('#test-dropdown');
+    await trigger.trigger('click');
+    const item = wrapper.get('[role="menuitem"]');
+    item.element.addEventListener('click', () => { item.element.disabled = true; });
+    await item.trigger('click');
+    expect(wrapper.emitted('select')).toEqual([['first']]);
+    expect(trigger.attributes('aria-expanded')).toBe('false');
+  });
+
   it('does not close or emit when a disabled action is openedOriginal', async () => {
     const wrapper = mountDropdown();
     const trigger = wrapper.get('#test-dropdown');

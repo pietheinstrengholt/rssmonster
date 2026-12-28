@@ -320,6 +320,7 @@ describe('feed observability controller', () => {
       articlesUpdated: 0,
       articlesFiltered: 0,
       articlesUnchanged: 0,
+      articlesSkippedDeleted: 0,
       articlesDuplicate: 0,
       durationMs: 10000,
       startedAt: new Date('2026-08-10T09:59:50.000Z'),

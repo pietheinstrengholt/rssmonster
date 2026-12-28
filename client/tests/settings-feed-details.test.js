@@ -281,6 +281,7 @@ describe('SettingsFeedDetails', () => {
         articlesNew: 3,
         articlesUpdated: 1,
         articlesUnchanged: 96,
+        articlesSkippedDeleted: 2,
         articlesDuplicate: 0
       } } })
       .mockResolvedValueOnce({ data: { crawl: {
@@ -299,6 +300,7 @@ describe('SettingsFeedDetails', () => {
     expect(wrapper.get('.feed-details__selected').text()).toContain('https://example.com/rss.xml');
     expect(wrapper.get('.feed-details__attempts').text()).toContain('ORIGINAL');
     expect(wrapper.get('.feed-details__selected').text()).toContain('96');
+    expect(wrapper.get('.feed-details__article-counts').text()).toContain('Skipped deleted2');
 
     await selectionButtons[2].trigger('click');
     await flushPromises();

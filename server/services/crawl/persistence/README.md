@@ -104,15 +104,22 @@ This compatibility behavior matters after improvements such as block-aware visib
 and sanitizing legacy raw descriptions: existing articles receive correct derived fields without
 all appearing newly revised.
 
-Publisher revisions preserve completed analysis, summaries, inferred tags, embeddings,
+Ordinary publisher revisions preserve completed analysis, summaries, inferred tags, embeddings,
 semantic assignments and behavioral state. Skipped analysis stays skipped. Filtering,
 source metadata, hotlink observations and provider/feed/rule tags retain their existing
 update semantics. Revisions cannot inject analysis results or override stored action scores.
 
+A publisher revision that takes visible Article text from below 500 characters
+to at least 500 can reopen completed analysis. Schedule one job for the revised
+input if the Summary is missing or neither publisher nor inferred Tags exist.
+Check the locked Article after applying publisher Tag changes. Manual Tags
+remain untouched. The usual ownership, filtering, duplicate and Feed eligibility
+checks still apply. The worker replaces analysis only for the current version.
+
 Completed AI analysis stores `aiAnalysisProvenance`: the analysis input hash (title, description,
 visible-text hash, language and normalized provider tags), content-text hash, and analysis contract version.
 This snapshot and `aiAnalysisCompletedAt` describe the retained analysis, not the revised reading
-copy. They survive publisher revisions and job-history deletion. Null provenance means unknown
+copy. They survive ordinary publisher revisions and job-history deletion. Null provenance means unknown
 legacy/unavailable analysis input; it must not be inferred from current source content. The field
 is available in article details. The nullable column is part of the
 [PostgreSQL baseline](../../../migrations/README.md).

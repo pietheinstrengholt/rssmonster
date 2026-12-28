@@ -112,6 +112,7 @@ export default (sequelize) => {
       articlesFiltered: { type: DataTypes.INTEGER, allowNull: true, defaultValue: null },
       // Counts entries known to require no article change.
       articlesUnchanged: { type: DataTypes.INTEGER, allowNull: true, defaultValue: null },
+      articlesSkippedDeleted: { type: DataTypes.INTEGER, allowNull: true, defaultValue: null },
       // Counts entries suppressed as duplicates.
       articlesDuplicate: { type: DataTypes.INTEGER, allowNull: true, defaultValue: null },
       // Records whether the run was scheduled or started through the API; null when unknown.

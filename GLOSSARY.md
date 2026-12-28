@@ -21,6 +21,13 @@ content, source metadata, read/save/opened state, and optional analysis, media,
 Event, and recommendation data. Reading an Article in RSSMonster and opening its
 original website are separate actions.
 
+### Deleted Article tombstone
+
+A record of a manually deleted Article’s identity for one user and Feed.
+It prevents later crawls from recreating the Article, including publisher
+revisions with the same identity. Removing the Feed or user removes the
+tombstone. Automatic retention cleanup does not create tombstones.
+
 ### Canonical Article, duplicate, and revision
 
 A canonical Article is the primary record to which duplicate versions refer

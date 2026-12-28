@@ -1,8 +1,11 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocked = vi.hoisted(() => ({
+  getInferenceStatus: vi.fn(),
   analyzeArticleContent: vi.fn()
 }));
+
+vi.mock('../../services/inference/status.js', () => ({ getInferenceStatus: mocked.getInferenceStatus }));
 
 vi.mock('../../services/crawl/enrichment/analyzeArticleContent.js', () => ({
   default: mocked.analyzeArticleContent,
@@ -403,6 +406,24 @@ describe('article_enrichment processing-job handler', () => {
       retryable: false
     });
     expect(mocked.analyzeArticleContent).not.toHaveBeenCalled();
+  });
+
+  it.each([{ bullets: [] }, { bullets: ['   '] }])('rejects a missing summary for eligible content %#', async ({ bullets }) => {
+    const { article, job } = await createTarget({ articleOverrides: { contentText: 'x'.repeat(500) } });
+    mocked.getInferenceStatus.mockResolvedValue({ capabilities: { generation: { configured: true } } });
+    mocked.analyzeArticleContent.mockResolvedValue({ ...successfulAnalysis, contentSummaryBullets: bullets });
+    await expect(executeClaimedProcessingJob(job)).resolves.toMatchObject({ status: 'dead' });
+    expect((await article.reload()).aiAnalysisStatus).toBe('failed');
+    expect(article.aiAnalysisCompletedAt).toBeNull();
+  });
+
+  it.each([499, 500])('allows scoring without generation for %i characters', async length => {
+    const { article, job } = await createTarget({ articleOverrides: { contentText: 'x'.repeat(length) } });
+    mocked.getInferenceStatus.mockClear().mockResolvedValue({ capabilities: { generation: { configured: false } } });
+    mocked.analyzeArticleContent.mockResolvedValue({ ...successfulAnalysis, contentSummaryBullets: [], tags: [] });
+    await expect(handleArticleEnrichmentJob(job)).resolves.toMatchObject({ status: 'completed' });
+    expect(mocked.getInferenceStatus).toHaveBeenCalledTimes(length === 500 ? 1 : 0);
+    expect((await article.reload()).aiAnalysisStatus).toBe('complete');
   });
 
   it.each(['capability', 'persistence'])('rejects malformed classification at the %s boundary without retrying', async boundary => {

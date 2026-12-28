@@ -11,6 +11,13 @@ match feed-scoped exact or normalized URLs where appropriate;
 include filtered articles in identity matching;
 identify publisher revisions before duplicate detection.
 
+## Manual deletions
+
+Check parsed entries in batches against `deleted_articles` for the same user
+and Feed. Match a complete publisher identity or full URL hash. Never match
+on a URL suffix alone. Recheck at the crawl write boundary in case an Article
+was deleted after the batch lookup. Count matches as `articlesSkippedDeleted`.
+
 ## Duplicate suppression
 compare user-wide visible-text hashes;
 compare user-wide source-content hashes;

@@ -65,7 +65,9 @@ const processArticle = async (
       ? await updateArticle(feed, candidate.articleData, { execution })
       : await updateArticle(feed, candidate.articleData);
     throwIfExecutionExpired(execution);
-    if (updatePlan.matched && !updatePlan.changed) return emptyArticleResult;
+    if (updatePlan.matched && !updatePlan.changed) {
+      return { ...emptyArticleResult, unchangedArticles: 1 };
+    }
 
     // Resolve existing identities first so retention never blocks their revisions.
     // Undated entries receive the ingestion timestamp when persisted.

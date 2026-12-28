@@ -6,13 +6,14 @@ import SidebarActionButton from '../src/components/sidebar/SidebarActionButton.v
 import SidebarCategoryGroup from '../src/components/sidebar/SidebarCategoryGroup.vue';
 import SidebarFeedItem from '../src/components/sidebar/SidebarFeedItem.vue';
 import SidebarNavItem from '../src/components/sidebar/SidebarNavItem.vue';
-import { updateCategoryOrder } from '../src/api/manager';
+import { updateCategoryOrder, updateFeedOrder } from '../src/api/manager';
 import { useAuthStore } from '../src/store/auth.js';
 import { useOverviewStore } from '../src/store/overview.js';
 import { useSelectionStore } from '../src/store/selection.js';
 import { useUiStore } from '../src/store/ui.js';
 
 vi.mock('../src/api/manager', () => ({
+  updateFeedOrder: vi.fn().mockResolvedValue({ status: 200 }),
   updateCategoryOrder: vi.fn().mockResolvedValue({ status: 200 })
 }));
 
@@ -112,14 +113,15 @@ const initializeStores = () => {
 };
 
 // This function mounts the sidebar with a slot-compatible draggable boundary.
-const mountSidebar = pinia => mount(Sidebar, {
+const mountSidebar = (pinia, options = {}) => mount(Sidebar, {
+  ...options,
   global: {
     plugins: [pinia],
     stubs: {
       BootstrapIcon: true,
       draggable: {
         props: ['modelValue'],
-        template: '<div class="draggable-stub"><slot name="item" v-for="item in modelValue" :key="item.id" :element="item" /></div>'
+        template: '<div class="draggable-stub"><slot name="item" v-for="(item, index) in modelValue" :index="index" :key="item.id" :element="item" /></div>'
       }
     }
   }
@@ -326,6 +328,55 @@ describe('Options API sidebar contracts', () => {
     await wrapper.vm.$nextTick();
     expect(wrapper.get('.sidebar-smart-folders').text()).toContain('Empty folder');
     expect(wrapper.find('[id="10"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('saves the visible Feed swap in this Category and retains hidden positions and counts', async () => {
+    const stores = initializeStores();
+    stores.uiStore.sidebarSettings.hideZeroCountItems = true;
+    const category = stores.overviewStore.categories[0];
+    category.feeds.push(
+      { id: 102, feedName: 'Hidden', unreadCount: 0 },
+      { id: 103, feedName: 'Next', unreadCount: 2 }
+    );
+    const wrapper = mountSidebar(stores.pinia);
+    await wrapper.get('.sidebar-feed-reorder-button').trigger('click');
+    await vi.waitFor(() => expect(wrapper.find('.draggable-stub').exists()).toBe(true));
+    const draggable = wrapper.getComponent('.draggable-stub');
+    draggable.vm.$emit('update:modelValue', [...draggable.props('modelValue')].reverse());
+    await wrapper.vm.$nextTick();
+    expect(updateFeedOrder).toHaveBeenCalledWith(10, [103, 102, 101]);
+    expect(category.feeds.map(feed => feed.id)).toEqual([103, 102, 101]);
+    expect(category.feeds[2].unreadCount).toBe(3);
+    await vi.waitFor(() => expect(wrapper.get('.sidebar-feed-reorder-button').element.disabled).toBe(false));
+    expect(updateCategoryOrder).not.toHaveBeenCalled();
+    await wrapper.get('.sidebar-feed-reorder-button').trigger('click');
+    expect(wrapper.findAll('.sidebar-feed-select').map(item => item.attributes('id'))).toEqual(['103', '101']);
+    stores.uiStore.sidebarSettings.sortOrder = 'name';
+    await wrapper.vm.$nextTick();
+    expect(wrapper.find('.sidebar-feed-reorder-button').exists()).toBe(false);
+    expect(category.feeds.map(feed => feed.id)).toEqual([103, 102, 101]);
+    wrapper.unmount();
+  });
+
+  it('supports keyboard reordering and keeps the saved order on a rejected move', async () => {
+    const stores = initializeStores();
+    const category = stores.overviewStore.categories[0];
+    category.feeds.push({ id: 102, feedName: 'Next' });
+    const wrapper = mountSidebar(stores.pinia, { attachTo: document.body });
+    await wrapper.get('.sidebar-feed-reorder-button').trigger('click');
+    await vi.waitFor(() => expect(wrapper.find('.sidebar-feed-grip').exists()).toBe(true));
+    const grip = wrapper.findAll('.sidebar-feed-grip')[1];
+    grip.element.focus();
+    await grip.trigger('keydown', { key: 'ArrowUp' });
+    await vi.waitFor(() => expect(category.feeds.map(feed => feed.id)).toEqual([102, 101]));
+    await vi.waitFor(() => expect(document.activeElement).toBe(grip.element));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    updateFeedOrder.mockRejectedValueOnce(new Error('Conflict'));
+    await wrapper.get('.sidebar-feed-grip').trigger('keydown', { key: 'ArrowDown' });
+    await vi.waitFor(() => expect(error).toHaveBeenCalled());
+    expect(category.feeds.map(feed => feed.id)).toEqual([102, 101]);
+    error.mockRestore();
     wrapper.unmount();
   });
 

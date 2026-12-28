@@ -20,9 +20,43 @@
           <span v-if="count !== null" class="sidebar-count sidebar-count-white"><span class="sidebar-count-value">{{ formattedCount }}</span></span>
         </span>
       </button>
+      <button
+        v-if="canReorder"
+        type="button"
+        class="sidebar-feed-reorder-button"
+        :aria-pressed="reordering"
+        :aria-label="reordering ? 'Done reordering feeds in ' + category.name : 'Reorder feeds in ' + category.name"
+        :disabled="saving"
+        @click="reordering = !reordering"
+      >
+        {{ reordering ? 'Done' : 'Reorder' }}
+      </button>
     </div>
     <div v-if="category.feeds && isExpanded">
-      <div class="sidebar-feed-list">
+      <Draggable
+        v-if="reordering"
+        class="sidebar-feed-list"
+        :model-value="category.feeds"
+        item-key="id"
+        :disabled="saving"
+        :aria-busy="saving"
+        @update:model-value="saveOrder"
+      >
+        <template #item="{ element, index }">
+          <button
+            type="button"
+            class="sidebar-feed-grip"
+            :aria-label="'Reorder ' + element.feedName"
+            title="Drag or use the up and down arrow keys to reorder"
+            @keydown.up.prevent="moveFeed(index, -1, $event.currentTarget)"
+            @keydown.down.prevent="moveFeed(index, 1, $event.currentTarget)"
+          >
+            <BootstrapIcon icon="grip-vertical" context="control" decorative />
+            <span class="sidebar-item-title-text">{{ element.feedName }}</span>
+          </button>
+        </template>
+      </Draggable>
+      <div v-else class="sidebar-feed-list">
         <SidebarFeedItem
           v-for="(feed, index) in category.feeds"
           :key="feed.id"
@@ -39,6 +73,9 @@
 </template>
 
 <script>
+import { defineAsyncComponent } from 'vue';
+import { useOverviewStore } from '../../store/overview.js';
+import { notifyActionError } from '../../services/actionNotifications.js';
 import SidebarFeedItem from './SidebarFeedItem.vue';
 import { formatCount } from './formatCount.js';
 
@@ -71,9 +108,14 @@ const CATEGORY_ICON_NAMES = new Set([
 
 export default {
   components: {
+    Draggable: defineAsyncComponent(() => import('vuedraggable')),
     SidebarFeedItem
   },
+  data() {
+    return { reordering: false, saving: false };
+  },
   props: {
+    canReorderFeeds: { type: Boolean, default: false },
     shortcut: { type: Boolean, default: false },
     showFeedFavicons: { type: Boolean, default: true },
     collapsible: { type: Boolean, default: false },
@@ -100,7 +142,15 @@ export default {
     }
   },
   emits: ['select-category', 'select-feed', 'toggle-expansion'],
+  watch: {
+    canReorder(allowed) {
+      if (!allowed) this.reordering = false;
+    }
+  },
   computed: {
+    canReorder() {
+      return this.canReorderFeeds && this.isExpanded && this.category.feeds?.length > 1;
+    },
     // This indicates that the category itself, rather than one of its feeds, is selected.
     isSelectedCategory() {
       return !this.collapsible && this.selectedCategoryId == this.category.id && this.selectedFeedId === '%';
@@ -123,6 +173,27 @@ export default {
     }
   },
   methods: {
+    async moveFeed(index, offset, grip) {
+      const feeds = [...this.category.feeds];
+      const target = index + offset;
+      if (target < 0 || target >= feeds.length) return;
+      feeds.splice(target, 0, ...feeds.splice(index, 1));
+      await this.saveOrder(feeds);
+      await this.$nextTick();
+      // Moving a keyed button can drop focus. Respect focus moved elsewhere during the save.
+      if (document.activeElement === document.body) grip.focus();
+    },
+    async saveOrder(feeds) {
+      if (this.saving || !this.reordering) return;
+      this.saving = true;
+      try {
+        await useOverviewStore().saveFeedOrder(this.category.id, feeds);
+      } catch (error) {
+        notifyActionError('Could not save feed order. Reload and try again.', error);
+      } finally {
+        this.saving = false;
+      }
+    },
     // This resolves the active-status count for a feed.
     getFeedCount(feed) {
       const value = this.countResolver(feed);
@@ -161,6 +232,39 @@ export default {
   background-color: var(--sidebar-row-hover-background);
 }
 
+.sidebar-feed-reorder-button,
+.sidebar-feed-grip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-compact);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.sidebar-feed-reorder-button {
+  cursor: pointer;
+  font-size: 12px;
+  padding: var(--space-1);
+  margin-right: var(--space-1);
+}
+
+.sidebar-feed-grip {
+  cursor: grab;
+  width: 100%;
+  min-height: var(--control-height-compact);
+  padding: var(--space-1) var(--space-3);
+}
+
+.sidebar-feed-grip:hover,
+.sidebar-feed-reorder-button:hover {
+  background: var(--sidebar-row-hover-background);
+}
+
+.sidebar-feed-grip:focus-visible,
+.sidebar-feed-reorder-button:focus-visible,
 .sidebar-category-select:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring-color);
   outline-offset: var(--focus-ring-offset);

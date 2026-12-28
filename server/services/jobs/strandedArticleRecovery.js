@@ -3,9 +3,10 @@ import { isInferenceConfigured } from '../inference/configuration.js';
 import { Op } from 'sequelize';
 import db from '../../models/index.js';
 import { shouldSkipArticleClassification } from '../../config/intelligentFeatures.js';
+import { hasSummary, meetsGenerationThreshold } from '../crawl/enrichment/articleAnalysis.js';
 import { enqueueArticleEnrichmentJob } from '../crawl/enrichment/articleEnrichmentJobs.js';
 
-const { Article, Feed, ProcessingJob, sequelize } = db;
+const { Article, Feed, ProcessingJob, Tag, sequelize } = db;
 const unfinishedStatuses = ['pending', 'processing'];
 export const hasUnfinishedAnalysis = article => unfinishedStatuses.includes(article.aiAnalysisStatus) ||
   article.aiAnalysisStatus === 'failed';
@@ -55,7 +56,9 @@ const enqueueCurrentAnalysis = async ({ article, userId, transaction, previousIn
 };
 
 // An older job may still be leased. Only a job for the current inputs can cover a revision.
-export const scheduleRevisedArticleAnalysis = async ({ articleId, userId, previousInputHash, transaction }) => {
+export const scheduleRevisedArticleAnalysis = async ({
+  articleId, userId, previousInputHash, crossedThreshold, transaction
+}) => {
   if (!previousInputHash || shouldSkipArticleClassification(await getInferenceEnvironment()) ||
     !await isInferenceConfigured()) return false;
   const article = await Article.findOne({
@@ -63,7 +66,14 @@ export const scheduleRevisedArticleAnalysis = async ({ articleId, userId, previo
     transaction,
     lock: transaction.LOCK.UPDATE
   });
-  if (!article || !hasUnfinishedAnalysis(article)) return false;
+  if (!article) return false;
+  if (!hasUnfinishedAnalysis(article)) {
+    // A completed scoring-only Article can become eligible for its first Summary and Tags.
+    if (!crossedThreshold || article.aiAnalysisStatus !== 'complete' || !meetsGenerationThreshold(article.contentText)) return false;
+    if (hasSummary(article.contentSummaryBullets) && await Tag.findOne({
+      attributes: ['id'], where: { userId, articleId, tagType: { [Op.in]: ['provider', 'inferred'] } }, transaction
+    })) return false;
+  }
   const feed = await Feed.findOne({
     attributes: ['id'],
     where: { id: article.feedId, userId, applyAiAnalysis: true },

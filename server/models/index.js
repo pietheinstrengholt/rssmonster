@@ -31,6 +31,7 @@ import OidcTransactionModel from './oidcTransaction.js';
 import CategoryModel from './category.js';
 import FeedModel from './feed.js';
 import ArticleModel from './article.js';
+import DeletedArticleModel from './deletedArticle.js';
 import ArticleSyncActionModel from './articleSyncAction.js';
 import TagModel from './tag.js';
 import ActionModel from './action.js';
@@ -69,6 +70,7 @@ const OidcTransaction = OidcTransactionModel(sequelize);
 const Category = CategoryModel(sequelize);
 const Feed = FeedModel(sequelize);
 const Article = ArticleModel(sequelize);
+const DeletedArticle = DeletedArticleModel(sequelize);
 const ArticleSyncAction = ArticleSyncActionModel(sequelize);
 const Tag = TagModel(sequelize);
 const Action = ActionModel(sequelize);
@@ -133,6 +135,9 @@ User.hasMany(PushSubscription, {
   onDelete: 'CASCADE'
 });
 PushSubscription.belongsTo(User, { foreignKey: 'userId', as: 'user' });
+
+DeletedArticle.belongsTo(User, { foreignKey: 'userId', onDelete: 'CASCADE' });
+DeletedArticle.belongsTo(Feed, { foreignKey: 'feedId', onDelete: 'CASCADE' });
 
 // User ↔ Article
 User.hasMany(Article, { foreignKey: 'userId', onDelete: 'CASCADE' });
@@ -331,6 +336,7 @@ export default {
   Category,
   Feed,
   Article,
+  DeletedArticle,
   ArticleSyncAction,
   Tag,
   Action,

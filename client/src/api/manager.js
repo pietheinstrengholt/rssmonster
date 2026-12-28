@@ -38,3 +38,6 @@ export const fetchOverviewCounts = (currentSelection, account) => {
  */
 export const updateCategoryOrder = (order) =>
   api.post('/manager/updateorder', { order });
+
+export const updateFeedOrder = (categoryId, order) =>
+  api.post('/manager/feedorder', { categoryId, order });

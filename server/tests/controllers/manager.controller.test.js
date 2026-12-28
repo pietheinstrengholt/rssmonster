@@ -110,7 +110,7 @@ describe('manager controller', () => {
         ],
         required: false
       }],
-      order: ['categoryOrder', 'name']
+      order: ['categoryOrder', 'name', [expect.any(Object), 'feedOrder', 'ASC NULLS LAST'], [expect.any(Object), 'id', 'ASC']]
     });
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json).toHaveBeenCalledWith({
@@ -256,7 +256,7 @@ describe('manager controller', () => {
       where: { id: 3, userId: 42 }
     });
     expect(feed.update).toHaveBeenCalledWith(
-      { categoryId: 3 },
+      { categoryId: 3, feedOrder: null },
       { where: { userId: 42 } }
     );
     expect(res.status).toHaveBeenCalledWith(200);

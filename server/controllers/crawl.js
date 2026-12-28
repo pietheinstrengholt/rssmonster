@@ -6,6 +6,7 @@ import db from '../models/index.js';
 import { randomUUID } from 'node:crypto';
 const { Action, CrawlRun, Feed } = db;
 import { resolveEffectiveCrawlConfiguration } from '../config/databaseRuntime.js';
+import { deletedEntries } from '../services/crawl/identity/deletedArticles.js';
 import { acquireFeed } from '../services/feeds/feedAcquisition.js';
 import { createFeedParserPool } from '../services/feeds/feedsmith/isolatedFeedParser.js';
 import {
@@ -352,6 +353,7 @@ const runCrawl = async (userId = null, options = {}) => {
   let totalArticleErrors = 0;
   let totalFetchedArticles = 0;
   let totalUnchangedArticles = 0;
+  let totalSkippedDeletedArticles = 0;
   let totalDuplicateArticles = 0;
   let failedFeedCount = 0;
   const feedErrorIds = new Set();
@@ -408,6 +410,7 @@ const runCrawl = async (userId = null, options = {}) => {
     articlesUpdated = 0,
     articlesFiltered = 0,
     articlesUnchanged = 0,
+    articlesSkippedDeleted = 0,
     articlesDuplicate = 0
   }) => {
     const category = classifyCrawlOutcome({
@@ -419,6 +422,7 @@ const runCrawl = async (userId = null, options = {}) => {
     outcomeCounts[category] = Number(outcomeCounts[category] || 0) + 1;
     totalFetchedArticles += Math.max(0, Number(itemCount) || 0);
     totalUnchangedArticles += Math.max(0, Number(articlesUnchanged) || 0);
+    totalSkippedDeletedArticles += Math.max(0, Number(articlesSkippedDeleted) || 0);
     totalDuplicateArticles += Math.max(0, Number(articlesDuplicate) || 0);
     const resolvedUrl = outcome?.discovery?.resolvedUrl || outcome?.url || feed?.url;
     console.log(formatCrawlResultLine({
@@ -451,6 +455,7 @@ const runCrawl = async (userId = null, options = {}) => {
       articlesUpdated,
       articlesFiltered,
       articlesUnchanged,
+      articlesSkippedDeleted,
       articlesDuplicate
     });
     if (![CRAWL_OUTCOMES.SUCCESS, CRAWL_OUTCOMES.EMPTY_FEED].includes(category)) {
@@ -548,6 +553,7 @@ const runCrawl = async (userId = null, options = {}) => {
       totalArticleErrors: 0,
       totalFetchedArticles: 0,
       totalUnchangedArticles: 0,
+      totalSkippedDeletedArticles: 0,
       totalDuplicateArticles: 0,
       failedFeeds: 0,
       timedOutFeeds: 0,
@@ -618,6 +624,7 @@ const runCrawl = async (userId = null, options = {}) => {
     let feedFilteredArticles = 0;
     let feedArticleErrors = 0;
     let feedUnchangedArticles = 0;
+    let feedSkippedDeletedArticles = 0;
     let feedDuplicateArticles = 0;
 
     try {
@@ -809,7 +816,12 @@ const runCrawl = async (userId = null, options = {}) => {
         .filter(publishedAt => publishedAt !== null && publishedAt !== undefined);
       try {
         await assertFeedLeaseOwnership(execution.lease);
+        const deleted = await deletedEntries(activeFeed, entries);
         for (const entry of entries) {
+          if (deleted.has(entry)) {
+            feedSkippedDeletedArticles++;
+            continue;
+          }
           const articleResult = await processArticle(
             activeFeed,
             entry,
@@ -834,6 +846,7 @@ const runCrawl = async (userId = null, options = {}) => {
           feedFilteredArticles += filteredArticles;
           feedArticleErrors += articleErrors;
           feedUnchangedArticles += unchangedArticles;
+          feedSkippedDeletedArticles += Number(articleResult?.skippedDeletedArticles || 0);
           feedDuplicateArticles += duplicateArticles;
           totalNewArticles += newArticles;
           totalUpdatedArticles += updatedArticles;
@@ -950,6 +963,7 @@ const runCrawl = async (userId = null, options = {}) => {
         articlesUpdated: feedUpdatedArticles,
         articlesFiltered: feedFilteredArticles,
         articlesUnchanged: feedUnchangedArticles,
+        articlesSkippedDeleted: feedSkippedDeletedArticles,
         articlesDuplicate: feedDuplicateArticles
       };
     } catch (err) {
@@ -1022,6 +1036,7 @@ const runCrawl = async (userId = null, options = {}) => {
         articlesUpdated: feedUpdatedArticles,
         articlesFiltered: feedFilteredArticles,
         articlesUnchanged: feedUnchangedArticles,
+        articlesSkippedDeleted: feedSkippedDeletedArticles,
         articlesDuplicate: feedDuplicateArticles
       };
     }
@@ -1181,6 +1196,7 @@ const runCrawl = async (userId = null, options = {}) => {
         articlesUpdated: finalResult?.articlesUpdated || 0,
         articlesFiltered: finalResult?.articlesFiltered || 0,
         articlesUnchanged: finalResult?.articlesUnchanged || 0,
+        articlesSkippedDeleted: finalResult?.articlesSkippedDeleted || 0,
         articlesDuplicate: finalResult?.articlesDuplicate || 0
       });
       if (feed.userId) processedUserIds.add(feed.userId);
@@ -1359,6 +1375,7 @@ const runCrawl = async (userId = null, options = {}) => {
     totalArticleErrors,
     totalFetchedArticles,
     totalUnchangedArticles,
+    totalSkippedDeletedArticles,
     totalDuplicateArticles,
     failedFeeds: failedFeedCount,
     timedOutFeeds: timeoutCount,
@@ -1675,6 +1692,7 @@ const performCrawlOperation = async (userId = null, options = {}) => {
         articlesFetched: result.totalFetchedArticles,
         articlesFiltered: result.totalFilteredArticles,
         articlesUnchanged: result.totalUnchangedArticles,
+        articlesSkippedDeleted: result.totalSkippedDeletedArticles,
         articlesDuplicate: result.totalDuplicateArticles,
         durationMs: calculateCrawlDurationMs(crawlRun.startedAt, completedAt)
       });

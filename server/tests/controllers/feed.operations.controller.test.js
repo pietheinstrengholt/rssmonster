@@ -130,6 +130,44 @@ describe('feed operational controllers', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
+  it.each([true, false])('skips RSS rediscovery only on an explicit manual save (%s)', async manual => {
+    const { addFeedSubscription } = await import('../../services/feeds/feedManagement.js');
+    addFeedSubscription.mockResolvedValue({ feed: { id: 8 } });
+    const res = createResponse();
+    const url = 'https://example.com/feed';
+    await feedController.newFeed(createRequest({ body: { url, feedType: 'rss', manual, categoryId: 3 } }), res);
+    expect(addFeedSubscription).toHaveBeenCalledWith(expect.objectContaining({
+      userId: 42, categoryId: 3, inputUrl: url, skipDiscovery: manual
+    }));
+    expect(res.status).toHaveBeenCalledWith(201);
+  });
+
+  it('reports the publisher failure without logging the URL, credentials or body', async () => {
+    const { discoverFeedSubscription, isFeedManagementError } = await import('../../services/feeds/feedManagement.js');
+    isFeedManagementError.mockReturnValueOnce(true);
+    const code = 'FEED_BOT_PROTECTION';
+    const message = 'The publisher returned a bot protection challenge (HTTP 503).';
+    discoverFeedSubscription.mockRejectedValueOnce({ code, message, details: { upstreamStatus: 503, body: 'private' } });
+    const res = createResponse();
+    await feedController.validateFeed(createRequest({ body: { url: 'https://example.com/feed?token=private' } }), res);
+    expect(res.status).toHaveBeenCalledWith(422);
+    expect(res.json).toHaveBeenCalledWith({ code, error_msg: message, upstreamStatus: 503 });
+    expect(console.error).toHaveBeenCalledWith('Feed validation failed', {
+      classification: code, upstreamStatus: 503, durationMs: expect.any(Number)
+    });
+    expect(JSON.stringify(console.error.mock.calls)).not.toContain('private');
+  });
+
+  it('returns a distinct discovery timeout for manual subscription recovery', async () => {
+    const { discoverFeedSubscription, isFeedManagementError } = await import('../../services/feeds/feedManagement.js');
+    isFeedManagementError.mockReturnValueOnce(true);
+    discoverFeedSubscription.mockRejectedValueOnce({ code: 'FEED_DISCOVERY_TIMEOUT', message: 'Feed discovery timed out.' });
+    const res = createResponse();
+    await feedController.validateFeed(createRequest({ body: { url: 'https://example.com/feed' } }), res);
+    expect(res.status).toHaveBeenCalledWith(504);
+    expect(res.json).toHaveBeenCalledWith({ code: 'FEED_DISCOVERY_TIMEOUT', error_msg: 'Feed discovery timed out.' });
+  });
+
   it('returns feed article, event, and ingestion metrics', async () => {
     mocked.feedFindAll.mockResolvedValue([
       {

@@ -1,3 +1,7 @@
+export const meetsGenerationThreshold = text => (text?.length ?? 0) >= 500;
+export const hasSummary = bullets => Array.isArray(bullets) &&
+  bullets.some(bullet => typeof bullet === 'string' && bullet.trim());
+
 // This function creates independent default analysis state for one article.
 export const createDefaultArticleAnalysis = () => ({
   contentSummaryBullets: [],

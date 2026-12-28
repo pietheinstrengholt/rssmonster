@@ -79,6 +79,7 @@ export const persistFeedCrawlResult = async ({
   articlesUpdated = 0,
   articlesFiltered = 0,
   articlesUnchanged = 0,
+  articlesSkippedDeleted = 0,
   articlesDuplicate = 0
 }) => {
   if (!crawlRunId || !feed?.id || !feed?.userId) return null;
@@ -110,6 +111,7 @@ export const persistFeedCrawlResult = async ({
     articlesUpdated: Math.max(0, Number(articlesUpdated) || 0),
     articlesFiltered: Math.max(0, Number(articlesFiltered) || 0),
     articlesUnchanged: Math.max(0, Number(articlesUnchanged) || 0),
+    articlesSkippedDeleted: Math.max(0, Number(articlesSkippedDeleted) || 0),
     articlesDuplicate: Math.max(0, Number(articlesDuplicate) || 0),
     durationMs: Math.max(0, Math.round(Number(durationMs) || 0)),
     errorMessage: errorMessage ? String(errorMessage).slice(0, MAX_ERROR_MESSAGE_LENGTH) : null,

@@ -28,7 +28,7 @@ const ADMISSION_WINDOW_DAYS = [3, 7, 14, 30, 90, 365, 1095, 1825];
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const RETRY_CRAWL_RESULT_ATTRIBUTES = [
   'id', 'status', 'errorCategory', 'durationMs', 'itemsFetched', 'articlesNew',
-  'articlesUpdated', 'articlesFiltered', 'articlesUnchanged', 'articlesDuplicate'
+  'articlesUpdated', 'articlesFiltered', 'articlesUnchanged', 'articlesSkippedDeleted', 'articlesDuplicate'
 ];
 
 // This function normalizes feed tag input from arrays or text fields.
@@ -82,14 +82,23 @@ const normalizeItemFilter = value => {
 };
 
 // This function maps shared feed-management failures to regular API responses.
-const sendFeedManagementError = (res, error) => {
+const sendFeedManagementError = (res, error, validationStartedAt) => {
+  const managed = isFeedManagementError(error);
+  if (validationStartedAt !== undefined) {
+    const status = managed && error.details?.upstreamStatus;
+    console.error('Feed validation failed', {
+      classification: managed ? error.code : error instanceof FeedAuthenticationError ? 'INVALID_AUTHENTICATION' : 'VALIDATION_ERROR',
+      upstreamStatus: Number.isInteger(status) ? status : null,
+      durationMs: Math.round(performance.now() - validationStartedAt)
+    });
+  }
   if (error instanceof FeedAuthenticationError) {
     return res.status(400).json({ error: error.message, error_msg: error.message, field: error.field });
   }
   if (error instanceof SecretEncryptionError) {
     return res.status(503).json({ error: 'Feed credentials could not be stored. Check the server ENCRYPTION_KEY configuration.' });
   }
-  if (!isFeedManagementError(error)) {
+  if (!managed) {
     return res.status(500).json({ error: 'Could not complete the feed request.' });
   }
   if (error.code === 'FEED_NOT_FOUND') {
@@ -101,11 +110,22 @@ const sendFeedManagementError = (res, error) => {
   if (['FEED_AUTHENTICATION_FAILED', 'FEED_ACCESS_DENIED', 'FEED_AUTHENTICATION_ORIGIN_CHANGED'].includes(error.code)) {
     return res.status(422).json({ code: error.code, error_msg: error.message });
   }
+  if (error.code === 'FEED_DISCOVERY_TIMEOUT') {
+    return res.status(504).json({ code: error.code, error_msg: error.message });
+  }
+  if (['FEED_BOT_PROTECTION', 'FEED_TEMPORARILY_UNAVAILABLE', 'FEED_HTTP_ERROR'].includes(error.code)) {
+    return res.status(422).json({
+      code: error.code,
+      upstreamStatus: error.details.upstreamStatus,
+      error_msg: error.message
+    });
+  }
   if (error.code === 'CLOUDFLARE_BLOCKED') {
     return res.status(403).json({
       error_msg:
         'This feed is protected by Cloudflare bot detection and cannot be validated automatically.',
       cloudflare: true,
+      upstreamStatus: error.details.upstreamStatus,
       feedUrl: error.details.feedUrl
     });
   }
@@ -459,7 +479,7 @@ const newFeed = async (req, res, _next) => {
       description: req.body.feedDesc,
       status: req.body.status,
       crawlSince: req.body.crawlSince,
-      skipDiscovery: isHtmlXpath,
+      skipDiscovery: isHtmlXpath || (req.body.manual === true && req.body.feedType === 'rss'),
       feedType: isHtmlXpath ? 'html_xpath' : null,
       sourceConfig,
       authentication: {
@@ -503,6 +523,7 @@ const deleteFeed = async (req, res, _next) => {
 };
 
 const validateFeed = async (req, res, _next) => {
+  const startedAt = performance.now();
   try {
     const userId = req.userData.userId;
     if (!userId) {
@@ -567,8 +588,7 @@ const validateFeed = async (req, res, _next) => {
       favicon
     });
   } catch (err) {
-    console.error('Error in validateFeed');
-    return sendFeedManagementError(res, err);
+    return sendFeedManagementError(res, err, startedAt);
   }
 };
 

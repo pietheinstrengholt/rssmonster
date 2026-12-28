@@ -102,8 +102,9 @@
                     <span class="feed-modal-error" v-if="error_msg">{{ error_msg }}</span>
                 </div>
 
-                <div v-if="isCloudflare" class="feed-cloudflare-warning">
-                    <p>You can still add this feed manually. The feed will be crawled, but may experience intermittent fetch failures due to bot protection.</p>
+                <div v-if="manualFeedUrl" class="feed-cloudflare-warning">
+                    <p v-if="isBotProtected">You can still add this feed manually. The feed will be crawled, but may experience intermittent fetch failures due to bot protection.</p>
+                    <p v-else>If this is a direct feed URL, you can add it now and try fetching articles during the next crawl.</p>
                     <button type="button" class="app-button app-button--warning app-button--compact" :disabled="isBusy" :aria-busy="forceAdding ? 'true' : 'false'" @click="forceAdd">
                         <BootstrapIcon icon="shield-exclamation" aria-hidden="true" />
                         {{ forceAdding ? 'Adding…' : 'Add feed anyway' }}
@@ -118,7 +119,7 @@
                     </button>
                 </div>
 
-                <div v-if="feed.feedName" class="feed-preview-fields">
+                <div v-if="feed.url" class="feed-preview-fields">
                     <section class="feed-form-section">
                         <span class="feed-form-icon" aria-hidden="true">
                             <BootstrapIcon icon="rss-fill" />
@@ -150,7 +151,7 @@
                 Cancel
             </button>
 
-            <button v-if="feed.feedName" type="button" class="app-button app-button--primary base-dialog__button base-dialog__button--primary feed-modal-action" :disabled="isBusy" :aria-busy="saving ? 'true' : 'false'" @click="newFeed">
+            <button v-if="feed.url" type="button" class="app-button app-button--primary base-dialog__button base-dialog__button--primary feed-modal-action" :disabled="isBusy || !feed.feedName?.trim()" :aria-busy="saving ? 'true' : 'false'" @click="newFeed">
                 <BootstrapIcon icon="check2" aria-hidden="true" />
                 {{ saving ? 'Saving…' : isFirstFeed ? 'Add feed' : 'Save changes' }}
             </button>
@@ -422,9 +423,9 @@ export default {
           forceAdding: false,
           saving: false,
           error_msg: "",
-          isCloudflare: false,
+          isBotProtected: false,
           showHtmlXpathFallback: false,
-          cloudflareUrl: null,
+          manualFeedUrl: null,
           url: null,
           feed: {},
           authentication: { authenticationType: null, authenticationUsername: '', authenticationPassword: '' },
@@ -546,9 +547,9 @@ export default {
         resetValidatedFeed() {
             this.feed = {};
             this.error_msg = '';
-            this.isCloudflare = false;
+            this.isBotProtected = false;
             this.showHtmlXpathFallback = false;
-            this.cloudflareUrl = null;
+            this.manualFeedUrl = null;
         },
         // Closes the dialog only when no feed request is pending.
         closeDialog() {
@@ -591,24 +592,34 @@ export default {
                 const result = await validateFeed(this.normalizedUrl, this.selectedCategory,
                     ...(this.authentication.authenticationType === 'basic' ? [this.authenticationData] : []));
                 this.error_msg = "";
-                this.isCloudflare = false;
-                this.cloudflareUrl = null;
+                this.isBotProtected = false;
+                this.manualFeedUrl = null;
                 this.feed = result.data;
             } catch (error) {
                 const data = error.response?.data;
-                if (data?.cloudflare) {
-                    this.isCloudflare = true;
-                    this.cloudflareUrl = data.feedUrl || this.normalizedUrl;
-                    this.error_msg = 'This site could not be validated automatically.';
+                if (data?.code === 'FEED_DISCOVERY_TIMEOUT' || ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code)) {
+                    this.isBotProtected = false;
+                    this.manualFeedUrl = this.normalizedUrl;
+                    this.error_msg = 'Feed validation timed out.';
+                } else if (data?.cloudflare || data?.code === 'FEED_BOT_PROTECTION') {
+                    this.isBotProtected = true;
+                    this.manualFeedUrl = data.feedUrl || this.normalizedUrl;
+                    this.error_msg = data.upstreamStatus
+                        ? `The publisher returned a bot protection challenge (HTTP ${data.upstreamStatus}).`
+                        : 'This site could not be validated automatically.';
+                } else if (data?.code === 'FEED_TEMPORARILY_UNAVAILABLE' || data?.code === 'FEED_HTTP_ERROR') {
+                    this.isBotProtected = false;
+                    this.manualFeedUrl = data.code === 'FEED_TEMPORARILY_UNAVAILABLE' ? this.normalizedUrl : null;
+                    this.error_msg = data.error_msg;
                 } else if (data?.code === 'NON_FEED_CONTENT') {
-                    this.isCloudflare = false;
+                    this.isBotProtected = false;
                     this.showHtmlXpathFallback = true;
-                    this.cloudflareUrl = null;
+                    this.manualFeedUrl = null;
                     this.error_msg = '';
                     this.startHtmlXpathAnalysis(data.pageUrl || this.normalizedUrl);
                 } else {
-                    this.isCloudflare = false;
-                    this.cloudflareUrl = null;
+                    this.isBotProtected = false;
+                    this.manualFeedUrl = null;
                     this.error_msg = isActionableValidationError(error)
                         ? data.error_msg
                         : 'Could not validate this feed. The URL may be invalid or the host may be unavailable.';
@@ -627,7 +638,7 @@ export default {
 
             this.forceAdding = true;
             try {
-                const feedUrl = this.cloudflareUrl || this.url;
+                const feedUrl = this.manualFeedUrl || this.url;
                 // Extract hostname as feed name
                 let feedName;
                 try {
@@ -639,6 +650,7 @@ export default {
                 const result = await createFeed({
                     ...this.authenticationData,
                     categoryId: this.selectedCategory,
+                    manual: true,
                     feedName,
                     feedDesc: null,
                     feedType: 'rss',
@@ -658,7 +670,7 @@ export default {
         },
         // Persists a validated feed and reconciles it through the store.
         async newFeed() {
-            if (this.ajaxRequest || this.forceAdding || this.saving) {
+            if (this.isBusy || !this.feed.feedName?.trim()) {
                 return;
             }
             if (!this.$refs.authentication.validate()) return;

@@ -22,7 +22,8 @@ import {
   fetchOverview,
   fetchOverviewCounts,
   fetchOverviewLite,
-  updateCategoryOrder
+  updateCategoryOrder,
+  updateFeedOrder
 } from '../src/api/manager.js';
 import {
   clearCompletedProcessingJobs,
@@ -162,6 +163,11 @@ describe('manager API contracts', () => {
       }
     );
     expect(get).toHaveBeenCalledWith('/manager/overview-lite');
+  });
+
+  it('scopes the feed order to a category', () => {
+    updateFeedOrder(10, [2, 1]);
+    expect(post).toHaveBeenCalledWith('/manager/feedorder', { categoryId: 10, order: [2, 1] });
   });
 
   // Verifies category ordering uses the manager mutation endpoint.

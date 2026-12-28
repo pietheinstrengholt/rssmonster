@@ -54,7 +54,7 @@ describe('feeds API contracts', () => {
   it('includes Basic credentials and strips stale credentials for None', () => {
     const authentication = { authenticationType: 'basic', authenticationUsername: 'reader', authenticationPassword: 'secret' };
     validateFeed('https://example.com/feed', 3, authentication);
-    expect(post).toHaveBeenLastCalledWith('/feeds/validate', { url: 'https://example.com/feed', categoryId: 3, ...authentication });
+    expect(post).toHaveBeenLastCalledWith('/feeds/validate', { url: 'https://example.com/feed', categoryId: 3, ...authentication }, { timeout: 65000 });
     createFeed({ url: 'https://example.com/feed', ...authentication });
     expect(post.mock.calls.at(-1)[1]).toMatchObject(authentication);
     updateFeed(7, { ...authentication, authenticationType: null });
@@ -76,7 +76,7 @@ describe('feeds API contracts', () => {
     expect(post).toHaveBeenCalledWith('/feeds/validate', {
       url: 'https://example.com/feed.xml',
       categoryId: 3
-    });
+    }, { timeout: 65000 });
   });
 
   // Verifies scraper previews use the explicit source contract and extended timeout.
@@ -117,7 +117,12 @@ describe('feeds API contracts', () => {
 
     createFeed(feed);
 
-    expect(post).toHaveBeenCalledWith('/feeds', feed);
+    expect(post).toHaveBeenCalledWith('/feeds', feed, { timeout: 65000 });
+  });
+
+  it('forwards the manual RSS subscription choice', () => {
+    createFeed({ url: 'https://example.com/feed', feedType: 'rss', manual: true });
+    expect(post.mock.calls.at(-1)[1]).toMatchObject({ manual: true, feedType: 'rss' });
   });
 
   it('includes tested source rules when creating an HTML/XPath feed', () => {
@@ -135,7 +140,7 @@ describe('feeds API contracts', () => {
 
     createFeed(feed);
 
-    expect(post).toHaveBeenCalledWith('/feeds', feed);
+    expect(post).toHaveBeenCalledWith('/feeds', feed, { timeout: 65000 });
   });
 
   // Verifies feed update, mute, rediscovery, and deletion use the selected feed identifier.
