@@ -7,10 +7,7 @@ import {
   createHttpRequest,
   createHttpResponse
 } from '../../services/feeds/http/contracts.js';
-import {
-  RSSMONSTER_USER_AGENT,
-  executeHttpRequest
-} from '../../services/feeds/http/fetchTransport.js';
+import { executeHttpRequest } from '../../services/feeds/http/fetchTransport.js';
 import { createOriginRequestPolicy } from '../../services/feeds/http/requestCoordination.js';
 import {
   getFeedResponseMaxBytes,
@@ -190,7 +187,7 @@ describe('neutral response body reader', () => {
       expect(receivedHeaders['if-modified-since'])
         .toBe('Sun, 09 Aug 2026 11:55:00 GMT');
       expect(receivedHeaders['cache-control']).toBeUndefined();
-      expect(receivedHeaders['user-agent']).toBe(RSSMONSTER_USER_AGENT);
+      expect(receivedHeaders['user-agent']).toBe('RSSMonster/2.0.0');
       expect(receivedHeaders['user-agent']).not.toContain('Chrome');
     } finally {
       server.closeAllConnections();
