@@ -2,7 +2,7 @@
 // These wrappers keep common SQL snippets consistent across search code.
 import { Op, fn, col, where } from 'sequelize';
 
-// Builds a case-insensitive LIKE predicate for a column and search value.
+// Let PostgreSQL lowercase both sides because JavaScript can fold İ differently.
 export const ciLike = (column, value) => (
-  where(fn('LOWER', col(column)), { [Op.like]: `%${String(value).toLowerCase()}%` })
+  where(fn('LOWER', col(column)), { [Op.like]: fn('LOWER', `%${value}%`) })
 );
