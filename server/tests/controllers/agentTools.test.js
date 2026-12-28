@@ -48,6 +48,26 @@ describe('authenticated agent tool callbacks', () => {
     expect(JSON.stringify(result.body)).not.toContain('Private news');
   });
 
+  it('returns the tagged article through articles_by_tag without exposing createdAt', async () => {
+    const userId = owner.id;
+    const category = await db.Category.create({ userId, name: 'News' });
+    const feed = await db.Feed.create({
+      userId, categoryId: category.id, feedName: 'News', url: 'https://news.example/rss'
+    });
+    const article = await db.Article.create({
+      userId, feedId: feed.id, title: 'Weekly pick', status: 'unread', publishedAt: new Date()
+    });
+    await db.Tag.create({ userId, articleId: article.id, name: 'weekly-pick' });
+
+    const token = tokenFor(owner, ['articles_by_tag']);
+    const { body } = await call(token, 'articles_by_tag', { tag: 'weekly-pick' });
+    expect(body.result).toMatchObject({
+      ok: true,
+      data: { articles: [{ id: article.id, title: 'Weekly pick' }] }
+    });
+    expect(body.result.data.articles[0]).not.toHaveProperty('createdAt');
+  });
+
   it('rejects normal login tokens and prevents callback tokens from becoming login tokens', async () => {
     const normal = jwt.sign({ userId: owner.id, accountKey: owner.accountKey }, getJwtSecret());
     expect((await call(normal, 'current_time')).status).toBe(401);

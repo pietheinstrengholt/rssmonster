@@ -1042,7 +1042,7 @@ export const registerRssMonsterTools = (server, userId) => {
         try {
           const page = articlePageOptions({ cursor, detail, limit });
           const articles = await Article.findAll({
-            attributes: articleAttributesForDetail(page.detail),
+            attributes: [...articleAttributesForDetail(page.detail), 'createdAt'],
             include: [
               ...ARTICLE_LIST_INCLUDE,
               {
