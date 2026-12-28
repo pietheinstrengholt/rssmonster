@@ -51,6 +51,127 @@ afterEach(async () => {
 const validate = (input = {}) => request(app).post('/api/feeds/validate').set('Authorization', token)
   .send({ categoryId: category.id, url: 'https://private.example.test/feed', ...credentials, ...input });
 
+describe('manual feed subscription', () => {
+  const url = 'https://publisher.example.test/feed?token=private-query';
+  const create = input => request(app).post('/api/feeds').set('Authorization', token)
+    .send({ url, categoryId: category.id, ...credentials, ...input });
+
+  it('allows a crawl to enqueue work while a new subscription waits for overview invalidation', async () => {
+    let save;
+    try {
+      await db.sequelize.transaction(async transaction => {
+        await db.sequelize.query('SELECT 1 FROM overview_revisions WHERE "userId" = :id FOR UPDATE', {
+          replacements: { id: user.id }, transaction
+        });
+        save = create({}).then(result => result);
+        await vi.waitFor(async () => {
+          const [blocked] = await db.sequelize.query(
+            'SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))',
+            { transaction }
+          );
+          expect(blocked).toHaveLength(1);
+        }, { timeout: 5000 });
+
+        await db.ProcessingJob.create({
+          type: 'personalization_refresh', userId: user.id, dedupeKey: randomUUID()
+        }, { transaction });
+      });
+    } finally {
+      if (save) await save;
+    }
+    expect((await save).status).toBe(201);
+  });
+
+  it('saves a challenged feed without another request and keeps duplicate and credential checks', async () => {
+    http.fetch.mockImplementation(async target => response(target, 503,
+      'Unfortunately, we are temporarily requiring JavaScript to avert AI scrapers. private-body',
+      { server: 'nginx', 'content-type': 'text/html' }));
+    const result = await validate({ url });
+    expect(result.status).toBe(422);
+    expect(result.body).toMatchObject({
+      code: 'FEED_BOT_PROTECTION', upstreamStatus: 503,
+      classification: 'bot_challenge', manualSubscriptionToken: expect.any(String)
+    });
+    expect(result.body.error_msg).toContain('HTTP 503');
+    const { manualSubscriptionToken } = result.body;
+    expect(console.warn).toHaveBeenCalledWith(expect.objectContaining({
+      event: 'feed_validation_failed', hostname: 'publisher.example.test', upstreamStatus: 503,
+      classification: 'bot_challenge', durationMs: expect.any(Number), attempts: 1
+    }));
+    expect(JSON.stringify(console.warn.mock.calls)).not.toContain(manualSubscriptionToken);
+    expect(JSON.stringify([result.body, console.warn.mock.calls])).not.toMatch(/private-query|private-body|test:secret/);
+    expect((await create({ manualSubscriptionToken, url: 'http://127.0.0.1/feed' })).status).toBe(422);
+    expect((await create({ manualSubscriptionToken, authenticationPassword: 'changed' })).status).toBe(422);
+    expect((await create({ manualSubscriptionToken: 'forged' })).status).toBe(422);
+    const created = await create({ manualSubscriptionToken });
+    expect(created.status).toBe(201);
+    expect(created.body.feed).toMatchObject({
+      feedName: 'publisher.example.test', url, categoryId: category.id, status: 'active', authenticationType: 'basic'
+    });
+    expect(created.body.feed).not.toHaveProperty('authenticationPassword');
+    expect((await create({ manualSubscriptionToken })).status).toBe(409);
+    expect(http.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a manual permission issued to another user', async () => {
+    http.fetch.mockImplementation(async target => response(target, 502));
+    const { manualSubscriptionToken } = (await validate({ url })).body;
+    const other = await db.User.create({ username: `other-feed-${randomUUID()}` });
+    try {
+      const otherToken = jwt.sign({ userId: other.id, accountKey: other.accountKey, username: other.username }, getJwtSecret());
+      const result = await request(app).post('/api/feeds').set('Authorization', `Bearer ${otherToken}`)
+        .send({ url, ...credentials, manualSubscriptionToken });
+      expect(result.status).toBe(422);
+      expect(result.body.code).toBe('INVALID_MANUAL_SUBSCRIPTION');
+      expect(http.fetch).toHaveBeenCalledOnce();
+    } finally {
+      await other.destroy();
+    }
+  });
+
+  it.each([408, 429, 500, 502, 503, 504])('offers manual creation for HTTP %i', async status => {
+    http.fetch.mockImplementation(async target => response(target, status));
+    const result = await validate({ url, authenticationType: null });
+    expect(result.body).toMatchObject({
+      upstreamStatus: status, classification: status === 429 ? 'rate_limited' : 'transient_failure',
+      manualSubscriptionToken: expect.any(String)
+    });
+  });
+
+  it('honors Retry-After on the first fetch without retrying discovery', async () => {
+    http.fetch.mockImplementation(async target => response(target, 503, '', { 'retry-after': '300' }));
+    const result = await validate({ url });
+    expect(result.body.classification).toBe('rate_limited');
+    const created = await create({ manualSubscriptionToken: result.body.manualSubscriptionToken });
+    expect(created.status).toBe(201);
+    expect(created.body.feed.nextFetchAt).toBe(result.body.retryAfter);
+    expect(http.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers manual creation after a publisher timeout', async () => {
+    http.fetch.mockRejectedValue(new DOMException('timeout', 'TimeoutError'));
+    const result = await validate({ url });
+    expect(result.body).toMatchObject({ classification: 'timed_out', manualSubscriptionToken: expect.any(String) });
+  });
+
+  it.each([401, 403, 410])('does not authorize an ordinary HTTP %i failure', async status => {
+    http.fetch.mockImplementation(async target => response(target, status, 'Access denied'));
+    const result = await validate({ url, authenticationType: null });
+    expect(result.body.upstreamStatus).toBe(status);
+    expect(result.body).not.toHaveProperty('manualSubscriptionToken');
+  });
+
+  it('distinguishes browser challenges from authenticated access denial', async () => {
+    http.fetch.mockImplementation(async target => response(target, 403, '', { 'cf-mitigated': 'challenge' }));
+    expect((await validate({ url, authenticationType: null })).body).toMatchObject({
+      classification: 'bot_challenge', manualSubscriptionToken: expect.any(String)
+    });
+    const denied = await validate({ url });
+    expect(denied.body.code).toBe('FEED_ACCESS_DENIED');
+    expect(denied.body).not.toHaveProperty('manualSubscriptionToken');
+  });
+});
+
 describe('authenticated feed HTTP flow', () => {
   it('stores a title-only Atom notification once across repeated authenticated crawls', async () => {
     const atom = '<feed xmlns="http://www.w3.org/2005/Atom"><title>Notifications</title><id>urn:notifications</id><updated>2026-09-23T10:00:00Z</updated><entry><id>urn:notification:42</id><title>Task assigned</title><updated>2026-09-23T10:00:00Z</updated><link href="https://private.example.test/tasks/42" /></entry></feed>';

@@ -120,9 +120,12 @@ describe('feeds API contracts', () => {
     expect(post).toHaveBeenCalledWith('/feeds', feed, { timeout: 65000 });
   });
 
-  it('forwards the manual RSS subscription choice', () => {
-    createFeed({ url: 'https://example.com/feed', feedType: 'rss', manual: true });
-    expect(post.mock.calls.at(-1)[1]).toMatchObject({ manual: true, feedType: 'rss' });
+  it('forwards the manual subscription token only on explicit creation', () => {
+    createFeed({ url: 'https://example.com/feed', feedType: 'rss', manualSubscriptionToken: 'validated' });
+    expect(post.mock.calls.at(-1)[1]).toMatchObject({ manualSubscriptionToken: 'validated', feedType: 'rss' });
+    createFeed({ url: 'https://example.com/feed', manual: true });
+    expect(post.mock.calls.at(-1)[1]).not.toHaveProperty('manualSubscriptionToken');
+    expect(post.mock.calls.at(-1)[1]).not.toHaveProperty('manual');
   });
 
   it('includes tested source rules when creating an HTML/XPath feed', () => {

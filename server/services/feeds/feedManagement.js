@@ -13,6 +13,7 @@ import {
   findFeedByUrlAlias,
   registerFeedUrlAliases
 } from './feedUrlAliases.js';
+import { describeValidationFailure, verifyManualSubscriptionToken } from './manualSubscription.js';
 import { isFeedTimeoutError } from './executionDeadline.js';
 import { FETCH_OUTCOMES, isSuccessfulFetchOutcome } from './http/contracts.js';
 import {
@@ -311,11 +312,11 @@ export const toCrawlSinceDate = value => {
 
 // This function serializes category and feed creation for one user.
 const lockUser = async (userId, transaction) => {
-  // Finds the by pk while performing lock user.
+  // Serialize subscription changes while allowing processing jobs to check their user foreign key.
   const user = await User.findByPk(userId, {
     attributes: ['id'],
     transaction,
-    lock: transaction.LOCK.UPDATE
+    lock: transaction.LOCK.NO_KEY_UPDATE
   });
 
   // Rejects processing when user is unavailable.
@@ -543,8 +544,21 @@ export const discoverFeedSubscription = async ({
     if (denied) throw new FeedManagementError(
       denied.response.status === 401 ? 'FEED_AUTHENTICATION_FAILED' : 'FEED_ACCESS_DENIED',
       denied.response.status === 401 ? 'Authentication failed. Check the username and password.' : 'Access to this feed was denied.',
-      { upstreamStatus: denied.response.status }
+      { upstreamStatus: denied.response.status, attempts: denied.attempts }
     );
+  };
+  // Only the submitted URL can authorize manual creation. A speculative
+  // candidate failing after an HTML page or 404 must never grant permission.
+  const validationFailure = error => {
+    const failure = discoveryFailure(observedOutcomes, parseFailures, requireDirectFeed, error);
+    if (!requireDirectFeed) return failure;
+    const primary = observedOutcomes[0] ?? (isFeedTimeoutError(error) ? { type: FETCH_OUTCOMES.TIMED_OUT } : null);
+    if (!primary || (isSuccessfulFetchOutcome(primary) && !primary.botProtection)) return failure;
+    const { message, details } = describeValidationFailure(
+      primary, existingFeedId ? null : userId, query, requestAuthentication
+    );
+    const code = failure.code === 'DISCOVERY_FAILED' ? 'FEED_VALIDATION_FAILED' : failure.code;
+    return new FeedManagementError(code, message, details);
   };
   try {
     discoveryResult = await discoverRssLink.discoverRssLink(
@@ -552,7 +566,7 @@ export const discoverFeedSubscription = async ({
       undefined,
       {
         includeParsedFeed: true,
-        inspectChallenge: requireDirectFeed && !requestAuthentication,
+        inspectChallenge: requireDirectFeed,
         ...(requestAuthentication ? { authentication: requestAuthentication } : {}),
         userId,
         // Retains redirect evidence from the input request and accepted feed.
@@ -565,7 +579,7 @@ export const discoverFeedSubscription = async ({
   } catch (error) {
     if (error?.code === 'FEED_AUTHENTICATION_ORIGIN_CHANGED') throw new FeedManagementError(error.code, error.message);
     authenticationFailure();
-    throw discoveryFailure(observedOutcomes, parseFailures, requireDirectFeed, error);
+    throw validationFailure(error);
   }
 
   if (requireDirectFeed && !requestAuthentication) {
@@ -576,6 +590,10 @@ export const discoverFeedSubscription = async ({
   // Rejects processing when cloudflare is available.
   if (discoveryResult?.cloudflare) {
     authenticationFailure();
+    if (requireDirectFeed && observedOutcomes[0]) {
+      observedOutcomes[0] = { ...observedOutcomes[0], botProtection: true };
+      throw validationFailure();
+    }
     throw new FeedManagementError(
       'CLOUDFLARE_BLOCKED',
       'Feed discovery was blocked by Cloudflare',
@@ -590,7 +608,7 @@ export const discoverFeedSubscription = async ({
   // Rejects processing when discovered url is unavailable.
   if (!discoveredUrl) {
     authenticationFailure();
-    throw discoveryFailure(observedOutcomes, parseFailures, requireDirectFeed);
+    throw validationFailure();
   }
 
   // Normalizes the feed url before performing discover feed subscription.
@@ -843,6 +861,7 @@ export const addFeedSubscription = async ({
   allowExisting = false,
   updateExisting = false,
   skipDiscovery = false,
+  manualSubscriptionToken,
   feedType = null,
   sourceConfig = null,
   authentication = {}
@@ -866,8 +885,18 @@ export const addFeedSubscription = async ({
     }
   }
 
+  let manual;
+  if (manualSubscriptionToken !== undefined) {
+    const url = normalizeFeedUrl(inputUrl);
+    manual = verifyManualSubscriptionToken(manualSubscriptionToken, userId, url,
+      buildFeedRequestAuthentication(url, authenticationValues));
+    if (!manual) {
+      throw new FeedManagementError('INVALID_MANUAL_SUBSCRIPTION', 'Please validate the feed again.');
+    }
+  }
+
   // Manual subscriptions and imports provide metadata without requiring another discovery request.
-  const discovery = skipDiscovery
+  const discovery = skipDiscovery || manual
     ? importedFeedSubscription(inputUrl)
     : await discoverFeedSubscription({ userId, inputUrl, authentication: authenticationValues });
 
@@ -954,7 +983,8 @@ export const addFeedSubscription = async ({
         categoryId: category.id,
         feedName,
         feedDesc: description ?? discovery.feedDesc,
-        feedType: feedType || discovery.feedType,
+        feedType: manual ? 'rss' : feedType || discovery.feedType,
+        ...(manual?.retryAfter ? { nextFetchAt: new Date(manual.retryAfter) } : {}),
         sourceConfig,
         url: discovery.feedUrl,
         favicon: discovery.favicon,

@@ -112,6 +112,35 @@ describe('feed HTTP acquisition contract', () => {
     ]);
   });
 
+  it('inspects browser challenges only for validation while a concurrent crawl discards the body', async () => {
+    const url = 'https://publisher.example.test/feed';
+    const body = 'Please enable JavaScript and cookies to continue';
+    const read = vi.fn();
+    const crawl = createHttpResponse({ url, status: 403, body: createHttpBodyStream({ read, cancel: vi.fn() }) });
+    const transport = vi.fn()
+      .mockResolvedValueOnce({ response: crawl })
+      .mockResolvedValueOnce({ response: neutralResponse({ status: 403, body }) });
+    const [regular, validation] = await Promise.all([
+      acquireHttp({ url }, { transport }),
+      acquireHttp({ url }, { transport, inspectChallenge: true })
+    ]);
+    expect(read).not.toHaveBeenCalled();
+    expect(crawl.body.cancel).toHaveBeenCalledOnce();
+    expect(regular).not.toHaveProperty('botProtection');
+    expect(validation).toMatchObject({ type: 'permanent_failure', botProtection: true });
+    expect(validation).not.toHaveProperty('bodyText');
+  });
+
+  it('discards an oversized challenge page once and preserves the HTTP failure', async () => {
+    const response = neutralResponse({ status: 503, body: 'Verify you are human' + 'x'.repeat(16384) });
+    const result = await acquireHttp({ url: response.url }, {
+      inspectChallenge: true, transport: transportWith({ response })
+    });
+    expect(result).toMatchObject({ type: 'transient_failure', error: { status: 503 } });
+    expect(result).not.toHaveProperty('botProtection');
+    expect(response.body.cancel).toHaveBeenCalledOnce();
+  });
+
   it('separates coalesced responses by credentials and keeps authorization out of outcomes', async () => {
     const url = 'https://private.example.test/partitioned';
     const authentication = password => buildFeedRequestAuthentication(url, { authenticationType: 'basic', authenticationUsername: 'test', authenticationPassword: password });

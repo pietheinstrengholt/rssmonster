@@ -678,11 +678,34 @@ npm install
 cp .env.example .env
 ```
 
-Run with automatic restarts and inference diagnostics during development:
+Run with file watching and inference diagnostics during development:
 
 ```bash
 npm run dev
 ```
+
+For long development crawls on Linux or WSL with a systemd user manager, use
+one supervised process from the inference directory. Stop any existing local
+instance first. The service uses the current Node executable and reads
+`inference/.env`. It runs without file watching and restarts after a crash or
+out-of-memory kill, with a 30-second delay and at most three starts in ten
+minutes. Check available memory before restarting after a memory shortage.
+
+```bash
+npm run dev:supervised
+systemctl --user status rssmonster-inference-dev
+journalctl --user -u rssmonster-inference-dev
+```
+
+Use `systemctl --user stop rssmonster-inference-dev` to stop it intentionally.
+The AI worker probes readiness on its existing cooldown and resumes deferred
+work when inference recovers. Its health file records heartbeat time in
+`updatedAt` and the last successful job in `lastSuccessAt`. Empty polls during
+an outage do not count as successful jobs.
+
+Run the optional supervisor regression on the same type of host with
+`TEST_INFERENCE_SYSTEMD=1 npm test -- tests/supervisedStartup.test.js`.
+It kills and restarts a disposable process without loading models.
 
 Run normally with:
 

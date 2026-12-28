@@ -89,18 +89,22 @@ transport-specific errors through the crawler. Outcomes are `changed`,
 `permanent_failure`, `malformed`, `security_rejected`, `too_large`, and
 `timed_out`.
 
-During direct Feed validation, RSSMonster checks the primary unauthenticated
-response for bot protection. It can inspect up to 32 KiB of a 403 or transient
+During direct Feed validation, RSSMonster checks the primary
+response for bot protection. It can inspect up to 16 KiB of a 403 or transient
 HTTP error page for up to one second within the existing request deadline.
 Validation never executes publisher scripts. Ordinary crawls still discard
 error bodies and respect rate limits.
 
-The Add Feed dialog offers **Add feed anyway** for a detected challenge,
-a validation timeout, or a temporary HTTP failure such as 502, 503 or 504.
-Manual creation skips discovery and retains URL, ownership and duplicate
-checks. The publisher may still block subsequent crawls. Validation failure
-logs include the classification, upstream status when available and elapsed
-milliseconds, without the submitted URL, credentials or response body.
+The Add Feed dialog offers **Add feed anyway** only with a ten-minute
+`manualSubscriptionToken` bound to the user, normalized URL and credentials.
+A detected challenge, server-side timeout or HTTP 408/429/500/502/503/504
+can grant permission. Authentication denials take precedence. A client-side
+timeout without a server response requires another validation attempt.
+Manual creation verifies the token, skips rediscovery and retains URL,
+ownership and transactional duplicate checks. A publisher retry deadline
+delays the first fetch. Subsequent crawls use the usual scheduling and recovery
+rules. Validation logs include classification, upstream status when available
+and elapsed milliseconds without the full URL, credentials or response body.
 
 ## Main components
 
@@ -158,7 +162,7 @@ assumed. Publisher freshness is a lower bound on the next request: adaptive
 scheduling may choose a later time, but not an earlier one. Persisted freshness
 is capped by `FEED_CACHE_FRESHNESS_MAX_MS` (24 hours by default).
 
-Bodies for `304`, rate-limited, transient, and permanent responses are cancelled
+During crawls, bodies for `304`, rate-limited, transient, and permanent responses are cancelled
 without being consumed. This releases network resources and the associated
 origin permit promptly.
 

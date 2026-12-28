@@ -64,7 +64,7 @@ export const createFeed = ({
   url,
   status,
   crawlSince,
-  manual,
+  manualSubscriptionToken,
   sourceConfig,
   ...authentication
 }) => api.post('/feeds', {
@@ -75,7 +75,7 @@ export const createFeed = ({
   url,
   status,
   crawlSince,
-  ...(manual === true ? { manual } : {}),
+  ...(manualSubscriptionToken ? { manualSubscriptionToken } : {}),
   ...(sourceConfig ? { sourceConfig } : {}),
   ...authenticationData(authentication)
 }, { timeout: 65000 });

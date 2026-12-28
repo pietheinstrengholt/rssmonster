@@ -394,7 +394,6 @@ export const createAiWorker = ({
           }
           health.status = pausedUntil.size ? 'paused' : 'healthy';
           health.consecutiveFailures = 0;
-          health.lastSuccessAt = new Date().toISOString();
         } catch (error) {
           health.status = 'degraded';
           health.consecutiveFailures++;

@@ -214,6 +214,7 @@ full service configuration.
 | Command | Arguments | What it does and when to use it |
 | --- | --- | --- |
 | `npm run dev` | None | Starts the inference HTTP service in Node watch mode with `INFERENCE_DEBUG=true`. Use it while developing inference routes or provider integrations. Depending on the selected provider, startup may load or download local models. |
+| `npm run dev:supervised` | None | Starts one development inference service under the Linux systemd user manager with bounded restarts. See [Inference]({% link inference.md %}) for status and shutdown commands. |
 | `npm start` | None | Starts the inference HTTP service normally. Use it for a foreground production-style process; production installations normally supervise the same entry point with PM2. |
 | `npm test` | Vitest filters and CLI options | Runs the complete inference test suite once. Use it for normal verification and in CI. |
 | `npm run test:watch` | Vitest filters and CLI options | Starts inference Vitest in interactive watch mode. Use it during inference development. |

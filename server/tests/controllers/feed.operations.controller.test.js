@@ -130,14 +130,14 @@ describe('feed operational controllers', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  it.each([true, false])('skips RSS rediscovery only on an explicit manual save (%s)', async manual => {
+  it.each([true, false])('does not bypass RSS discovery with a bare manual flag (%s)', async manual => {
     const { addFeedSubscription } = await import('../../services/feeds/feedManagement.js');
     addFeedSubscription.mockResolvedValue({ feed: { id: 8 } });
     const res = createResponse();
     const url = 'https://example.com/feed';
     await feedController.newFeed(createRequest({ body: { url, feedType: 'rss', manual, categoryId: 3 } }), res);
     expect(addFeedSubscription).toHaveBeenCalledWith(expect.objectContaining({
-      userId: 42, categoryId: 3, inputUrl: url, skipDiscovery: manual
+      userId: 42, categoryId: 3, inputUrl: url, skipDiscovery: false, manualSubscriptionToken: undefined
     }));
     expect(res.status).toHaveBeenCalledWith(201);
   });

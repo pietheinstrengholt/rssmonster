@@ -7,6 +7,7 @@
   "main": "src/index.js",
   "scripts": {
     "dev": "INFERENCE_DEBUG=true node --watch src/index.js",
+    "dev:supervised": "systemd-run --user --collect --unit=\"${RSSMONSTER_INFERENCE_UNIT:-rssmonster-inference-dev}\" --same-dir --property=Restart=on-failure --property=RestartSec=30s --property=StartLimitBurst=3 --property=StartLimitIntervalSec=10min --setenv=INFERENCE_DEBUG=true \"$npm_node_execpath\" src/index.js",
     "start": "node src/index.js",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage --coverage.include='src/**/*.js' --coverage.thresholds.80 --coverage.thresholds.perFile",

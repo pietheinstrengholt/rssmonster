@@ -82,9 +82,21 @@ const normalizeItemFilter = value => {
 };
 
 // This function maps shared feed-management failures to regular API responses.
-const sendFeedManagementError = (res, error, validationStartedAt) => {
+const sendFeedManagementError = (res, error, validationStartedAt, hostname) => {
   const managed = isFeedManagementError(error);
-  if (validationStartedAt !== undefined) {
+  if (validationStartedAt !== undefined && managed && error.details?.classification) {
+    const { classification, upstreamStatus, attempts, retryAfter, manualSubscriptionToken } = error.details;
+    console.warn({
+      event: 'feed_validation_failed',
+      hostname,
+      upstreamStatus,
+      classification,
+      manualSubscriptionAllowed: Boolean(manualSubscriptionToken),
+      durationMs: Math.round(performance.now() - validationStartedAt),
+      attempts,
+      retryAfter
+    });
+  } else if (validationStartedAt !== undefined) {
     const status = managed && error.details?.upstreamStatus;
     console.error('Feed validation failed', {
       classification: managed ? error.code : error instanceof FeedAuthenticationError ? 'INVALID_AUTHENTICATION' : 'VALIDATION_ERROR',
@@ -107,17 +119,13 @@ const sendFeedManagementError = (res, error, validationStartedAt) => {
   if (error.code === 'FEED_EXISTS') {
     return res.status(409).json({ error_msg: 'Feed already exists.' });
   }
-  if (['FEED_AUTHENTICATION_FAILED', 'FEED_ACCESS_DENIED', 'FEED_AUTHENTICATION_ORIGIN_CHANGED'].includes(error.code)) {
+  if (['FEED_AUTHENTICATION_FAILED', 'FEED_ACCESS_DENIED', 'FEED_AUTHENTICATION_ORIGIN_CHANGED', 'INVALID_MANUAL_SUBSCRIPTION'].includes(error.code)) {
     return res.status(422).json({ code: error.code, error_msg: error.message });
   }
-  if (error.code === 'FEED_DISCOVERY_TIMEOUT') {
-    return res.status(504).json({ code: error.code, error_msg: error.message });
-  }
-  if (['FEED_BOT_PROTECTION', 'FEED_TEMPORARILY_UNAVAILABLE', 'FEED_HTTP_ERROR'].includes(error.code)) {
-    return res.status(422).json({
-      code: error.code,
-      upstreamStatus: error.details.upstreamStatus,
-      error_msg: error.message
+  if (['FEED_DISCOVERY_TIMEOUT', 'FEED_BOT_PROTECTION', 'FEED_TEMPORARILY_UNAVAILABLE', 'FEED_HTTP_ERROR', 'FEED_VALIDATION_FAILED'].includes(error.code)) {
+    const { upstreamStatus, classification, attempts, retryAfter, manualSubscriptionToken } = error.details || {};
+    return res.status(error.code === 'FEED_DISCOVERY_TIMEOUT' ? 504 : 422).json({
+      code: error.code, error_msg: error.message, upstreamStatus, classification, attempts, retryAfter, manualSubscriptionToken
     });
   }
   if (error.code === 'CLOUDFLARE_BLOCKED') {
@@ -479,7 +487,8 @@ const newFeed = async (req, res, _next) => {
       description: req.body.feedDesc,
       status: req.body.status,
       crawlSince: req.body.crawlSince,
-      skipDiscovery: isHtmlXpath || (req.body.manual === true && req.body.feedType === 'rss'),
+      skipDiscovery: isHtmlXpath,
+      manualSubscriptionToken: isHtmlXpath ? undefined : req.body.manualSubscriptionToken,
       feedType: isHtmlXpath ? 'html_xpath' : null,
       sourceConfig,
       authentication: {
@@ -588,7 +597,7 @@ const validateFeed = async (req, res, _next) => {
       favicon
     });
   } catch (err) {
-    return sendFeedManagementError(res, err, startedAt);
+    return sendFeedManagementError(res, err, startedAt, URL.parse(req.body.url)?.hostname);
   }
 };
 

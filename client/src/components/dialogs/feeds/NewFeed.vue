@@ -102,9 +102,8 @@
                     <span class="feed-modal-error" v-if="error_msg">{{ error_msg }}</span>
                 </div>
 
-                <div v-if="manualFeedUrl" class="feed-cloudflare-warning">
-                    <p v-if="isBotProtected">You can still add this feed manually. The feed will be crawled, but may experience intermittent fetch failures due to bot protection.</p>
-                    <p v-else>If this is a direct feed URL, you can add it now and try fetching articles during the next crawl.</p>
+                <div v-if="manualSubscriptionToken" class="feed-manual-warning">
+                    <p>If this is the direct feed URL, you can add it now. RSSMonster will try again during scheduled crawls. Articles will appear once the publisher allows access.</p>
                     <button type="button" class="app-button app-button--warning app-button--compact" :disabled="isBusy" :aria-busy="forceAdding ? 'true' : 'false'" @click="forceAdd">
                         <BootstrapIcon icon="shield-exclamation" aria-hidden="true" />
                         {{ forceAdding ? 'Adding…' : 'Add feed anyway' }}
@@ -164,7 +163,7 @@
                 :disabled="isBusy || !hasValidUrl"
                 :aria-busy="ajaxRequest ? 'true' : 'false'"
             >
-                {{ ajaxRequest ? 'Validating…' : 'Validate feed' }}
+                {{ ajaxRequest ? 'Validating…' : manualSubscriptionToken ? 'Retry validation' : 'Validate feed' }}
             </button>
         </template>
     </BaseDialog>
@@ -301,7 +300,7 @@
     color: var(--text-error);
 }
 
-.feed-cloudflare-warning {
+.feed-manual-warning {
     display: grid;
     gap: 0.5rem;
     margin: 0 0 1rem;
@@ -323,7 +322,7 @@
     color: var(--settings-info-text);
 }
 
-.feed-cloudflare-warning p,
+.feed-manual-warning p,
 .feed-html-xpath-fallback p {
     margin: 0;
     font-size: 14px;
@@ -361,7 +360,7 @@
     color: var(--settings-info-text);
 }
 
-:global(:root[data-theme='dark']) .feed-cloudflare-warning {
+:global(:root[data-theme='dark']) .feed-manual-warning {
     background: var(--surface-warning);
     border-color: var(--border-warning);
     color: var(--color-warning);
@@ -398,7 +397,8 @@ import FeedAuthentication from './FeedAuthentication.vue';
 const isActionableValidationError = error => {
     const data = error?.response?.data;
     return error?.response?.status === 409
-        || ['FEED_AUTHENTICATION_FAILED', 'FEED_ACCESS_DENIED', 'FEED_AUTHENTICATION_ORIGIN_CHANGED'].includes(data?.code)
+        || ['FEED_DISCOVERY_TIMEOUT', 'FEED_BOT_PROTECTION', 'FEED_TEMPORARILY_UNAVAILABLE', 'FEED_HTTP_ERROR',
+            'FEED_VALIDATION_FAILED', 'INVALID_MANUAL_SUBSCRIPTION', 'FEED_AUTHENTICATION_FAILED', 'FEED_ACCESS_DENIED', 'FEED_AUTHENTICATION_ORIGIN_CHANGED'].includes(data?.code)
         || data?.error_msg === 'Feed already exists.'
         || data?.error_msg === 'Category is invalid.';
 };
@@ -423,9 +423,8 @@ export default {
           forceAdding: false,
           saving: false,
           error_msg: "",
-          isBotProtected: false,
+          manualSubscriptionToken: null,
           showHtmlXpathFallback: false,
-          manualFeedUrl: null,
           url: null,
           feed: {},
           authentication: { authenticationType: null, authenticationUsername: '', authenticationPassword: '' },
@@ -547,9 +546,8 @@ export default {
         resetValidatedFeed() {
             this.feed = {};
             this.error_msg = '';
-            this.isBotProtected = false;
+            this.manualSubscriptionToken = null;
             this.showHtmlXpathFallback = false;
-            this.manualFeedUrl = null;
         },
         // Closes the dialog only when no feed request is pending.
         closeDialog() {
@@ -585,41 +583,25 @@ export default {
             if (!this.$refs.authentication.validate()) return;
 
             //set ajaxRequest to true so the please wait shows up the screen
+            this.resetValidatedFeed();
             this.ajaxRequest = true;
-            this.showHtmlXpathFallback = false;
 
             try {
                 const result = await validateFeed(this.normalizedUrl, this.selectedCategory,
                     ...(this.authentication.authenticationType === 'basic' ? [this.authenticationData] : []));
-                this.error_msg = "";
-                this.isBotProtected = false;
-                this.manualFeedUrl = null;
-                this.feed = result.data;
+                this.feed = {
+                    ...result.data,
+                    feedName: result.data.feedName || new URL(result.data.url || this.normalizedUrl).hostname
+                };
             } catch (error) {
                 const data = error.response?.data;
-                if (data?.code === 'FEED_DISCOVERY_TIMEOUT' || ['ECONNABORTED', 'ETIMEDOUT'].includes(error.code)) {
-                    this.isBotProtected = false;
-                    this.manualFeedUrl = this.normalizedUrl;
-                    this.error_msg = 'Feed validation timed out.';
-                } else if (data?.cloudflare || data?.code === 'FEED_BOT_PROTECTION') {
-                    this.isBotProtected = true;
-                    this.manualFeedUrl = data.feedUrl || this.normalizedUrl;
-                    this.error_msg = data.upstreamStatus
-                        ? `The publisher returned a bot protection challenge (HTTP ${data.upstreamStatus}).`
-                        : 'This site could not be validated automatically.';
-                } else if (data?.code === 'FEED_TEMPORARILY_UNAVAILABLE' || data?.code === 'FEED_HTTP_ERROR') {
-                    this.isBotProtected = false;
-                    this.manualFeedUrl = data.code === 'FEED_TEMPORARILY_UNAVAILABLE' ? this.normalizedUrl : null;
-                    this.error_msg = data.error_msg;
+                if (['ECONNABORTED', 'ETIMEDOUT'].includes(error.code)) {
+                    this.error_msg = 'Feed validation timed out. Please try again.';
                 } else if (data?.code === 'NON_FEED_CONTENT') {
-                    this.isBotProtected = false;
                     this.showHtmlXpathFallback = true;
-                    this.manualFeedUrl = null;
-                    this.error_msg = '';
                     this.startHtmlXpathAnalysis(data.pageUrl || this.normalizedUrl);
                 } else {
-                    this.isBotProtected = false;
-                    this.manualFeedUrl = null;
+                    this.manualSubscriptionToken = data?.manualSubscriptionToken || null;
                     this.error_msg = isActionableValidationError(error)
                         ? data.error_msg
                         : 'Could not validate this feed. The URL may be invalid or the host may be unavailable.';
@@ -631,27 +613,17 @@ export default {
         },
         // Creates a feed directly when automated discovery is blocked.
         async forceAdd() {
-            if (this.ajaxRequest || this.forceAdding || this.saving) {
-                return;
-            }
+            if (this.isBusy || !this.manualSubscriptionToken || !this.hasValidUrl) return;
             if (!this.$refs.authentication.validate()) return;
 
             this.forceAdding = true;
             try {
-                const feedUrl = this.manualFeedUrl || this.url;
-                // Extract hostname as feed name
-                let feedName;
-                try {
-                    feedName = new URL(feedUrl).hostname;
-                } catch {
-                    feedName = feedUrl;
-                }
-
+                const feedUrl = this.normalizedUrl;
                 const result = await createFeed({
                     ...this.authenticationData,
                     categoryId: this.selectedCategory,
-                    manual: true,
-                    feedName,
+                    manualSubscriptionToken: this.manualSubscriptionToken,
+                    feedName: new URL(feedUrl).hostname,
                     feedDesc: null,
                     feedType: 'rss',
                     url: feedUrl,
@@ -661,8 +633,13 @@ export default {
 
                 this.reconcileFeed(result);
                 this.uiStore.setShowModal('');
-            } catch {
-                this.error_msg = 'Could not add this feed. Please try again.';
+            } catch (error) {
+                if (isActionableValidationError(error)) {
+                    this.manualSubscriptionToken = null;
+                    this.error_msg = error.response.data.error_msg;
+                } else {
+                    this.error_msg = 'Could not add this feed. Please try again.';
+                }
                 console.error('Error force-adding feed');
             } finally {
                 this.forceAdding = false;

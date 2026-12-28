@@ -66,46 +66,6 @@ afterEach(() => {
 });
 
 describe('NewFeed', () => {
-  it('keeps an unnamed validated feed editable until a name is supplied', async () => {
-    mountNewFeed();
-    const url = 'https://example.com/feed';
-    validateFeed.mockResolvedValue({ data: { feedName: null, url } });
-    await wrapper.get('#feed-url').setValue(url);
-    await wrapper.get('form').trigger('submit');
-    await flushPromises();
-    const save = wrapper.findAll('button').find(button => button.text() === 'Save changes');
-    expect(save.element.disabled).toBe(true);
-    await wrapper.get('#inputFeedName').setValue('Example');
-    expect(save.element.disabled).toBe(false);
-    await wrapper.get('#inputFeedName').setValue('  ');
-    expect(save.element.disabled).toBe(true);
-    await wrapper.get('#inputFeedName').setValue('Example');
-    createFeed.mockResolvedValue({ data: { feed: { id: 1, categoryId: 3 } } });
-    await save.trigger('click');
-    await flushPromises();
-    expect(createFeed).toHaveBeenCalledWith(expect.objectContaining({ url, feedName: 'Example', categoryId: 3 }));
-  });
-
-  it.each([
-    { code: 'ECONNABORTED' },
-    { code: 'ETIMEDOUT' },
-    { response: { data: { code: 'FEED_DISCOVERY_TIMEOUT' } } }
-  ])('offers explicit manual creation after timeout %j', async error => {
-    mountNewFeed();
-    validateFeed.mockRejectedValue(error);
-    await wrapper.get('#feed-url').setValue('example.com/feed');
-    await wrapper.get('form').trigger('submit');
-    await flushPromises();
-    expect(wrapper.text()).toContain('validation timed out');
-    expect(createFeed).not.toHaveBeenCalled();
-    createFeed.mockResolvedValue({ data: { feed: { id: 1, categoryId: 3 } } });
-    await wrapper.findAll('button').find(button => button.text() === 'Add feed anyway').trigger('click');
-    await flushPromises();
-    expect(createFeed).toHaveBeenCalledWith(expect.objectContaining({
-      manual: true, url: 'https://example.com/feed', categoryId: 3, feedType: 'rss'
-    }));
-  });
-
   it('adds a first feed with no category and reconciles the lazily created category', async () => {
     const { store } = mountNewFeed([]);
     expect(wrapper.text()).toContain('Add your first feed');
@@ -273,8 +233,7 @@ describe('NewFeed', () => {
       url: 'https://example.com',
       selectedCategory: 3,
       error_msg: 'Old error',
-      isBotProtected: true,
-      manualFeedUrl: 'https://old.example'
+      manualSubscriptionToken: 'stale'
     });
 
     await wrapper.get('form').trigger('submit');
@@ -283,10 +242,31 @@ describe('NewFeed', () => {
     expect(validateFeed).toHaveBeenCalledWith('https://example.com', 3);
     expect(wrapper.vm.ajaxRequest).toBe(false);
     expect(wrapper.vm.error_msg).toBe('');
-    expect(wrapper.vm.isBotProtected).toBe(false);
-    expect(wrapper.vm.manualFeedUrl).toBeNull();
+    expect(wrapper.text()).not.toContain('Add feed anyway');
     expect(wrapper.get('#inputFeedName').element.value).toBe('Example');
     expect(wrapper.text()).toContain('Save changes');
+  });
+
+  it('keeps an untitled validated feed editable and saves its resolved URL', async () => {
+    const url = 'https://news.example.com/feed.xml';
+    validateFeed.mockResolvedValue({ data: { feedName: null, url } });
+    createFeed.mockResolvedValue({ data: { feed: { id: 1, categoryId: 3 } } });
+    mountNewFeed();
+    await wrapper.get('#feed-url').setValue('https://example.com');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(wrapper.get('#inputFeedName').element.value).toBe('news.example.com');
+    const save = wrapper.findAll('button').find(button => button.text() === 'Save changes');
+    expect(save.element.disabled).toBe(false);
+    await wrapper.get('#inputFeedName').setValue('');
+    expect(save.element.disabled).toBe(true);
+    await wrapper.get('#inputFeedName').setValue('  ');
+    expect(save.element.disabled).toBe(true);
+    await wrapper.get('#inputFeedName').setValue('Local news');
+    await wrapper.findAll('button').find(button => button.text() === 'Save changes').trigger('click');
+
+    expect(createFeed).toHaveBeenCalledWith(expect.objectContaining({ url, categoryId: 3, feedName: 'Local news' }));
   });
 
   it('clears previously validated metadata when the URL is edited', async () => {
@@ -343,8 +323,7 @@ describe('NewFeed', () => {
     await flushPromises();
 
     expect(wrapper.vm.ajaxRequest).toBe(false);
-    expect(wrapper.vm.isBotProtected).toBe(false);
-    expect(wrapper.vm.manualFeedUrl).toBeNull();
+    expect(wrapper.text()).not.toContain('Add feed anyway');
     expect(wrapper.text()).not.toContain('Could not validate this feed');
     expect(store.uiStore.htmlXpathDraft).toEqual({
       url: 'https://example.com/final',
@@ -374,9 +353,9 @@ describe('NewFeed', () => {
   });
 
   // Verifies a timeout remains an error because no page is available to configure for scraping.
-  it('reports a validation timeout without offering the scraper fallback', async () => {
+  it.each(['ECONNABORTED', 'ETIMEDOUT'])('requires revalidation after a browser timeout (%s)', async code => {
     const error = Object.assign(new Error('timeout of 15000ms exceeded'), {
-      code: 'ECONNABORTED'
+      code
     });
     validateFeed.mockRejectedValue(error);
     mountNewFeed();
@@ -386,6 +365,7 @@ describe('NewFeed', () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain('Feed validation timed out');
+    expect(wrapper.text()).not.toContain('Add feed anyway');
     expect(wrapper.text()).not.toContain('Use HTML + XPath (Web scraping)');
   });
 
@@ -466,6 +446,7 @@ describe('NewFeed', () => {
   });
 
   it.each([
+    ['FEED_DISCOVERY_TIMEOUT', 504, true],
     ['FEED_BOT_PROTECTION', 503, true],
     ['FEED_BOT_PROTECTION', 403, true],
     ['FEED_TEMPORARILY_UNAVAILABLE', 502, true],
@@ -476,104 +457,89 @@ describe('NewFeed', () => {
   ])('shows %s HTTP %i and limits manual creation', async (code, upstreamStatus, manual) => {
     mountNewFeed();
     validateFeed.mockRejectedValue({ response: { status: 422, data: {
-      code, upstreamStatus, error_msg: `The publisher returned HTTP ${upstreamStatus}.`
+      code, upstreamStatus, manualSubscriptionToken: manual ? 'permission' : undefined, error_msg: `The publisher returned HTTP ${upstreamStatus}.`
     } } });
     await wrapper.get('#feed-url').setValue('example.com/feed');
     await wrapper.get('form').trigger('submit');
     await flushPromises();
     expect(wrapper.text()).toContain(`HTTP ${upstreamStatus}`);
     expect(wrapper.text().includes('Add feed anyway')).toBe(manual);
-    expect(wrapper.vm.manualFeedUrl).toBe(manual ? 'https://example.com/feed' : null);
+    expect(wrapper.vm.manualSubscriptionToken).toBe(manual ? 'permission' : null);
     expect(createFeed).not.toHaveBeenCalled();
   });
 
-  // Verifies bot-protected validation failures retain the canonical URL for manual creation.
-  it('offers manual creation for a Cloudflare-protected feed', async () => {
+  const offerManualSubscription = async () => {
     validateFeed.mockRejectedValue({
       response: {
+        status: 422,
         data: {
-          cloudflare: true,
-          feedUrl: 'https://example.com/protected.xml'
+          code: 'FEED_VALIDATION_FAILED',
+          manualSubscriptionToken: 'permission',
+          error_msg: 'The publisher requires a browser verification step. (HTTP 503)'
         }
       }
     });
-    mountNewFeed();
-    await wrapper.setData({ url: 'https://example.com', selectedCategory: 3 });
-
+    const { store } = mountNewFeed();
+    await wrapper.setData({ url: 'example.com/protected.xml', selectedCategory: 3, crawlSince: '1m' });
     await wrapper.get('form').trigger('submit');
     await flushPromises();
+    return store;
+  };
 
-    expect(wrapper.vm.manualFeedUrl).toBe('https://example.com/protected.xml');
+  it('explains a challenge and invalidates the manual option when the URL changes', async () => {
+    await offerManualSubscription();
+    expect(wrapper.text()).toContain('HTTP 503');
     expect(wrapper.text()).toContain('Add feed anyway');
+    expect(wrapper.text()).toContain('Retry validation');
     expect(wrapper.text()).not.toContain('Use HTML + XPath (Web scraping)');
+    await wrapper.get('#feed-url').setValue('https://different.example/feed');
+    expect(wrapper.text()).not.toContain('Add feed anyway');
   });
 
-  // Verifies manual creation derives a useful name and reconciles the persisted feed.
-  it('force-adds a protected feed', async () => {
+  it('withdraws manual creation after retry returns a permanent denial', async () => {
+    await offerManualSubscription();
+    validateFeed.mockRejectedValueOnce({ response: { status: 422, data: {
+      code: 'FEED_VALIDATION_FAILED', error_msg: 'The publisher denied access. (HTTP 403)'
+    } } });
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(wrapper.text()).toContain('HTTP 403');
+    expect(wrapper.text()).not.toContain('Add feed anyway');
+  });
+
+  it('creates a protected feed once, retaining the validated URL and subscription settings', async () => {
     const persistedFeed = { id: 9, feedName: 'example.com' };
-    createFeed.mockResolvedValue({ data: { feed: persistedFeed } });
-    const { store } = mountNewFeed();
-    await wrapper.setData({
-      selectedCategory: 3,
-      manualFeedUrl: 'https://example.com/protected.xml',
-      crawlSince: '1m'
-    });
-
-    await wrapper.vm.forceAdd();
-
+    const deferred = createDeferred();
+    createFeed.mockReturnValue(deferred.promise);
+    const store = await offerManualSubscription();
+    const button = wrapper.get('.feed-manual-warning button');
+    await button.trigger('click');
+    expect(button.attributes('disabled')).toBeDefined();
+    await button.trigger('click');
+    expect(createFeed).toHaveBeenCalledOnce();
     expect(createFeed).toHaveBeenCalledWith({
       categoryId: 3,
-      manual: true,
       feedName: 'example.com',
       feedDesc: null,
       feedType: 'rss',
+      manualSubscriptionToken: 'permission',
       url: 'https://example.com/protected.xml',
       status: 'active',
       crawlSince: '1m'
     });
+    deferred.resolve({ data: { feed: persistedFeed } });
+    await flushPromises();
     expect(store.overviewStore.addFeed).toHaveBeenCalledWith(3, persistedFeed);
     expect(store.uiStore.setShowModal).toHaveBeenCalledWith('');
   });
 
-  // Verifies repeated manual-add actions cannot create the same feed twice.
-  it('prevents duplicate force-add requests', async () => {
-    const deferred = createDeferred();
-    createFeed.mockReturnValue(deferred.promise);
-    mountNewFeed();
-    await wrapper.setData({
-      isBotProtected: true,
-      selectedCategory: 3,
-      manualFeedUrl: 'https://example.com/protected.xml'
-    });
-
-    const firstRequest = wrapper.vm.forceAdd();
-    await wrapper.vm.forceAdd();
-    await wrapper.vm.$nextTick();
-
-    expect(createFeed).toHaveBeenCalledOnce();
-    expect(wrapper.get('.feed-cloudflare-warning button').attributes('disabled')).toBeDefined();
-
-    deferred.resolve({ data: { feed: { id: 9, feedName: 'example.com' } } });
-    await firstRequest;
-  });
-
-  // Verifies malformed manual URLs fall back to their raw value and preserve the form on failure.
-  it('keeps force-add failures editable for malformed URLs', async () => {
-    const error = new Error('create failed');
-    createFeed.mockRejectedValue(error);
-    const { store } = mountNewFeed();
-    await wrapper.setData({
-      url: 'example feed',
-      selectedCategory: 3
-    });
-
-    await wrapper.vm.forceAdd();
-
-    expect(createFeed).toHaveBeenCalledWith(expect.objectContaining({
-      feedName: 'example feed',
-      url: 'example feed'
-    }));
-    expect(wrapper.vm.error_msg).toBe('Could not add this feed. Please try again.');
+  it('keeps the form editable after a manual creation failure', async () => {
+    createFeed.mockRejectedValue(new Error('create failed'));
+    const store = await offerManualSubscription();
+    await wrapper.get('.feed-manual-warning button').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('Could not add this feed. Please try again.');
+    expect(wrapper.get('#feed-url').element.value).toBe('example.com/protected.xml');
     expect(store.overviewStore.addFeed).not.toHaveBeenCalled();
     expect(console.error).toHaveBeenCalledWith('Error force-adding feed');
   });

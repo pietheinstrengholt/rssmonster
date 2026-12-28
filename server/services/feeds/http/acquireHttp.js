@@ -18,10 +18,10 @@ import { resolveDeadlineAt } from '../executionDeadline.js';
 import { feedAuthenticationIdentity } from './feedRequestAuthentication.js';
 
 const TRANSIENT_HTTP_STATUSES = new Set([408, 425, 500, 502, 503, 504]);
-const CHALLENGE_MAX_BYTES = 32 * 1024;
+const CHALLENGE_MAX_BYTES = 16 * 1024;
 
 const isBotChallenge = (text = '') =>
-  /verify (?:that )?you(?: are|'re) (?:a )?human|checking your browser|captcha-delivery\.com|\/cdn-cgi\/challenge-platform\//i.test(text)
+  /requiring javascript to avert (?:ai )?scrapers|enable javascript and cookies to continue|verify (?:that )?you(?: are|'re) (?:a )?human|checking your browser|captcha-delivery\.com|\/cdn-cgi\/challenge-platform\//i.test(text)
   || (/document\.cookie\s*=/i.test(text) && /location\.reload\s*\(/i.test(text)
     && /bots?|scrapers?|automated requests/i.test(text));
 
@@ -86,31 +86,14 @@ const acquireRequest = async (request, transport, inspectChallenge) => {
     });
   }
 
-  if (
-    response.status === 429 ||
-    (response.status === 503 && policy.retryAfterAt)
-  ) {
-    cancelDiscardedBody(response, FETCH_OUTCOMES.RATE_LIMITED);
-    return createFetchOutcome(FETCH_OUTCOMES.RATE_LIMITED, {
-      request,
-      response,
-      policy,
-      attempts,
-      error: {
-        type: FETCH_OUTCOMES.RATE_LIMITED,
-        message: `Server rate limited the request (HTTP ${response.status})`,
-        status: response.status,
-        retryAfter: policy.retryAfterAt
-      }
-    });
-  }
-
   if (response.status < 200 || response.status >= 300) {
-    const type = TRANSIENT_HTTP_STATUSES.has(response.status)
+    const rateLimited = response.status === 429 || (response.status === 503 && policy.retryAfterAt);
+    const type = rateLimited ? FETCH_OUTCOMES.RATE_LIMITED : TRANSIENT_HTTP_STATUSES.has(response.status)
       ? FETCH_OUTCOMES.TRANSIENT_FAILURE : FETCH_OUTCOMES.PERMANENT_FAILURE;
-    let botProtection = false;
-    // Only direct validation inspects small challenge pages. Never retain their contents.
-    if (inspectChallenge && (response.status === 403 || type === FETCH_OUTCOMES.TRANSIENT_FAILURE)) {
+    const inspect = inspectChallenge && (response.status === 403 || TRANSIENT_HTTP_STATUSES.has(response.status));
+    let botProtection = inspect && response.headers['cf-mitigated'] === 'challenge';
+    // The bounded reader owns cancellation once it starts consuming the body.
+    if (inspect && !botProtection) {
       const { text } = await readResponseText(response, {
         maxBytes: Math.min(CHALLENGE_MAX_BYTES, getFeedResponseMaxBytes()),
         timeoutMs: Math.min(1000, request.bodyTimeoutMs),
@@ -129,7 +112,8 @@ const acquireRequest = async (request, transport, inspectChallenge) => {
       attempts,
       error: {
         type,
-        message: request.authentication && response.status === 401
+        message: rateLimited ? `Server rate limited the request (HTTP ${response.status})`
+          : request.authentication && response.status === 401
           ? 'Authentication failed. Check the username and password.'
           : request.authentication && response.status === 403
             ? 'Access to this feed was denied.'

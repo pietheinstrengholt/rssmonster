@@ -83,7 +83,9 @@ describe('AI worker', () => {
     expect(dependencies.inferenceReady).toHaveBeenCalledTimes(60);
     expect(claims[61]).toEqual({ limit: 1, probeType: type });
     expect(snapshots.some(state => state.inferencePausedUntil?.[type])).toBe(true);
-    expect(snapshots.at(-1).inferencePausedUntil).toEqual({});
+    expect(snapshots.filter(state => state.status === 'paused').every(state => state.lastSuccessAt === null)).toBe(true);
+    expect(dependencies.executeProcessingJob).toHaveBeenCalledTimes(2);
+    expect(snapshots.at(-1)).toMatchObject({ inferencePausedUntil: {}, lastSuccessAt: expect.any(String) });
   });
 
   it('pauses claims during the database-visible crawl lease and resumes afterward', async () => {
