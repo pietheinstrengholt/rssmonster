@@ -14,8 +14,7 @@ import {
   resolveDeadlineAt
 } from '../executionDeadline.js';
 
-export const RSSMONSTER_USER_AGENT =
-  'RSSMonster/2.0.0 (+https://github.com/pietheinstrengholt/rssmonster)';
+export const RSSMONSTER_USER_AGENT = 'RSSMonster/2.0.0';
 
 // Waits for a retry backoff interval.
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
