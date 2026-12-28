@@ -319,6 +319,19 @@ describe('eligible reading time', () => {
     expect(context.markArticleSeen).toHaveBeenCalledWith(1, 20, { attentionOnly: true, readingWordCount: 3,
       selection: { viewMode: 'expanded', status: 'unread', grouping: 'event' } });
   });
+  it('measures reading geometry once per frame during rapid touch scrolling', () => {
+    const refresh = vi.spyOn(context, 'refreshReadingTime');
+    const track = vi.spyOn(context, 'trackScrollPass');
+    for (const type of ['touchstart', 'touchmove', 'scroll', 'touchmove']) context.handleReadingActivity({ type });
+    expect(track).toHaveBeenCalledTimes(4);
+    vi.advanceTimersToNextFrame();
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    context.handleReadingActivity({ type: 'scroll' });
+    context.finishReadingSession();
+    vi.advanceTimersToNextFrame();
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
   it('renews grace on nested scrolling, keyboard and touch events', () => {
     context.$nextTick = callback => callback();
     context.observeArticles = vi.fn(); context.observeLoadMoreSentinel = vi.fn();

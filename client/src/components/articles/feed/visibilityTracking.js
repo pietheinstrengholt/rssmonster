@@ -74,6 +74,7 @@ export function createArticleFeedVisibilityState() {
     lastReadingActivityAt: 0,
     activeReadingArticleId: null,
     readingTimer: null,
+    readingFrame: null,
     readingTrackingStarted: false,
     persistedVisibleDuration: markRaw(new Map()),
     exposureQueues: markRaw([null, null]),
@@ -156,13 +157,19 @@ function finishScrollPass(feed, pass) {
   pass.id = feed.articles[end].id;
 }
 
+function cancelReadingChecks(feed) {
+  if (feed.readingFrame != null) cancelAnimationFrame(feed.readingFrame);
+  feed.readingFrame = null;
+  window.clearTimeout(feed.readingTimer);
+  feed.readingTimer = null;
+}
+
 // Groups observer setup, visibility timing, and passed-article detection.
 export const articleFeedVisibilityMethods = {
   // Own one active interval. Timer callbacks are capped at the inactivity deadline,
   // including callbacks delayed by background throttling or a suspended computer.
   pauseReadingTime() {
-    window.clearTimeout(this.readingTimer);
-    this.readingTimer = null;
+    cancelReadingChecks(this);
     for (const id of this.visibleSince.keys()) this.finalizeVisibleDuration(id);
     this.activeReadingArticleId = null;
   },
@@ -261,15 +268,26 @@ export const articleFeedVisibilityMethods = {
   handleReadingActivity(event) {
     if (document.visibilityState !== 'visible') return;
     if (event) this.trackScrollPass(event);
+    const now = performance.now();
+    // Touch and scroll events can describe the same frame. Keep the current
+    // interval open until layout is measured, unless its idle deadline passed.
+    const touchOrScroll = event?.pointerType === 'touch' || ['touchstart', 'touchmove', 'scroll'].includes(event?.type);
+    if (touchOrScroll && now < this.lastReadingActivityAt + this.readingIdleGraceMs) {
+      this.lastReadingActivityAt = now;
+      this.readingFrame ??= requestAnimationFrame(() => {
+        this.readingFrame = null;
+        this.refreshReadingTime();
+      });
+      return;
+    }
     // Close using the OLD deadline before renewing it; idle gaps cannot be recovered.
     for (const id of this.visibleSince.keys()) this.finalizeVisibleDuration(id);
-    this.lastReadingActivityAt = performance.now();
+    this.lastReadingActivityAt = now;
     this.refreshReadingTime();
   },
 
   refreshReadingTime() {
-    window.clearTimeout(this.readingTimer);
-    this.readingTimer = null;
+    cancelReadingChecks(this);
     if (this.offlineReadingStore?.readOnly || navigator.onLine === false) {
       // Offline reading records state only; never carry an offline interval into later evidence.
       this.visibleSince.clear();
