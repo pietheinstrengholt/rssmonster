@@ -10,7 +10,8 @@ const server = await preview({ preview: { host: '127.0.0.1', port: 0, open: fals
 const url = `http://127.0.0.1:${server.httpServer.address().port}`;
 // A partial last page catches premature completion at the preceding page boundary.
 const scale = process.argv.indexOf('--scale');
-const total = scale < 0 ? 247 : Number(process.argv[scale + 1]);
+const testEndState = process.argv.includes('--end-state');
+const total = testEndState ? 20 : scale < 0 ? 247 : Number(process.argv[scale + 1]);
 const continuous = process.argv.includes('--continuous');
 const feed = { id: 2, categoryId: 1, feedName: 'Benchmark' };
 const articles = Array.from({ length: total }, (_, index) => ({
@@ -45,7 +46,7 @@ async function respond(route) {
   if (path === 'auth/validate') json = { user: { id: 1, accountKey: 'first', role: 'user' } };
   if (path === 'setting/capabilities') json = { AIEnabled: true, AssistantEnabled: false };
   if (path === 'setting') json = { userId: 1, capabilitiesPending: true, onboardingCompleted: true, status: 'unread', viewMode,
-    sort: 'desc', grouping: 'none', markAsReadOnScroll: scale < 0 };
+    sort: 'desc', grouping: testEndState ? 'event' : 'none', markAsReadOnScroll: scale < 0 };
   if (path === 'feeds/refresh') json = { jobId: 'test' };
   if (path === 'feeds/refresh/test/events') {
     available = true;
@@ -137,6 +138,49 @@ async function testMobileRefresh() {
   assert.deepEqual(unread().map(article => 'article-' + article.id), expected.slice(-1));
   assert.deepEqual(errors, []);
   console.log({ mobileRefresh: expected.length, remaining: unread().length });
+}
+
+async function testEndStateScroll(width, height) {
+  available = true;
+  viewMode = 'summarized';
+  for (const article of articles) article.status = 'unread';
+  const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block' });
+  await context.addCookies([{ name: 'rssmonster-v3-token', value: 'test', url }]);
+  await context.route('**/api/**', respond);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('response', response => { if (response.status() >= 400) errors.push(response.url()); });
+  const updates = Promise.withResolvers();
+  await page.route('**/api/articles/markasseen/**', async route => {
+    await updates.promise;
+    await route.fallback();
+  });
+  const lastArticle = page.locator('.article-card').last();
+  const bottom = () => lastArticle.evaluate(el => el.getBoundingClientRect().bottom);
+  const action = page.getByRole('button', { name: /^Mark \d+ as read$/ });
+  try {
+    await page.goto(url);
+    await page.getByText("You've reached the end.").waitFor();
+    await page.mouse.move(width * 0.8, height * 0.75);
+    await page.mouse.wheel(0, 5000);
+    await page.getByText('Updating read status…').waitFor();
+    assert.equal(await action.count(), 0);
+    const pending = await bottom();
+    updates.resolve();
+    await action.waitFor();
+    const settled = await bottom();
+    const button = await action.boundingBox();
+    console.log({ width, height, pending, settled, action: await action.innerText() });
+    assert.ok(Math.abs(settled - pending) <= 1);
+    assert.ok(button.y >= 0 && button.y + button.height <= height);
+    assert.deepEqual(errors, []);
+  } finally {
+    updates.resolve();
+    await context.close();
+  }
 }
 
 async function testReading() {
@@ -329,7 +373,11 @@ async function testReading() {
 }
 
 try {
-  if (process.argv.includes('--mobile-refresh')) await testMobileRefresh();
+  if (testEndState) {
+    for (const [width, height] of [[1440, 540], [900, 850], [768, 1024], [390, 844]]) {
+      await testEndStateScroll(width, height);
+    }
+  } else if (process.argv.includes('--mobile-refresh')) await testMobileRefresh();
   else if (scale < 0) await testReading();
   else {
     assert.ok([200, 1000, 5000].includes(total));

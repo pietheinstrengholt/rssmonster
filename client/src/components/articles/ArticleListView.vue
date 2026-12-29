@@ -112,6 +112,7 @@
       v-if="hasLoadedContent"
       :class="{
         'article-empty-state-container': isCollectionEmpty,
+        'article-end-pending': reserveEndState,
         'article-scroll-completion': viewMode === 'expanded' && currentSelection === 'unread'
           && selectionStore.effectiveMarkAsReadOnScroll && collectionProgress.hasMore === false
           && !collectionProgress.paginationError && !isCollectionEmpty
@@ -138,10 +139,10 @@
         @open-smart-folders="$emit('open-smart-folders')"
         @view-tag-status="$emit('view-tag-status', $event)"
       />
-      <p v-if="collectionProgress.updatingReadStatus && !collectionProgress.hasMore && !collectionProgress.paginationError"
-        role="status">Updating read status…</p>
+      <p v-if="updatingReadStatus" role="status">Updating read status…</p>
       <ArticleEndState
-        v-if="collectionTailState.showEndState"
+        v-if="collectionTailState.showEndState || reserveEndState"
+        :inert="reserveEndState"
         :unread-count="currentViewUnreadCount"
         :has-unread-articles="collectionTailState.hasUnreadArticles"
         :remaining-folder-matches="collectionSummary.remainingFolderMatches"
@@ -276,6 +277,12 @@ export default {
     // Returns whether this stream supports the end state, including mobile Reader fallback.
     supportsArticleEndState() {
       return ['expanded', 'reader', 'summarized'].includes(this.viewMode);
+    },
+    updatingReadStatus() {
+      return this.collectionProgress.updatingReadStatus && !this.collectionProgress.hasMore && !this.collectionProgress.paginationError;
+    },
+    reserveEndState() {
+      return this.updatingReadStatus && this.viewMode === 'summarized' && !this.isArticleEndStateDismissed && !this.isCollectionEmpty;
     },
     // Returns the shared end, action, dismissal, and refresh presentation state.
     collectionTailState() {
@@ -609,6 +616,22 @@ export default {
 #no-more {
   padding-top: 10px;
   text-align: center;
+}
+
+/* Keep the responsive card in flow while the status message takes its place. */
+.article-end-pending {
+  position: relative;
+}
+
+.article-end-pending > p {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.article-end-pending .article-end-state {
+  visibility: hidden;
 }
 
 /* Let the final card pass the same top edge as every earlier card. */
