@@ -164,11 +164,12 @@ original, and negative-interest feedback.
 
 **Seen** records exposure, with `firstSeen` preserving the initial exposure
 time. Headline-only exposure can record zero seconds without marking read.
-**Attention** is accumulated visible reading time for actual readable content,
+**Attention** accumulates while readable content is visible in a focused window,
 including already-read Articles and when automatic mark-read is disabled.
-**Deep reads** is a server-supplied behavioral-evidence category shown in the
-interest inspector; it is not synonymous with read status or any headline
-exposure. The client does not define the learned deep-read threshold.
+**Deep reads** are behavioral evidence shown in the interest inspector. The
+server counts a deep read when reading time confirmed by Article interactions
+reaches 75% of the estimated reading time. Passive visibility and Read status
+alone cannot qualify.
 
 ### Saved, unsaved, and opened originals
 

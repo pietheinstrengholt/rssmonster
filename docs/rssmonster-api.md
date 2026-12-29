@@ -437,7 +437,7 @@ shapes not covered on this overview page.
 Authenticated clients send `POST /api/articles/observations` with a JSON body.
 
 ```json
-{"observations":[{"articleId":101,"visibleSeconds":0},{"articleId":102,"visibleSeconds":25,"readingWordCount":130}]}
+{"observations":[{"articleId":101,"visibleSeconds":0},{"articleId":102,"visibleSeconds":25,"engagedSeconds":20,"readingWordCount":130}]}
 ```
 
 Supply 1–25 observations. Each requires a positive integer Article ID and
@@ -446,6 +446,14 @@ from 0 to 1,000,000. Invalid rows or extra row fields reject the batch with
 HTTP 400 before writing. The response has an `articles` array with only
 `id`, `firstSeen` and `attentionBucket` for eligible owned Articles. Unavailable
 IDs are omitted. Match by ID, independent of order.
+
+Both this endpoint and `POST /api/articles/markasseen/:articleId` accept optional
+`engagedSeconds`, the cumulative reading time confirmed by Article interactions.
+It must be finite and between zero and `visibleSeconds` inclusive. Missing or
+zero engagement limits the observation to attention bucket 2 at most. Only
+`engagedSeconds` can qualify for buckets 3 and 4, using the same displayed word
+count and reading-time thresholds. Passive observations preserve earlier deep
+reads without refreshing their timestamps.
 
 For exposure-only batches (all durations zero), PostgreSQL returns new
 exposures from the conditional update. A follow-up lookup covers eligible IDs

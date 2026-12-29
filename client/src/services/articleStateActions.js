@@ -94,7 +94,13 @@ export const createArticleStateActions = (database = offlineDatabase, publish = 
       if (!session) return false;
       batch ??= { rows: new Map(), send, attempts: 0, retryAt: 0, timer: setTimeout(() => void actions.flushObservations(), 2000) };
       const previous = batch.rows.get(observation.articleId);
-      if (!previous || previous.visibleSeconds < observation.visibleSeconds) batch.rows.set(observation.articleId, observation);
+      if (!previous || previous.visibleSeconds < observation.visibleSeconds) {
+        // Preserve unsent engagement only for the same displayed text length.
+        const retainEngagement = !batch.sending && previous?.engagedSeconds > 0 &&
+          observation.engagedSeconds === undefined && previous.readingWordCount === observation.readingWordCount;
+        batch.rows.set(observation.articleId, retainEngagement
+          ? { ...observation, engagedSeconds: previous.engagedSeconds } : observation);
+      }
       if (batch.rows.size > maxObservations) batch.rows.delete(batch.rows.keys().next().value);
       if (batch.rows.size >= 25) void actions.flushObservations();
       return true;

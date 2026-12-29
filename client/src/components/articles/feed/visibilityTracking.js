@@ -4,6 +4,8 @@ import { markRaw } from 'vue';
 import { articleStateActions } from '../../../services/articleStateActions.js';
 
 const ARTICLE_PREFETCH_DISTANCE = 800;
+const readingEvents = ['keydown', 'touchmove', 'wheel', 'selectionchange'];
+const readingWindowActive = () => document.visibilityState === 'visible' && document.hasFocus();
 
 // Reader observes its detail panel and related Articles, independently of the middle pane.
 function observationArticles(feed) {
@@ -19,7 +21,7 @@ export function resolveVisibleArticles(articles, elementsFor, { excludeClusterMe
 
 export function resolveReadingIdleGraceMs(value = import.meta.env.VITE_READING_IDLE_GRACE_SECONDS) {
   const seconds = Number(value);
-  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 120_000;
+  return Number.isFinite(seconds) && seconds > 0 ? seconds * 1000 : 30_000;
 }
 
 // Clip the content against the browser and every enclosing scroll/clip surface,
@@ -79,6 +81,7 @@ export function createArticleFeedVisibilityState() {
     persistedVisibleDuration: markRaw(new Map()),
     exposureQueues: markRaw([null, null]),
     readingWordCounts: new Map(),
+    readingEngagement: markRaw(new Map()),
     scrollPass: null,
     visibilityObserver: null,
     loadMoreObserver: null,
@@ -114,6 +117,30 @@ function isScrollInput(event) {
   if (event.type === 'touchmove') return event.touches?.length === 1;
   return event.type === 'keydown' && ['PageDown', 'End', ' '].includes(event.key)
     && isArticleKeyboardEventEligible(event);
+}
+
+function isReadingGesture(feed, event) {
+  const { type, target } = event;
+  const root = feed.observedArticleElements.get(String(feed.activeReadingArticleId));
+  if (type === 'selectionchange') {
+    const selection = document.getSelection();
+    const anchor = selection?.anchorNode;
+    const element = anchor?.nodeType === Node.TEXT_NODE ? anchor.parentElement : anchor;
+    const content = element?.closest?.('[data-reading-content]');
+    return content && !selection.isCollapsed && root?.contains(content) && content.contains(selection.focusNode);
+  }
+
+  if (type === 'keydown') {
+    if (!['PageDown', 'PageUp', 'Home', 'End', ' ', 'ArrowDown', 'ArrowUp'].includes(event.key)
+      || !isArticleKeyboardEventEligible(event)) return false;
+    if (target === document.body && !feed.isReaderLayoutActive) return true;
+  } else if (type === 'wheel') {
+    if (!event.deltaY || event.ctrlKey) return false;
+  } else if (type !== 'touchmove' || event.touches?.length !== 1) return false;
+
+  // A gesture on readable content can restart timing after inactivity.
+  if (!root) return Boolean(target?.closest?.('[data-reading-content]'));
+  return root.contains(target) || (target !== document && target !== document.body && target?.contains?.(root));
 }
 
 // Use live row edges instead of estimated virtual heights.
@@ -204,6 +231,7 @@ export const articleFeedVisibilityMethods = {
       selection, durations, newExposures,
       visibleDuration: this.visibleDuration,
       readingWordCounts: this.readingWordCounts,
+      readingEngagement: this.readingEngagement,
       pendingSeenArticleIds: this.pendingSeenArticleIds,
       previousQueue: this.seenPersistenceQueue,
       exposureQueues: this.exposureQueues,
@@ -214,7 +242,7 @@ export const articleFeedVisibilityMethods = {
   },
 
   handleReadingVisibility() {
-    if (document.visibilityState !== 'visible') {
+    if (!readingWindowActive()) {
       this.scrollPass = null;
       this.finishReadingSession();
       return;
@@ -265,15 +293,31 @@ export const articleFeedVisibilityMethods = {
     this.scrollPass = index == null ? null : markRaw({ root, index, id: this.articles[index].id });
   },
 
+  // Confirm only the interval ending at the gesture. A later idle tail or
+  // a previous passive visit must never contribute to a deep read.
+  confirmReadingTime(articleId, now) {
+    const start = this.visibleSince.get(articleId);
+    if (start == null || !readingWindowActive() || now >= this.lastReadingActivityAt + this.readingIdleGraceMs) return;
+    const elapsed = now - start;
+    const ms = (this.visibleDuration.get(articleId) || 0) + elapsed;
+    const engaged = (this.readingEngagement.get(articleId)?.total || 0) + elapsed;
+    this.readingEngagement.set(articleId, { total: engaged, confirmedAt: ms });
+    this.visibleDuration.set(articleId, ms);
+    this.visibleSince.set(articleId, now);
+  },
+
   handleReadingActivity(event) {
-    if (document.visibilityState !== 'visible') return;
-    if (event) this.trackScrollPass(event);
+    if (!readingWindowActive()) return;
+    if (event && event.type !== 'selectionchange') this.trackScrollPass(event);
     const now = performance.now();
-    // Touch and scroll events can describe the same frame. Keep the current
-    // interval open until layout is measured, unless its idle deadline passed.
-    const touchOrScroll = event?.pointerType === 'touch' || ['touchstart', 'touchmove', 'scroll'].includes(event?.type);
-    if (touchOrScroll && now < this.lastReadingActivityAt + this.readingIdleGraceMs) {
-      this.lastReadingActivityAt = now;
+    const id = this.activeReadingArticleId;
+    if (event && event.type !== 'scroll') {
+      if (!isReadingGesture(this, event)) return;
+      this.confirmReadingTime(id, now);
+    }
+    // A scroll can be a layout correction. Measure it without renewing the deadline.
+    if (event?.type === 'scroll' || (event?.type === 'touchmove' && now < this.lastReadingActivityAt + this.readingIdleGraceMs)) {
+      if (event.type === 'touchmove') this.lastReadingActivityAt = now;
       this.readingFrame ??= requestAnimationFrame(() => {
         this.readingFrame = null;
         this.refreshReadingTime();
@@ -292,10 +336,11 @@ export const articleFeedVisibilityMethods = {
       // Offline reading records state only; never carry an offline interval into later evidence.
       this.visibleSince.clear();
       this.visibleDuration.clear();
+      this.readingEngagement.clear();
       this.activeReadingArticleId = null;
       return;
     }
-    if (document.visibilityState !== 'visible') {
+    if (!readingWindowActive()) {
       this.pauseReadingTime();
       return;
     }
@@ -356,9 +401,11 @@ export const articleFeedVisibilityMethods = {
     document.addEventListener('scrollend', this.trackScrollPass, true);
     window.addEventListener('resize', this.trackScrollPass);
     document.addEventListener('scroll', this.handleReadingActivity, { capture: true, passive: true });
-    for (const type of ['keydown', 'touchstart', 'touchmove', 'wheel', 'pointerdown']) {
+    for (const type of readingEvents) {
       document.addEventListener(type, this.handleReadingActivity, { passive: true });
     }
+    window.addEventListener('blur', this.finishReadingSession);
+    window.addEventListener('focus', this.handleReadingVisibility);
     window.addEventListener('pagehide', this.finishReadingSession);
     window.addEventListener('pageshow', this.handleReadingVisibility);
     window.addEventListener('resize', this.observeLoadMoreSentinel);
@@ -385,9 +432,11 @@ export const articleFeedVisibilityMethods = {
     document.removeEventListener('scrollend', this.trackScrollPass, true);
     window.removeEventListener('resize', this.trackScrollPass);
     document.removeEventListener('scroll', this.handleReadingActivity, true);
-    for (const type of ['keydown', 'touchstart', 'touchmove', 'wheel', 'pointerdown']) {
+    for (const type of readingEvents) {
       document.removeEventListener(type, this.handleReadingActivity);
     }
+    window.removeEventListener('blur', this.finishReadingSession);
+    window.removeEventListener('focus', this.handleReadingVisibility);
     window.removeEventListener('pagehide', this.finishReadingSession);
     window.removeEventListener('pageshow', this.handleReadingVisibility);
     window.removeEventListener('resize', this.observeLoadMoreSentinel);
@@ -406,6 +455,7 @@ export const articleFeedVisibilityMethods = {
     this.persistedVisibleDuration = markRaw(new Map());
     this.exposureQueues.fill(this.seenPersistenceQueue);
     this.readingWordCounts.clear();
+    this.readingEngagement.clear();
     this.lastReadingActivityAt = performance.now();
     this.visibilityObserver?.takeRecords?.();
     for (const element of this.observedArticleElements.values()) {
@@ -578,6 +628,7 @@ export const articleFeedVisibilityMethods = {
     const sessionId = this.offlineReadingStore?.sessionId;
     const queuedPersistence = queuePassedArticle({
       articleId, article, selection, markAsReadOnScroll, readingWordCount, ms, hasObservation,
+      engagement: this.readingEngagement?.get(articleId),
       durations, pool, seenPersistenceAttempts,
       previousQueue: this.seenPersistenceQueue,
       isCurrentSession: () => sessionId === this.offlineReadingStore?.sessionId,

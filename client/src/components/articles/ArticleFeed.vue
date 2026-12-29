@@ -348,6 +348,7 @@ export default {
       // before starting measurements against the new displayed content.
       this.visibleDuration.clear();
       this.readingWordCounts.clear();
+      this.readingEngagement.clear();
       this.persistedVisibleDuration = new Map();
       this.showSmartFoldersOverview = false;
       this.$nextTick(() => {

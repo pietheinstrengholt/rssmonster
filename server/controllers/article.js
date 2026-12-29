@@ -1,7 +1,7 @@
 import { rememberDeletedArticle } from '../services/crawl/identity/deletedArticles.js';
 import { notifyOverviewChange } from './overviewEvents.js';
 import { ARTICLE_STATUSES, ARTICLE_VIEW_MODES } from '../utils/articleStateContract.js';
-import { observationBucket, recordObservations, validObservations } from '../services/articles/observations.js';
+import { observationBucket, recordObservations, validObservations, validReadingMeasurement } from '../services/articles/observations.js';
 import { updateArticleBehavior } from '../services/articles/updateArticleBehavior.js';
 import db from '../models/index.js';
 const { Article, BriefingPreference, Feed, Tag, Event } = db;
@@ -1148,15 +1148,13 @@ const articleMarkAsSeen = async (req, res, _next) => {
     const articleId = req.params.articleId;
     const selectedStatus = req.body?.selectedStatus || "read";
     const visibleSeconds = Number(req.body?.visibleSeconds ?? 0);
-    const readingWordCount = req.body?.readingWordCount;
+    const { readingWordCount, engagedSeconds } = req.body ?? {};
     for (const key of ['markRead', 'recordObservation']) {
       if (req.body?.[key] !== undefined && typeof req.body[key] !== 'boolean') {
         return res.status(400).json({ error: `${key} must be a boolean` });
       }
     }
-    if (!Number.isFinite(visibleSeconds) || visibleSeconds < 0
-      || (readingWordCount !== undefined && (!Number.isInteger(readingWordCount)
-        || readingWordCount < 0 || readingWordCount > 1000000))) {
+    if (!validReadingMeasurement({ visibleSeconds, readingWordCount, engagedSeconds })) {
       return res.status(400).json({ error: 'Invalid reading measurement' });
     }
     // Explicit flags separate evidence from state. Retain legacy selectedStatus callers,
@@ -1195,7 +1193,7 @@ const articleMarkAsSeen = async (req, res, _next) => {
       return res.status(404).json({ error: 'Error: article not found' });
     }
 
-    const attentionBucket = recordObservation ? observationBucket(article, visibleSeconds, readingWordCount) : 0;
+    const attentionBucket = recordObservation ? observationBucket(article, visibleSeconds, readingWordCount, engagedSeconds) : 0;
 
     // Start with empty payload
     const payload = {};

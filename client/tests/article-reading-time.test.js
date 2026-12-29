@@ -29,6 +29,7 @@ beforeEach(() => {
   now = 0;
   visibility = 'visible';
   vi.spyOn(performance, 'now').mockImplementation(() => now);
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => visibility);
   vi.stubGlobal('innerHeight', 800);
   context = { ...createArticleFeedVisibilityState(), articles: [], pendingSeenArticleIds: new Set(),
@@ -56,7 +57,7 @@ describe('eligible reading time', () => {
     refreshAt(0);
     now = 60000;
     await context.finishReadingSession();
-    expect(context.markArticleSeen).toHaveBeenLastCalledWith(1, 60,
+    expect(context.markArticleSeen).toHaveBeenLastCalledWith(1, 30,
       expect.objectContaining({ attentionOnly: true }));
     expect(context.articles[0].status).toBe(status);
   });
@@ -86,7 +87,7 @@ describe('eligible reading time', () => {
     await vi.advanceTimersByTimeAsync(180000);
     await context.seenPersistenceQueue;
     expect(context.visibleSince.size).toBe(0);
-    expect(context.markArticleSeen).toHaveBeenLastCalledWith(1, 120,
+    expect(context.markArticleSeen).toHaveBeenLastCalledWith(1, 30,
       expect.objectContaining({ attentionOnly: true }));
   });
 
@@ -184,7 +185,7 @@ describe('eligible reading time', () => {
     context.getSelectedReadingArticleId = () => 1;
     refreshAt(0); refreshAt(10000);
     expect(context.visibleSince.size).toBe(0);
-    a.move(100, 700); refreshAt(20000); now = 35000;
+    a.move(100, 700); refreshAt(15000); now = 30000;
     expect(total(1)).toBe(15000);
   });
   it('does not time unselected content in Headlines or desktop Reader layouts', () => {
@@ -247,15 +248,29 @@ describe('eligible reading time', () => {
     expect(context.articles[0].status).toBe(status);
   });
 
-  it('defaults to two minutes and accepts a positive configured grace period', () => {
-    expect(resolveReadingIdleGraceMs('')).toBe(120000);
-    expect(resolveReadingIdleGraceMs('-1')).toBe(120000);
-    expect(resolveReadingIdleGraceMs('NaN')).toBe(120000);
+  it('defaults to thirty seconds and accepts a positive configured grace period', () => {
+    expect(resolveReadingIdleGraceMs('')).toBe(30000);
+    expect(resolveReadingIdleGraceMs('-1')).toBe(30000);
+    expect(resolveReadingIdleGraceMs('NaN')).toBe(30000);
     expect(resolveReadingIdleGraceMs('180')).toBe(180000);
   });
   it('counts stationary reading without requiring movement', () => {
     article(1); refreshAt(0); now = 90000;
-    expect(total(1)).toBe(90000);
+    expect(total(1)).toBe(30000);
+  });
+  it('pauses a visible but unfocused window until focus returns', async () => {
+    context.observeLoadMoreSentinel = vi.fn();
+    context.setupObservers();
+    article(1); refreshAt(0); now = 8000;
+    document.hasFocus.mockReturnValue(false);
+    window.dispatchEvent(new Event('blur'));
+    refreshAt(12000);
+    now = 60000; document.hasFocus.mockReturnValue(true);
+    window.dispatchEvent(new Event('focus'));
+    now = 70000;
+    await context.finishReadingSession();
+    expect(context.markArticleSeen.mock.calls.map(call => call[1])).toEqual([8, 18]);
+    context.teardownObservers();
   });
   it('excludes hidden time and resumes with a fresh interval', async () => {
     article(1); refreshAt(0); now = 30000;
@@ -268,20 +283,20 @@ describe('eligible reading time', () => {
   });
   it('caps delayed timers at the idle deadline and never recovers the idle gap', () => {
     article(1); refreshAt(0); refreshAt(180000);
-    expect(context.visibleDuration.get(1)).toBe(120000);
+    expect(context.visibleDuration.get(1)).toBe(30000);
     context.handleReadingActivity(); now = 200000;
-    expect(total(1)).toBe(140000);
+    expect(total(1)).toBe(50000);
   });
   it('continues through slow scrolling that renews the grace period', () => {
     article(1); refreshAt(0);
-    for (const ms of [90000, 180000, 270000]) { now = ms; context.handleReadingActivity(); }
+    for (let ms = 20000; ms < 300000; ms += 20000) { now = ms; context.handleReadingActivity(); }
     now = 300000; expect(total(1)).toBe(300000);
   });
   it('attributes each interval to only one Expanded article and stays stable at boundaries', () => {
     const a = article(1, 0, 330); article(2, 330, 700);
     refreshAt(0); expect(context.activeReadingArticleId).toBe(1);
     a.move(0, 315); refreshAt(10000); expect(context.activeReadingArticleId).toBe(1);
-    a.move(-200, 100); refreshAt(30000); expect(context.activeReadingArticleId).toBe(2);
+    a.move(-200, 100); now = 30000; context.handleReadingActivity(); expect(context.activeReadingArticleId).toBe(2);
     now = 60000; context.pauseReadingTime();
     expect(context.visibleDuration.get(1)).toBe(30000);
     expect(context.visibleDuration.get(2)).toBe(30000);
@@ -320,9 +335,12 @@ describe('eligible reading time', () => {
       selection: { viewMode: 'expanded', status: 'unread', grouping: 'event' } });
   });
   it('measures reading geometry once per frame during rapid touch scrolling', () => {
+    const { content } = article(1); refreshAt(0);
     const refresh = vi.spyOn(context, 'refreshReadingTime');
     const track = vi.spyOn(context, 'trackScrollPass');
-    for (const type of ['touchstart', 'touchmove', 'scroll', 'touchmove']) context.handleReadingActivity({ type });
+    for (const type of ['touchmove', 'scroll', 'touchmove', 'scroll']) {
+      context.handleReadingActivity({ type, target: content, touches: [{}] });
+    }
     expect(track).toHaveBeenCalledTimes(4);
     vi.advanceTimersToNextFrame();
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -332,19 +350,72 @@ describe('eligible reading time', () => {
     vi.advanceTimersToNextFrame();
     expect(refresh).toHaveBeenCalledTimes(1);
   });
-  it('renews grace on nested scrolling, keyboard and touch events', () => {
-    context.$nextTick = callback => callback();
-    context.observeArticles = vi.fn(); context.observeLoadMoreSentinel = vi.fn();
+  it('confirms only time through the last Article gesture and ignores unrelated interaction', async () => {
     context.setupObservers();
     const { content } = article(1); refreshAt(0);
-    for (const type of ['scroll', 'keydown', 'touchstart', 'touchmove']) {
-      now += 90000;
-      content.dispatchEvent(new Event(type, { bubbles: type !== 'scroll' }));
-      expect(context.lastReadingActivityAt).toBe(now);
-    }
-    expect(total(1)).toBe(360000);
+    const sidebar = document.body.appendChild(document.createElement('aside'));
+    now = 15000;
+    content.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }));
+    now = 25000;
+    content.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'PageDown' }));
+    now = 40000;
+    sidebar.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 }));
+    sidebar.dispatchEvent(new Event('scroll'));
+    sidebar.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'PageDown' }));
+    now = 65000;
+    await context.finishReadingSession();
+    expect(context.markArticleSeen).toHaveBeenLastCalledWith(1, 55,
+      expect.objectContaining({ engagedSeconds: 25 }));
     context.teardownObservers();
   });
+
+  it('confirms text selection and touch scrolling without recovering a prior idle interval', async () => {
+    const { content } = article(1); refreshAt(0); refreshAt(60000);
+    context.handleReadingActivity({ type: 'touchmove', touches: [{}], target: content });
+    now = 72000;
+    context.handleReadingActivity({ type: 'touchmove', touches: [{}], target: content });
+    now = 78000;
+    window.getSelection().selectAllChildren(content);
+    context.handleReadingActivity({ type: 'selectionchange', target: document });
+    now = 80000;
+    await context.finishReadingSession();
+    expect(context.markArticleSeen).toHaveBeenLastCalledWith(1, 50,
+      expect.objectContaining({ engagedSeconds: 18 }));
+  });
+
+  it.each(['reader', 'headlines'])('confirms deliberate %s navigation before saving the previous Article', async viewMode => {
+    article(1);
+    context.selectionStore.currentSelection.viewMode = viewMode;
+    context.activeHeadlinesArticleId = 1;
+    context.getSelectedReadingArticleId = () => 1;
+    context.pool = new Set();
+    context.manualUnreadArticleIds = new Set();
+    context.seenPersistenceAttempts = new Map();
+    context.markHeadlinesArticleRead = vi.fn();
+    refreshAt(0); now = 15000;
+    if (viewMode === 'reader') ArticleFeed.methods.markReaderPreviousArticleRead.call(context, 1);
+    else await ArticleFeed.methods.handleHeadlinesArticleOpened.call(context, { id: 2 });
+    await context.finishReadingSession();
+    expect(context.markArticleSeen).toHaveBeenCalledWith(1, 15, expect.objectContaining({ engagedSeconds: 15 }));
+  });
+
+  it('does not confirm time from another Article or a passive revisit', async () => {
+    const first = article(1);
+    const second = article(2);
+    context.getSelectedReadingArticleId = () => 1;
+    refreshAt(0); now = 14000;
+    context.handleReadingActivity({ type: 'wheel', deltaY: 10, target: second.content });
+    await context.finishReadingSession();
+    expect(context.markArticleSeen.mock.calls[0][2]).not.toHaveProperty('engagedSeconds');
+    context.handleReadingActivity(); now = 30000;
+    context.handleReadingActivity({ type: 'wheel', deltaY: 10, target: first.content });
+    await context.finishReadingSession();
+    expect(context.markArticleSeen.mock.calls[1][2].engagedSeconds).toBe(16);
+    context.handleReadingActivity(); now = 45000;
+    await context.finishReadingSession();
+    expect(context.markArticleSeen.mock.calls[2][2]).not.toHaveProperty('engagedSeconds');
+  });
+
   it('finalizes before navigation and resumes only after the new layout is available', async () => {
     const flush = vi.spyOn(articleStateActions, 'flushObservations');
     context.offlineReadingStore = { account: { userId: 1 } };

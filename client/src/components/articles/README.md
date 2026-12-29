@@ -399,10 +399,17 @@ and when automatic mark-read-on-scroll is disabled. Read-state settings and the
 passed-article pool do not gate attention tracking. Outbound links retain their existing
 click recording; no external reading duration is inferred from those clicks.
 
-Stationary reading counts until the inactivity grace expires. Configure the grace
-with `VITE_READING_IDLE_GRACE_SECONDS` (positive seconds; default 120). Scroll,
-keyboard, touch, wheel and pointer-down interactions renew it. Hidden time and time
-past the deadline are excluded, including when a timer callback arrives late.
+Stationary reading counts toward ordinary attention until the inactivity grace
+expires. Configure it with `VITE_READING_IDLE_GRACE_SECONDS` (positive seconds,
+default 30). Hidden and unfocused windows pause timing. Late timer callbacks
+cannot recover idle time.
+
+Wheel, touch and keyboard scrolling in the active Article and selecting its text
+confirm the preceding reading interval and renew the grace period. Deliberately
+switching Articles in Reader or Headlines also confirms the previous interval
+before the deadline. Opening an Article, sidebar activity and automatic scroll
+corrections do not confirm reading. Only confirmed intervals contribute to
+`engagedSeconds`. A passive revisit cannot refresh a prior deep read.
 
 Intervals are finalized on hiding, article navigation, collection replacement,
 layout changes and unmount. Resuming starts a fresh interval. Duration stays local

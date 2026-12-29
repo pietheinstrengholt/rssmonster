@@ -78,7 +78,7 @@ describe('Article interaction clocks across APIs', () => {
     const event = await db.Event.create({ userId: user.id, name: 'Occurrence', representativeArticleId: article.id });
     await article.update({ eventId: event.id });
     const sibling = await db.Article.create({ userId: user.id, feedId: article.feedId, title: 'Sibling', publishedAt: old, eventId: event.id });
-    expect((await post('markasseen', { visibleSeconds: 30, grouping: 'event', selectedStatus: 'read' })).status).toBe(200);
+    expect((await post('markasseen', { visibleSeconds: 30, engagedSeconds: 30, grouping: 'event', selectedStatus: 'read' })).status).toBe(200);
     await article.reload(); fresh(article.lastMeaningfulReadAt); expect(article.firstSeen).toEqual(old);
     await sibling.reload(); expect(sibling.lastMeaningfulReadAt).toBeNull();
     await article.update({ lastMeaningfulReadAt: old });
@@ -142,7 +142,7 @@ describe('observed Article attention evidence', () => {
       const { article, post } = await fixture();
       await article.update({ firstSeen: old, lastOpenedOriginalAt: old, savedAt: old });
       expect((await post('markasseen', {
-        visibleSeconds: seconds, readingWordCount: 200, recordObservation: true, markRead: false
+        visibleSeconds: seconds, engagedSeconds: seconds, readingWordCount: 200, recordObservation: true, markRead: false
       })).status).toBe(200);
       await article.reload();
       expect(article.attentionBucket).toBe(bucket);
@@ -156,6 +156,26 @@ describe('observed Article attention evidence', () => {
     }
   );
 
+  it('limits passive time on both observation routes without refreshing deep reads', async () => {
+    const { article, post } = await fixture();
+    const sample = { visibleSeconds: 120, readingWordCount: 20 };
+    const response = await post('markasseen', { ...sample, markRead: false });
+    expect(response.body.attentionBucket).toBe(2);
+    expect((await article.reload()).lastMeaningfulReadAt).toBeNull();
+    const send = engagedSeconds => post('observations', {
+      observations: [{ articleId: article.id, ...sample, engagedSeconds }]
+    }, null);
+    expect((await send(5)).body.articles[0].attentionBucket).toBe(2);
+    expect((await send(15)).body.articles[0].attentionBucket).toBe(3);
+    await article.update({ lastMeaningfulReadAt: old });
+    expect((await send(0)).body.articles[0].attentionBucket).toBe(3);
+    expect((await article.reload()).lastMeaningfulReadAt).toEqual(old);
+    for (const engagedSeconds of [-1, 121, '30', null]) {
+      expect((await send(engagedSeconds)).status).toBe(400);
+      expect((await post('markasseen', { ...sample, engagedSeconds })).status).toBe(400);
+    }
+  });
+
   it('counts normalized body words rather than adjacent HTML tags', async () => {
     const { article, post } = await fixture();
     await article.update({ contentHtml: '<p>word</p>'.repeat(200), contentText: null });
@@ -168,7 +188,7 @@ describe('observed Article attention evidence', () => {
   it('uses the measured displayed summary length instead of the full body length', async () => {
     const { article, post } = await fixture();
     await article.update({ contentText: 'word '.repeat(200) });
-    const response = await post('markasseen', { visibleSeconds: 15, readingWordCount: 10, recordObservation: true, markRead: false });
+    const response = await post('markasseen', { visibleSeconds: 15, engagedSeconds: 15, readingWordCount: 10, recordObservation: true, markRead: false });
     expect(response.status).toBe(200);
     expect(response.body.attentionBucket).toBe(3);
   });
@@ -239,7 +259,7 @@ describe('observed Article attention evidence', () => {
     expect(await buildInterestIslandProfilesForUser(user.id)).toHaveLength(0);
     const firstSeen = article.firstSeen;
 
-    const response = await post('markasseen', { visibleSeconds: 15 });
+    const response = await post('markasseen', { visibleSeconds: 15, engagedSeconds: 15 });
     expect(response.status).toBe(200);
     expect(response.body.attentionBucket).toBe(3);
     await article.reload();
@@ -281,7 +301,7 @@ describe('observed Article attention evidence', () => {
     const siblings = await db.Article.bulkCreate(['B', 'C'].map(title => ({
       userId: user.id, feedId: article.feedId, title, eventId: event.id, embedding_model: 'test-model', articleVector: [1, 0], publishedAt: old
     })));
-    const response = await post('markasseen', { visibleSeconds: 30, grouping: 'event', selectedStatus });
+    const response = await post('markasseen', { visibleSeconds: 30, engagedSeconds: 30, grouping: 'event', selectedStatus });
     expect(response.status).toBe(200);
     await article.reload();
     expect(article.attentionBucket).toBe(4);
@@ -323,7 +343,7 @@ it('batches owned observations without changing read state, weakening attention 
   }
   expect((await other.reload()).firstSeen).toBeNull();
   const result = await send([exposure, { articleId: foreign.id, visibleSeconds: 12 },
-    { articleId: article.id, visibleSeconds: 30, readingWordCount: 20 }]);
+    { articleId: article.id, visibleSeconds: 30, engagedSeconds: 30, readingWordCount: 20 }]);
   expect(result.status).toBe(200);
   expect(result.body.articles.map(row => row.id).sort()).toEqual([article.id, other.id].sort());
   expect((await foreign.reload()).firstSeen).toBeNull();

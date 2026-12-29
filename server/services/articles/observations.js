@@ -31,23 +31,31 @@ const attentionBucketFromSeconds = (visibleSeconds, wordCount) => {
   return 4; // highly engaged
 };
 
-export function observationBucket(article, visibleSeconds, readingWordCount) {
+export function observationBucket(article, visibleSeconds, readingWordCount, engagedSeconds = 0) {
   // Modern clients count normalized rendered text, including previews and summaries.
   // Older clients use the canonical body text or the existing HTML-to-text normalizer.
   const normalizedText = visibleSeconds > 0 && readingWordCount === undefined
     ? String(article.contentText || htmlToVisibleText(article.contentHtml || article.content || article.descriptionHtml || '') || article.description || '').trim()
     : '';
   const wordCount = readingWordCount ?? (normalizedText ? normalizedText.split(/\s+/u).length : 0);
-  return attentionBucketFromSeconds(visibleSeconds, wordCount);
+  // Passive visibility can establish ordinary attention. Only time confirmed by
+  // an Article interaction can qualify for either deep-read bucket.
+  return Math.max(Math.min(2, attentionBucketFromSeconds(visibleSeconds, wordCount)),
+    attentionBucketFromSeconds(engagedSeconds, wordCount));
+}
+
+export function validReadingMeasurement({ visibleSeconds, readingWordCount, engagedSeconds = 0 }) {
+  return Number.isFinite(visibleSeconds) && visibleSeconds >= 0 &&
+    Number.isFinite(engagedSeconds) && engagedSeconds >= 0 && engagedSeconds <= visibleSeconds &&
+    (readingWordCount === undefined || (Number.isInteger(readingWordCount) &&
+      readingWordCount >= 0 && readingWordCount <= 1000000));
 }
 
 export function validObservations(rows) {
   return Array.isArray(rows) && rows.length > 0 && rows.length <= 25 && rows.every(row =>
     Number.isSafeInteger(row?.articleId) && row.articleId > 0 &&
-    Object.keys(row).every(key => ['articleId', 'visibleSeconds', 'readingWordCount'].includes(key)) &&
-    Number.isFinite(row.visibleSeconds) && row.visibleSeconds >= 0 &&
-    (row.readingWordCount === undefined || (Number.isInteger(row.readingWordCount) &&
-      row.readingWordCount >= 0 && row.readingWordCount <= 1000000)));
+    Object.keys(row).every(key => ['articleId', 'visibleSeconds', 'readingWordCount', 'engagedSeconds'].includes(key)) &&
+    validReadingMeasurement(row));
 }
 
 export async function recordObservations(userId, rows) {
@@ -85,7 +93,7 @@ export async function recordObservations(userId, rows) {
   const buckets = new Map();
   for (const article of articles) {
     const bucket = Math.max(...rows.filter(row => row.articleId === Number(article.id))
-      .map(row => observationBucket(article, row.visibleSeconds, row.readingWordCount)));
+      .map(row => observationBucket(article, row.visibleSeconds, row.readingWordCount, row.engagedSeconds)));
     if (article.firstSeen && bucket <= article.attentionBucket && bucket < 3) continue;
     if (!buckets.has(bucket)) buckets.set(bucket, []);
     buckets.get(bucket).push(article.id);

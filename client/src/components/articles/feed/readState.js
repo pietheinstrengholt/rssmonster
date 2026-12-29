@@ -47,6 +47,7 @@ export const articleFeedReadStateMethods = {
 
     const normalizedArticleId = Number(articleId);
     const poolArticleId = Number.isFinite(normalizedArticleId) ? normalizedArticleId : articleId;
+    if (this.activeReadingArticleId === poolArticleId) this.confirmReadingTime(poolArticleId, performance.now());
     const article = this.articles.find(item => item.id === articleId || item.id === poolArticleId);
     if (!article || article.status === 'read' || this.pool.has(poolArticleId)
       || this.manualUnreadArticleIds.has(poolArticleId)) return;
@@ -131,8 +132,10 @@ export const articleFeedReadStateMethods = {
       const readerExit = selection.viewMode === 'reader' && selection.grouping === 'none'
         && article?.duplicateOfArticleId == null && (shouldMarkRead || alreadyRead);
       let recordObservation = !offline && (options.recordObservation ?? true);
+      const engagement = recordObservation && options.engagedSeconds !== undefined
+        ? { engagedSeconds: options.engagedSeconds } : {};
       if (recordObservation && (options.attentionOnly || readerExit) && this.offlineReadingStore?.account
-        && queueArticleObservation({ articleId: Number(articleId), visibleSeconds, readingWordCount: options.readingWordCount })) {
+        && queueArticleObservation({ articleId: Number(articleId), visibleSeconds, ...engagement, readingWordCount: options.readingWordCount })) {
         if (!shouldMarkRead) return true;
         recordObservation = false;
       }
@@ -141,6 +144,7 @@ export const articleFeedReadStateMethods = {
         grouping: offline || (shouldMarkRead && this.manualUnreadArticleIds.size > 0) ? 'none' : selection.grouping,
         visibleSeconds: offline ? 0 : visibleSeconds,
         recordObservation,
+        ...(recordObservation ? engagement : {}),
         markRead: shouldMarkRead,
         ...(!offline && options.readingWordCount !== undefined ? { readingWordCount: options.readingWordCount } : {}),
         selectedStatus: options.attentionOnly ? 'read' : shouldMarkRead
@@ -187,6 +191,9 @@ export const articleFeedReadStateMethods = {
 
     if (!previousArticleId || String(previousArticleId) === String(id)) return;
 
+    if (this.activeReadingArticleId === Number(previousArticleId)) {
+      this.confirmReadingTime(Number(previousArticleId), performance.now());
+    }
     const previousArticle = (this.articles || []).find(article => String(article.id) === String(previousArticleId));
     if (!previousArticle || previousArticle.status === 'read'
       || this.manualUnreadArticleIds.has(Number(previousArticleId))) return;

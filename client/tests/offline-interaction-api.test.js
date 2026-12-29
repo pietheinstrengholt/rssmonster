@@ -310,6 +310,16 @@ it('orders overlapping original clicks and bulk updates and publishes authoritat
   }
 });
 
+it('preserves confirmed reading time when a passive revisit joins the same batch', async () => {
+  articleStateActions.setSession({ userId: 1 }, 0);
+  const send = vi.fn().mockResolvedValue({ data: { articles: [] } });
+  const observation = { articleId: 1, readingWordCount: 40, visibleSeconds: 15, engagedSeconds: 15 };
+  articleStateActions.queueObservation(observation, send);
+  articleStateActions.queueObservation({ articleId: 1, readingWordCount: 40, visibleSeconds: 18 }, send);
+  await articleStateActions.flushObservations();
+  expect(send).toHaveBeenCalledWith([{ ...observation, visibleSeconds: 18 }]);
+});
+
 it('defers throttled observations, keeps the strongest exposure and cancels retries on account change', async () => {
   vi.useFakeTimers();
   try {

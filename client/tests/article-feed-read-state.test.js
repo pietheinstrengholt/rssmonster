@@ -98,9 +98,9 @@ describe('article feed read-state reconciliation', () => {
     expect(await context.markArticleSeen(2, 0, { recordObservation: false })).toBe(true);
     expect(markArticleSeen).not.toHaveBeenCalled();
     markArticleSeen.mockResolvedValueOnce({ data: { id: 2, status: 'read' } });
-    await context.markArticleSeen(2, 3, { recordObservation: true });
+    await context.markArticleSeen(2, 3, { recordObservation: true, engagedSeconds: 2 });
     expect(markArticleSeen).toHaveBeenCalledWith(2, expect.objectContaining({
-      markRead: false, visibleSeconds: 3
+      markRead: false, visibleSeconds: 3, engagedSeconds: 2
     }), expect.any(Object), false);
     expect(context.overviewStore.increaseReadCount).not.toHaveBeenCalled();
   });
@@ -110,8 +110,8 @@ describe('article feed read-state reconciliation', () => {
     Object.assign(context.selectionStore.currentSelection, { viewMode: 'reader', grouping: 'none' });
     queueArticleObservation.mockReturnValueOnce(true);
     markArticleSeen.mockResolvedValueOnce({ queued: true, data: { ...context.articles[0], status: 'read' } });
-    await context.markArticleSeen(1, 4, { recordObservation: true, readingWordCount: 123 });
-    expect(queueArticleObservation).toHaveBeenCalledExactlyOnceWith({ articleId: 1, visibleSeconds: 4, readingWordCount: 123 });
+    await context.markArticleSeen(1, 4, { recordObservation: true, readingWordCount: 123, engagedSeconds: 3 });
+    expect(queueArticleObservation).toHaveBeenCalledExactlyOnceWith({ articleId: 1, visibleSeconds: 4, readingWordCount: 123, engagedSeconds: 3 });
     expect(markArticleSeen).toHaveBeenCalledWith(1, expect.objectContaining({
       markRead: true, recordObservation: false
     }), expect.any(Object), true);
