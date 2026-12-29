@@ -11,6 +11,7 @@ import db from '../../models/index.js';
 import articleRoutes from '../../routes/article.js';
 
 describe('Unicode Article search', () => {
+  const searches = ['İstanbul', 'istanbul', 'Istanbul', 'Ærø', 'ærø', 'ÆRØ'];
   let user;
   let article;
 
@@ -26,23 +27,21 @@ describe('Unicode Article search', () => {
     await db.Article.create({ ...defaults, title: 'Other routes' });
   });
 
-  it('finds non-ASCII capitals in reader title and body searches', async () => {
+  it.each(searches)('finds %s through reader search', async search => {
     const app = express();
     app.use('/api/articles', articleRoutes);
     const token = jwt.sign({ userId: user.id, accountKey: user.accountKey }, getJwtSecret());
-    for (const search of ['İstanbul', 'ærø']) {
-      const response = await request(app).get('/api/articles')
-        .set('Authorization', `Bearer ${token}`)
-        .query({ search, persistSettings: false })
-        .expect(200);
-      expect(response.body.itemIds).toEqual([article.id]);
-    }
+    const response = await request(app).get('/api/articles')
+      .set('Authorization', `Bearer ${token}`)
+      .query({ search, persistSettings: false })
+      .expect(200);
+    expect(response.body.itemIds).toEqual([article.id]);
   });
 
-  it.each([
-    ['search_articles', { query: 'İstanbul' }],
-    ['search_articles_by_keyword', { search: 'İstanbul' }]
-  ])('finds İstanbul through MCP %s', async (name, args) => {
+  it.each(searches.flatMap(search => [
+    ['search_articles', { query: search }],
+    ['search_articles_by_keyword', { search }]
+  ]))('finds matching Articles through MCP %s with %j', async (name, args) => {
     const server = createRssMonsterMcpServer(user.id);
     const client = new Client({ name: 'search-test', version: '1.0' });
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
