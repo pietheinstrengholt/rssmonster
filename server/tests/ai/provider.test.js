@@ -16,6 +16,25 @@ describe('RSSMonster inference provider adapter', () => {
     await expect(inference[method](input, options)).resolves.toEqual({ result: true });
     expect(json).toHaveBeenCalledExactlyOnceWith(path, payload, { ...options, circuitKey });
   });
+  it('keeps long article classification within the JSON limit and preserves both ends and metadata', async () => {
+    const json = vi.fn();
+    const provider = createInferenceProvider({ json });
+    const opening = 'A'.repeat(3500);
+    const ending = 'Z'.repeat(500);
+    const text = opening + '界'.repeat(35000) + ending;
+    const metadata = { title: 'News', feedName: 'Daily', categories: ['World'], language: 'en' };
+    const input = { ...metadata, text };
+
+    await provider.classifyArticle(input);
+
+    const [, body] = json.mock.calls[0];
+    expect(Buffer.byteLength(JSON.stringify(body))).toBeLessThanOrEqual(100 * 1024);
+    expect(body).toMatchObject(metadata);
+    expect(body.text.startsWith(opening)).toBe(true);
+    expect(body.text.endsWith(ending)).toBe(true);
+    expect(input.text).toBe(text);
+  });
+
   it('maps administrative GETs and NDJSON streaming without changing options', async () => {
     const json = vi.fn();
     const stream = vi.fn();

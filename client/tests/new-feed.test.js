@@ -29,6 +29,15 @@ const createDeferred = () => {
   return { promise, resolve };
 };
 
+const mountDialog = pinia => {
+  wrapper = mount(NewFeed, {
+    global: {
+      plugins: [pinia],
+      stubs: { BootstrapIcon: true }
+    }
+  });
+};
+
 // Mounts the feed modal with observable store reconciliation methods.
 const mountNewFeed = (
   categories = [{ id: 3, name: 'Technology' }],
@@ -46,12 +55,7 @@ const mountNewFeed = (
     }
   });
 
-  wrapper = mount(NewFeed, {
-    global: {
-      plugins: [store.pinia],
-      stubs: { BootstrapIcon: true }
-    }
-  });
+  mountDialog(store.pinia);
 
   return { wrapper, store };
 };
@@ -91,6 +95,28 @@ describe('NewFeed', () => {
     expect(validateFeed).toHaveBeenCalledTimes(1);
     expect(validate.element.disabled).toBe(false);
     expect(wrapper.text()).not.toContain('request limit reached');
+  });
+
+  it('resumes only the remaining cooldown when Add feed reopens', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    validateFeed.mockRejectedValueOnce({ response: { status: 429, headers: { 'retry-after': '5' } } });
+    const { store } = mountNewFeed();
+    await wrapper.get('#feed-url').setValue('https://example.com/feed');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    wrapper.unmount();
+
+    await vi.advanceTimersByTimeAsync(2000);
+    mountDialog(store.pinia);
+    await wrapper.get('#feed-url').setValue('https://example.com/other');
+    const validate = wrapper.findAll('button').find(button => button.text() === 'Validate feed');
+    expect(validate.element.disabled).toBe(true);
+    expect(wrapper.text()).toContain('RSSMonster request limit reached');
+    await wrapper.get('form').trigger('submit');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(validate.element.disabled).toBe(false);
+    expect(wrapper.text()).not.toContain('request limit reached');
+    expect(validateFeed).toHaveBeenCalledTimes(1);
   });
 
   it('retains the Category name and pauses submissions without blocking edits', async () => {

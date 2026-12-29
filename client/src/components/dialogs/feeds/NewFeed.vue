@@ -498,6 +498,7 @@ export default {
         }
     },
     created() {
+        this.restoreRequestLimit();
         const draft = this.uiStore.htmlXpathDraft;
         if (!draft) return;
 
@@ -531,14 +532,28 @@ export default {
         showRequestLimit(error) {
             const notice = requestLimitNotice(error);
             if (!notice) return false;
-            this.limitMessage = notice.message;
             if (notice.delay) {
-                this.limitTimer = setTimeout(() => {
-                    this.limitTimer = null;
-                    this.limitMessage = '';
-                }, notice.delay);
+                this.uiStore.setFeedRequestLimit(notice);
+                this.restoreRequestLimit();
+            } else {
+                this.limitMessage = notice.message;
             }
             return true;
+        },
+        restoreRequestLimit() {
+            const limit = this.uiStore.feedRequestLimit;
+            if (!limit) return;
+            const remaining = limit.retryAt - Date.now();
+            if (remaining <= 0) {
+                this.uiStore.setFeedRequestLimit(null);
+                return;
+            }
+            this.limitMessage = limit.message;
+            this.limitTimer = setTimeout(() => {
+                this.uiStore.setFeedRequestLimit(null);
+                this.limitTimer = null;
+                this.limitMessage = '';
+            }, remaining);
         },
         async addCategory() {
             if (this.submitDisabled || !this.categoryName.trim()) return;

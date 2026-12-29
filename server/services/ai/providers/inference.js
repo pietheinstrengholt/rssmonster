@@ -1,5 +1,13 @@
 import { requestInferenceJson, requestInferenceStream } from '../../inference/inferenceClient.js';
 
+// The classification route accepts 100 KiB. Preserve the first 3,500 characters
+// used by extractive summaries and the final 500 used by generation and scoring.
+const classificationPayload = input => {
+  const { text } = input;
+  if (text.length <= 4000) return input;
+  return { ...input, text: `${text.slice(0, 3500)}\n...\n${text.slice(-500)}`.toWellFormed() };
+};
+
 // This adapter knows only the RSSMonster inference HTTP contract, never model providers.
 export const createInferenceProvider = ({ json = requestInferenceJson, stream = requestInferenceStream } = {}) => ({
   embedTexts: (texts, { independent, ...options } = {}) => json('/api/embeddings',
@@ -7,7 +15,7 @@ export const createInferenceProvider = ({ json = requestInferenceJson, stream = 
   getEmbeddingInfo: (options = {}) => json('/api/embeddings/info', undefined, {
     ...options, circuitKey: 'embeddings', method: 'GET'
   }),
-  classifyArticle: (input, options = {}) => json('/api/classifications/article', input, {
+  classifyArticle: (input, options = {}) => json('/api/classifications/article', classificationPayload(input), {
     ...options, circuitKey: 'classification'
   }),
   generateSmartFolderRecommendations: (input, options = {}) => json('/api/smart-folder-recommendations', input, {

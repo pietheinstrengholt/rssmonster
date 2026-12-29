@@ -11,6 +11,7 @@ const initialUiState = () => ({
   sidebarSettingsRevision: 0,
   openArticleLinksInNewTab: false,
   htmlXpathDraft: null,
+  feedRequestLimit: null,
   chatAssistantOpen: false,
   mobileSearchOpen: false,
   searchQuery: '',
@@ -119,6 +120,11 @@ export const useUiStore = defineStore('ui', {
     // This action carries an ephemeral scraper preview draft between dialogs.
     setHtmlXpathDraft(value) {
       this.htmlXpathDraft = value;
+    },
+
+    // Keep the original deadline while the Add feed dialog is closed.
+    setFeedRequestLimit(notice) {
+      this.feedRequestLimit = notice ? { message: notice.message, retryAt: Date.now() + notice.delay } : null;
     },
 
     // This action controls whether the chat assistant is open.
