@@ -103,6 +103,23 @@ afterEach(() => {
 });
 
 describe('Sidebar feed refresh', () => {
+  it.each([[1, '1 feed is still due.'], [71, '71 feeds are still due.'], [0, null]])(
+    'reports %i remaining due feeds separately from the completed batch', async (remainingDueFeeds, message) => {
+      const { eventSource, handlers } = createEventSource();
+      startFeedRefresh.mockResolvedValue({ data: { jobId: 'bounded' } });
+      openFeedRefreshEvents.mockReturnValue(eventSource);
+      const { wrapper } = mountSidebar();
+      await wrapper.vm.refreshFeeds();
+      handlers.done({ type: 'done', data: JSON.stringify({ totalFeeds: 100, processedFeeds: 100, remainingDueFeeds }) });
+      await flushPromises();
+
+      expect(wrapper.text()).toContain('100 of 100 feeds processed');
+      if (message) expect(wrapper.text()).toContain(message);
+      else expect(wrapper.text()).not.toContain('still due');
+      wrapper.unmount();
+    }
+  );
+
   it('keeps a zero-feed result understandable until explicitly dismissed', async () => {
     const { eventSource, handlers } = createEventSource();
     startFeedRefresh.mockResolvedValue({ data: { jobId: 'empty' } });

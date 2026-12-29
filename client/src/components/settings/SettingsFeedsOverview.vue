@@ -154,7 +154,7 @@
                       <span :style="{ width: `${trustProgress(feed.feedTrust)}%` }"></span>
                     </span>
                   </td>
-                  <td>{{ formatLastCrawl(feed.lastCrawlAt) }}</td>
+                  <td>{{ isWaitingForInitialCrawl(feed) ? 'Waiting for initial crawl' : formatLastCrawl(feed.lastCrawlAt) }}</td>
                   <td>
                     <button class="feeds-edit-button settings-control settings-control--compact" type="button" @click.stop="openFeedEdit(feed)">
                       <span>Edit</span>
@@ -618,6 +618,7 @@ import {
   exportOpml
 } from '../../api/opml';
 import opmlImportFlow from '../../mixins/opmlImportFlow.js';
+import { isWaitingForInitialCrawl } from '../../utils/feedCrawl.js';
 import { formatRelativeDate } from '../../utils/date.js';
 import SettingsFeedDetails from './SettingsFeedDetails.vue';
 import OpmlImportPreview from '../dialogs/feeds/OpmlImportPreview.vue';
@@ -667,6 +668,7 @@ export default {
         }
     },
     methods: {
+        isWaitingForInitialCrawl,
         async fetchFeeds({ forceRefresh = false } = {}) {
             try {
                 this.feedsLoading = true;

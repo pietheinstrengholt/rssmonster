@@ -7,7 +7,10 @@
       :aria-current="selected ? 'page' : undefined"
       @click.stop="$emit('select', feed)"
     >
-      <span v-if="showFeedFavicons" class="sidebar-icon">
+      <span v-if="isWaitingForInitialCrawl(feed)" class="sidebar-icon" role="img" aria-label="Waiting for initial crawl" title="Waiting for initial crawl">
+        <BootstrapIcon icon="clock" context="control" color="currentColor" aria-hidden="true" />
+      </span>
+      <span v-else-if="showFeedFavicons" class="sidebar-icon">
         <img v-if="feed.favicon" :src="feed.favicon" width="16" height="16" alt="" />
         <BootstrapIcon v-else icon="rss-fill" context="control" color="currentColor" />
       </span>
@@ -20,6 +23,7 @@
 </template>
 
 <script>
+import { isWaitingForInitialCrawl } from '../../utils/feedCrawl.js';
 import { formatCount } from './formatCount.js';
 
 export default {
@@ -44,6 +48,7 @@ export default {
     }
   },
   emits: ['select'],
+  methods: { isWaitingForInitialCrawl },
   computed: {
     // This returns feed state classes used for selection and health indicators.
     feedClasses() {

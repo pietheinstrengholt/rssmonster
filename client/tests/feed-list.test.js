@@ -29,6 +29,22 @@ const mountOverview = () => mount(SettingsFeedsOverview, {
 });
 
 describe('SettingsFeedsOverview', () => {
+  it('distinguishes a waiting subscription from manual-only, disabled and previously imported feeds', async () => {
+    const feed = { status: 'active', nextFetchAt: '2026-07-01T10:00:00Z', lastAttemptAt: null, initialImportCompletedAt: null };
+    fetchFeeds.mockResolvedValue({ data: { feeds: [
+      { ...feed, id: 1, feedName: 'Daily News' },
+      { ...feed, id: 2, feedName: 'Manual', nextFetchAt: null },
+      { ...feed, id: 3, feedName: 'Disabled', status: 'disabled' },
+      { ...feed, id: 4, feedName: 'Imported', initialImportCompletedAt: '2026-06-30T10:00:00Z' }
+    ] } });
+    const wrapper = mountOverview();
+    await flushPromises();
+    const waiting = wrapper.findAll('tbody tr').filter(row => row.text().includes('Waiting for initial crawl'));
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0].text()).toContain('Daily News');
+    wrapper.unmount();
+  });
+
   it('opens the shared Add feed form from an empty subscription list', async () => {
     const wrapper = mountOverview();
     await flushPromises();

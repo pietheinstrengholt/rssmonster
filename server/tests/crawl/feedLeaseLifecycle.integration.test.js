@@ -127,6 +127,31 @@ describe('crawl feed-lease lifecycle integration', () => {
     expect(feed.nextFetchAt.getTime()).toBeGreaterThan(Date.now());
   });
 
+  it('reports only owned feeds still due and recovers them across scheduled batches', async () => {
+    const { user, feeds } = await createFixture(4);
+    await createFixture(1);
+    await feeds[3].update({ mutedUntil: new Date(Date.now() + 60_000) });
+    const values = Object.fromEntries(CRAWL_FIELDS.map(field => [field.key, field.suggestedValue ?? field.defaultValue]));
+    values.FEED_MAX_COUNT = 1;
+    await saveCrawlSettings({ overridden: true, values });
+    try {
+      mocked.processArticle.mockResolvedValue({ newArticles: 0, updatedArticles: 0, errors: 0 });
+      const events = [];
+      const onProgress = event => events.push(event);
+      await crawlController.performCrawlWithSemanticGrouping(user.id, { onProgress });
+      expect(events.at(-1)).toMatchObject({ type: 'done', processedFeeds: 1, remainingDueFeeds: 2 });
+      expect((await feeds[1].reload()).lastAttemptAt).toBeNull();
+
+      await crawlController.performCrawl(user.id, { triggerType: 'scheduled' });
+      expect((await feeds[1].reload()).initialImportCompletedAt).toBeInstanceOf(Date);
+      expect((await feeds[2].reload()).lastAttemptAt).toBeNull();
+
+      await crawlController.performCrawl(user.id, { triggerType: 'scheduled' });
+      expect((await feeds[2].reload()).initialImportCompletedAt).toBeInstanceOf(Date);
+      expect((await feeds[3].reload()).lastAttemptAt).toBeNull();
+    } finally { await clearCrawlSettings(); }
+  });
+
   it('applies saved batch and lease limits to a real crawl invocation', async () => {
     const { user } = await createFixture(3);
     const values = Object.fromEntries(CRAWL_FIELDS.map(field => [field.key, field.suggestedValue ?? field.defaultValue]));

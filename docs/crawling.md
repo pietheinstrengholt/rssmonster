@@ -57,6 +57,16 @@ user; the default is `100`. The scheduled all-user pipeline therefore processes
 up to that many due feeds per user during each iteration. A later worker poll
 claims the next due batch.
 
+The sidebar shows a clock and the Feed overview shows **Waiting for initial crawl**
+for active, scheduled subscriptions with no attempt or completed initial import.
+The indicator clears after the first attempt, even if it fails or finds no Articles.
+Existing sidebar visibility filters still apply.
+
+The account-wide refresh stream reports `remainingDueFeeds` on completion when
+the count is available. This counts Feeds eligible for a claim at that moment,
+including subscriptions added during the refresh. It can change before the
+next worker poll. The progress total only describes the current batch.
+
 The dedicated worker waits `CRAWL_WORKER_INTERVAL_MS` after an iteration has
 finished before starting the next one. It defaults to 60,000 ms. This is a
 delay between complete runs, not a timer that interrupts an active run, so a

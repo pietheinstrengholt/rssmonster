@@ -135,6 +135,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('marks a scheduled Feed until its first crawl attempt', async () => {
+  const feed = {
+    id: 1, feedName: 'News', status: 'active', lastAttemptAt: null,
+    initialImportCompletedAt: null, nextFetchAt: '2026-07-01T10:00:00Z'
+  };
+  const wrapper = mount(SidebarFeedItem, { props: { feed }, global: { stubs: { BootstrapIcon: true } } });
+  const indicator = '[aria-label="Waiting for initial crawl"]';
+  expect(wrapper.find(indicator).exists()).toBe(true);
+  await wrapper.setProps({ feed: { ...feed, lastAttemptAt: '2026-07-01T10:01:00Z' } });
+  expect(wrapper.find(indicator).exists()).toBe(false);
+  wrapper.unmount();
+});
+
 describe('Options API sidebar contracts', () => {
   // This verifies category and feed badges remain available while switching article statuses.
   it('renders selection/total counts for categories and feeds', async () => {

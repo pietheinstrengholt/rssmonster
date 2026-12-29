@@ -1780,6 +1780,15 @@ const performCrawlWithSemanticGroupingOperation = async (userId = null, options 
   });
 
   if (typeof options.onProgress === 'function') {
+    // Subscriptions can change during a refresh, so the capped progress total cannot tell us what remains.
+    let remainingDueFeeds;
+    if (userId && !options.feedId) {
+      try {
+        remainingDueFeeds = await Feed.count({ where: buildDueFeedWhere({ userId, now: new Date() }) });
+      } catch (error) {
+        console.warn('[Crawl] Could not count remaining due feeds:', sanitizeFeedLogValue(error));
+      }
+    }
     options.onProgress({
       type: 'done',
       event: 'refresh_completed',
@@ -1787,6 +1796,7 @@ const performCrawlWithSemanticGroupingOperation = async (userId = null, options 
       feedName: null,
       currentFeed: result.total,
       totalFeeds: result.totalFeeds ?? result.total,
+      remainingDueFeeds,
       processedFeeds: result.processed,
       newArticles: result.totalNewArticles || 0,
       updatedArticles: result.totalUpdatedArticles || 0,

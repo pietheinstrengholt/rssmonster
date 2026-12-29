@@ -17,6 +17,9 @@
     </template>
     <template v-else>
       <p class="feed-refresh-summary">{{ summary }}</p>
+      <p v-if="status === 'success' && progress.remainingDueFeeds > 0" class="feed-refresh-summary">
+        {{ progress.remainingDueFeeds }} {{ progress.remainingDueFeeds === 1 ? 'feed is' : 'feeds are' }} still due.
+      </p>
       <button v-if="status === 'error' || status === 'disconnected' || (status === 'success' && progress.errors > 0)" type="button" class="app-button app-button--outline-secondary app-button--compact" @click="$emit('retry')">{{ status === 'disconnected' ? 'Reconnect' : 'Retry feed fetch' }}</button>
     </template>
     <details v-if="progress.logs.length" class="feed-refresh-details">
@@ -48,7 +51,7 @@ export default {
       return 'Fetching new articles';
     },
     summary() {
-      if (this.status === 'error') return 'Could not finish fetching feeds. Try again. Details are available below.';
+      if (this.status === 'error') return this.progress.limitMessage || 'Could not finish fetching feeds. Try again. Details are available below.';
       if (this.status === 'disconnected') return 'The feed fetch may still be running. Reconnect to check its progress.';
       if (this.status === 'fallback-started') return 'Fetching feeds in the background. Live results are unavailable; completion is not yet confirmed.';
       const articles = `${this.progress.newArticles} new ${this.progress.newArticles === 1 ? 'article' : 'articles'}`;

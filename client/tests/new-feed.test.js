@@ -2,8 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 
 import NewFeed from '../src/components/dialogs/feeds/NewFeed.vue';
+import { createCategory } from '../src/api/categories';
 import { createFeed, validateFeed } from '../src/api/feeds';
 import { createFocusedStores } from './helpers/focusedStores.js';
+
+vi.mock('../src/api/categories', () => ({ createCategory: vi.fn() }));
 
 vi.mock('../src/api/feeds', () => ({
   createFeed: vi.fn(),
@@ -62,10 +65,77 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
 describe('NewFeed', () => {
+  it('keeps the URL and Category and pauses validation until Retry-After expires', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    validateFeed.mockRejectedValueOnce({ response: { status: 429, headers: { 'retry-after': '5' } } });
+    mountNewFeed([{ id: 3, name: 'Technology' }, { id: 4, name: 'News' }]);
+    await wrapper.get('#feed-url').setValue('https://example.com/feed');
+    await wrapper.get('#feed-category').setValue('4');
+    const validate = wrapper.findAll('button').find(button => button.text() === 'Validate feed');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('RSSMonster request limit reached');
+    expect(wrapper.text()).not.toContain('URL may be invalid');
+    expect(wrapper.get('#feed-url').element.value).toBe('https://example.com/feed');
+    expect(wrapper.get('#feed-category').element.value).toBe('4');
+    expect(validate.element.disabled).toBe(true);
+    expect(wrapper.findAll('button').find(button => button.text() === 'Cancel').element.disabled).toBe(false);
+    await wrapper.get('form').trigger('submit');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(validateFeed).toHaveBeenCalledTimes(1);
+    expect(validate.element.disabled).toBe(false);
+    expect(wrapper.text()).not.toContain('request limit reached');
+  });
+
+  it('retains the Category name and pauses submissions without blocking edits', async () => {
+    createCategory.mockRejectedValueOnce({ response: { status: 429, headers: { 'retry-after': '30' } } });
+    mountNewFeed();
+    await wrapper.get('#feed-url').setValue('https://example.com');
+    const button = label => wrapper.findAll('button').find(item => item.text() === label);
+    await button('+ Create category').trigger('click');
+    await wrapper.get('#inline-category-name').setValue('News');
+    await button('Add category').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.text()).toContain('RSSMonster request limit reached');
+    expect(wrapper.get('#inline-category-name').element.value).toBe('News');
+    expect(button('Add category').element.disabled).toBe(true);
+    expect(button('Validate feed').element.disabled).toBe(true);
+    await wrapper.get('#inline-category-name').setValue('Local news');
+    expect(button('Add category').element.disabled).toBe(true);
+  });
+
+  it.each(['Save changes', 'Add feed anyway'])('pauses %s after an API limit and preserves the draft', async label => {
+    const url = 'https://example.com/feed';
+    if (label === 'Save changes') {
+      validateFeed.mockResolvedValueOnce({ data: { feedName: 'Example', url } });
+    } else {
+      validateFeed.mockRejectedValueOnce({ response: { status: 422, data: {
+        code: 'FEED_HTTP_ERROR', upstreamStatus: 429, manualSubscriptionToken: 'permission', error_msg: 'Publisher busy'
+      } } });
+    }
+    createFeed.mockRejectedValueOnce({ response: { status: 429, headers: { 'retry-after': '30' } } });
+    mountNewFeed();
+    await wrapper.get('#feed-url').setValue(url);
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+
+    const save = wrapper.findAll('button').find(button => button.text() === label);
+    expect(save.element.disabled).toBe(false);
+    await save.trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('RSSMonster request limit reached');
+    expect(save.element.disabled).toBe(true);
+    expect(wrapper.get('#feed-url').element.value).toBe(url);
+    if (label === 'Save changes') expect(wrapper.get('#inputFeedName').element.value).toBe('Example');
+  });
+
   it('adds a first feed with no category and reconciles the lazily created category', async () => {
     const { store } = mountNewFeed([]);
     expect(wrapper.text()).toContain('Add your first feed');

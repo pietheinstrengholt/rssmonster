@@ -54,7 +54,7 @@
                             <div v-if="showCreateCategory">
                                 <label class="app-form-label" for="inline-category-name">Category name</label>
                                 <input id="inline-category-name" v-model="categoryName" class="app-form-control" />
-                                <button type="button" class="app-button app-button--secondary app-button--compact" :disabled="!categoryName.trim() || isBusy" @click="addCategory">Add category</button>
+                                <button type="button" class="app-button app-button--secondary app-button--compact" :disabled="!categoryName.trim() || submitDisabled" @click="addCategory">Add category</button>
                                 <p v-if="categoryError" role="alert">{{ categoryError }}</p>
                             </div>
                             <select id="feed-category" v-model="selectedCategory" class="app-form-select" aria-label="Select Category">
@@ -98,13 +98,14 @@
                 </div>
 
                 <div class="feed-modal-status" aria-live="polite">
-                    <span v-if="ajaxRequest">Please wait…</span>
-                    <span class="feed-modal-error" v-if="error_msg">{{ error_msg }}</span>
+                    <span v-if="limitMessage" class="feed-modal-error">{{ limitMessage }}</span>
+                    <span v-else-if="ajaxRequest">Please wait…</span>
+                    <span class="feed-modal-error" v-else-if="error_msg">{{ error_msg }}</span>
                 </div>
 
                 <div v-if="manualSubscriptionToken" class="feed-manual-warning">
                     <p>If this is the direct feed URL, you can add it now. RSSMonster will try again during scheduled crawls. Articles will appear once the publisher allows access.</p>
-                    <button type="button" class="app-button app-button--warning app-button--compact" :disabled="isBusy" :aria-busy="forceAdding ? 'true' : 'false'" @click="forceAdd">
+                    <button type="button" class="app-button app-button--warning app-button--compact" :disabled="submitDisabled" :aria-busy="forceAdding ? 'true' : 'false'" @click="forceAdd">
                         <BootstrapIcon icon="shield-exclamation" aria-hidden="true" />
                         {{ forceAdding ? 'Adding…' : 'Add feed anyway' }}
                     </button>
@@ -150,7 +151,7 @@
                 Cancel
             </button>
 
-            <button v-if="feed.url" type="button" class="app-button app-button--primary base-dialog__button base-dialog__button--primary feed-modal-action" :disabled="isBusy || !feed.feedName?.trim()" :aria-busy="saving ? 'true' : 'false'" @click="newFeed">
+            <button v-if="feed.url" type="button" class="app-button app-button--primary base-dialog__button base-dialog__button--primary feed-modal-action" :disabled="submitDisabled || !feed.feedName?.trim()" :aria-busy="saving ? 'true' : 'false'" @click="newFeed">
                 <BootstrapIcon icon="check2" aria-hidden="true" />
                 {{ saving ? 'Saving…' : isFirstFeed ? 'Add feed' : 'Save changes' }}
             </button>
@@ -160,7 +161,7 @@
                 type="submit"
                 form="new-feed-form"
                 class="app-button app-button--primary base-dialog__button base-dialog__button--primary feed-modal-action"
-                :disabled="isBusy || !hasValidUrl"
+                :disabled="submitDisabled || !hasValidUrl"
                 :aria-busy="ajaxRequest ? 'true' : 'false'"
             >
                 {{ ajaxRequest ? 'Validating…' : manualSubscriptionToken ? 'Retry validation' : 'Validate feed' }}
@@ -384,6 +385,7 @@
 </style>
 
 <script>
+import { requestLimitNotice } from '../../../services/retryAfter.js';
 import InlineActionError from '../../shared/InlineActionError.vue';
 import { mapStores } from 'pinia';
 import { useOverviewStore } from '../../../store/overview.js';
@@ -414,6 +416,8 @@ export default {
     // Initializes the feed discovery workflow state.
     data() {
         return {
+          limitMessage: '',
+          limitTimer: null,
           saveError: '',
           showCreateCategory: false,
           categoryName: '',
@@ -443,6 +447,9 @@ export default {
         // Locks incompatible actions while any feed request is pending.
         isBusy() {
             return this.ajaxRequest || this.forceAdding || this.saving || this.creatingCategory;
+        },
+        submitDisabled() {
+            return this.isBusy || this.limitTimer !== null;
         },
         // Produces an absolute HTTP(S) URL for a qualified domain, including inputs without a protocol.
         normalizedUrl() {
@@ -517,9 +524,25 @@ export default {
         }
         this.uiStore.setHtmlXpathDraft(null);
     },
+    beforeUnmount() {
+        clearTimeout(this.limitTimer);
+    },
     methods: {
+        showRequestLimit(error) {
+            const notice = requestLimitNotice(error);
+            if (!notice) return false;
+            this.limitMessage = notice.message;
+            if (notice.delay) {
+                this.limitTimer = setTimeout(() => {
+                    this.limitTimer = null;
+                    this.limitMessage = '';
+                }, notice.delay);
+            }
+            return true;
+        },
         async addCategory() {
-            if (this.isBusy || !this.categoryName.trim()) return;
+            if (this.submitDisabled || !this.categoryName.trim()) return;
+            this.limitMessage = '';
             this.creatingCategory = true;
             this.categoryError = '';
             try {
@@ -528,7 +551,8 @@ export default {
                 this.selectedCategory = data.id;
                 this.showCreateCategory = false;
                 this.categoryName = '';
-            } catch {
+            } catch (error) {
+                if (this.showRequestLimit(error)) return;
                 this.categoryError = 'Category wasn’t added. Please try again.';
             } finally {
                 this.creatingCategory = false;
@@ -577,13 +601,14 @@ export default {
         },
         // Discovers feed metadata for the submitted URL.
         async checkWebsite() {
-            if (this.isBusy || !this.hasValidUrl) {
+            if (this.submitDisabled || !this.hasValidUrl) {
                 return;
             }
             if (!this.$refs.authentication.validate()) return;
 
             //set ajaxRequest to true so the please wait shows up the screen
             this.resetValidatedFeed();
+            this.limitMessage = '';
             this.ajaxRequest = true;
 
             try {
@@ -594,6 +619,7 @@ export default {
                     feedName: result.data.feedName || new URL(result.data.url || this.normalizedUrl).hostname
                 };
             } catch (error) {
+                if (this.showRequestLimit(error)) return;
                 const data = error.response?.data;
                 if (['ECONNABORTED', 'ETIMEDOUT'].includes(error.code)) {
                     this.error_msg = 'Feed validation timed out. Please try again.';
@@ -613,9 +639,10 @@ export default {
         },
         // Creates a feed directly when automated discovery is blocked.
         async forceAdd() {
-            if (this.isBusy || !this.manualSubscriptionToken || !this.hasValidUrl) return;
+            if (this.submitDisabled || !this.manualSubscriptionToken || !this.hasValidUrl) return;
             if (!this.$refs.authentication.validate()) return;
 
+            this.limitMessage = '';
             this.forceAdding = true;
             try {
                 const feedUrl = this.normalizedUrl;
@@ -634,6 +661,7 @@ export default {
                 this.reconcileFeed(result);
                 this.uiStore.setShowModal('');
             } catch (error) {
+                if (this.showRequestLimit(error)) return;
                 if (isActionableValidationError(error)) {
                     this.manualSubscriptionToken = null;
                     this.error_msg = error.response.data.error_msg;
@@ -647,11 +675,13 @@ export default {
         },
         // Persists a validated feed and reconciles it through the store.
         async newFeed() {
-            if (this.isBusy || !this.feed.feedName?.trim()) {
+            if (this.submitDisabled || !this.feed.feedName?.trim()) {
                 return;
             }
             if (!this.$refs.authentication.validate()) return;
 
+            this.limitMessage = '';
+            this.saveError = '';
             this.saving = true;
             try {
                 const result = await createFeed({
@@ -675,9 +705,9 @@ export default {
                 this.reconcileFeed(result);
 
                 //close modal
-                this.saveError = '';
                 this.uiStore.setShowModal('');
-            } catch {
+            } catch (error) {
+                if (this.showRequestLimit(error)) return;
                 console.error('Error adding feed');
                 this.saveError = 'Feed wasn’t added. Your details are still here. Try again.';
             } finally {

@@ -28,6 +28,9 @@ describe('Overview feed receipt metadata', () => {
       expect(response.status).toBe(200);
       const result = response.body.categories.flatMap(category => category.feeds);
       expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        lastAttemptAt: null, initialImportCompletedAt: null, nextFetchAt: feeds[0].nextFetchAt.toISOString()
+      });
       expect(result[0].id).toBe(feeds[0].id);
       expect(new Date(result[0].lastArticleReceivedAt)).toEqual(received);
       expect(new Date(result[0].createdAt).getTime()).toBeGreaterThan(0);

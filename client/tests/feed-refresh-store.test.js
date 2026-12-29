@@ -174,6 +174,42 @@ describe('feed refresh store', () => {
     });
   });
 
+  it('respects Retry-After without starting a fallback or replaying the refresh', async () => {
+    const until = new Date(Date.now() + 30000);
+    startFeedRefresh.mockRejectedValueOnce({ response: { status: 429, headers: { 'retry-after': '30' } } });
+
+    await store.startRefresh();
+
+    expect(triggerCrawl).not.toHaveBeenCalled();
+    expect(store.running).toBe(false);
+    expect(store.currentJobId).toBeNull();
+    expect(store.completionStatus).toBe('error');
+    expect(store.progress.limitMessage).toContain(until.toLocaleTimeString());
+    store.dismissProgress();
+    await store.startRefresh();
+    expect(store.progress.visible).toBe(true);
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(startFeedRefresh).toHaveBeenCalledOnce();
+
+    startFeedRefresh.mockResolvedValueOnce({ data: { jobId: 'retry' } });
+    openFeedRefreshEvents.mockReturnValueOnce(createEventSource().eventSource);
+    await store.startRefresh();
+    expect(store.currentJobId).toBe('retry');
+    expect(store.progress.limitMessage).toBeFalsy();
+  });
+
+  it('explains a rate-limited fallback even without a retry deadline', async () => {
+    startFeedRefresh.mockRejectedValueOnce(new Error('Live endpoint unavailable'));
+    triggerCrawl.mockRejectedValueOnce({ response: { status: 429 } });
+
+    await store.startRefresh();
+
+    expect(triggerCrawl).toHaveBeenCalledOnce();
+    expect(store.running).toBe(false);
+    expect(store.completionStatus).toBe('error');
+    expect(store.progress.limitMessage).toBe('RSSMonster request limit reached. Please try again later.');
+  });
+
   // The legacy endpoint acknowledges startup, not completion.
   it('falls back when live startup cannot provide a job', async () => {
     startFeedRefresh.mockResolvedValue({ data: {} });

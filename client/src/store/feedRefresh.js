@@ -1,6 +1,7 @@
 import { acceptHMRUpdate, defineStore } from 'pinia';
 import { triggerCrawl as triggerCrawlAPI } from '../api/crawl.js';
 import { startFeedRefresh as startFeedRefreshAPI } from '../api/feeds.js';
+import { requestLimitNotice } from '../services/retryAfter.js';
 import { notifyActionError } from '../services/actionNotifications.js';
 import {
   FEED_REFRESH_EVENT_TYPES,
@@ -14,10 +15,13 @@ const refreshRuntimeByStore = new WeakMap();
 export function createFeedRefreshProgress() {
   return {
     visible: false,
+    limitMessage: '',
+    retryAt: 0,
     currentFeedLabel: 'Waiting to start...',
     progressPercent: 0,
     totalFeeds: 0,
     processedFeeds: 0,
+    remainingDueFeeds: 0,
     newArticles: 0,
     errors: 0,
     logs: []
@@ -56,6 +60,10 @@ export const useFeedRefreshStore = defineStore('feedRefresh', {
     // Starts one live refresh job and falls back only when live startup is unavailable.
     async startRefresh() {
       if (this.running) return;
+      if (this.progress.retryAt > Date.now()) {
+        this.progress.visible = true;
+        return;
+      }
 
       this.running = true;
       this.currentJobId = null;
@@ -85,6 +93,7 @@ export const useFeedRefreshStore = defineStore('feedRefresh', {
         this.openEventStream(jobId);
       } catch (error) {
         if (this.refreshGeneration !== refreshGeneration) return;
+        if (this.handleRequestLimit(error)) return;
         this.appendLog('Live refresh unavailable. Falling back to standard refresh.');
         await this.runFallbackRefresh(error, refreshGeneration);
       }
@@ -157,6 +166,7 @@ export const useFeedRefreshStore = defineStore('feedRefresh', {
             this.appendLog(`Completed: ${payload.feedName || payload.feedId}`);
             break;
           case 'done':
+            this.progress.remainingDueFeeds = payload.remainingDueFeeds ?? 0;
             this.appendLog('Refresh completed.');
             this.finishStream(true);
             break;
@@ -211,6 +221,17 @@ export const useFeedRefreshStore = defineStore('feedRefresh', {
       });
     },
 
+    handleRequestLimit(error) {
+      const notice = requestLimitNotice(error);
+      if (!notice) return false;
+      this.progress.limitMessage = notice.message;
+      this.progress.retryAt = Date.now() + notice.delay;
+      this.error = { message: notice.message };
+      this.appendLog(notice.message);
+      this.finishStream(false);
+      return true;
+    },
+
     // Falls back to the legacy refresh endpoint when live startup fails.
     async runFallbackRefresh(error, refreshGeneration = this.refreshGeneration) {
       try {
@@ -222,6 +243,7 @@ export const useFeedRefreshStore = defineStore('feedRefresh', {
         this.completionStatus = 'fallback-started';
       } catch (fallbackError) {
         if (this.refreshGeneration !== refreshGeneration) return;
+        if (this.handleRequestLimit(fallbackError)) return;
         this.running = false;
         this.currentJobId = null;
         this.completionStatus = 'error';
