@@ -148,6 +148,37 @@ describe('manual feed subscription', () => {
     expect(http.fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('allows manual creation after a transient connection reset without repeating discovery', async () => {
+    http.fetch.mockRejectedValue(Object.assign(new Error('private network detail'), { code: 'ECONNRESET' }));
+    const result = await validate({ url });
+    expect(result.status).toBe(422);
+    expect(result.body).toMatchObject({
+      code: 'FEED_VALIDATION_FAILED', classification: 'transient_failure', upstreamStatus: null,
+      manualSubscriptionToken: expect.any(String)
+    });
+    expect(console.warn).toHaveBeenCalledWith(expect.objectContaining({
+      event: 'feed_validation_failed', transportCode: 'CONNECTION_RESET'
+    }));
+    expect(JSON.stringify([result.body, console.warn.mock.calls])).not.toContain('private network detail');
+
+    http.fetch.mockClear();
+    const created = await create({ manualSubscriptionToken: result.body.manualSubscriptionToken });
+    expect(created.status).toBe(201);
+    expect(created.body.feed).toMatchObject({ url, categoryId: category.id });
+    expect(http.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['ERR_TLS_CERT_ALTNAME_INVALID', 'fetch failed'],
+    ['SSRF_BLOCKED', 'blocked destination'],
+    ['ECONNREFUSED', 'connection refused']
+  ])('does not authorize manual creation for a TLS, blocked or permanent failure (%s)', async (code, message) => {
+    http.fetch.mockRejectedValue(Object.assign(new Error(message), { code }));
+    const result = await validate({ url });
+    expect(result.status).toBe(422);
+    expect(result.body).not.toHaveProperty('manualSubscriptionToken');
+  });
+
   it('offers manual creation after a publisher timeout', async () => {
     http.fetch.mockRejectedValue(new DOMException('timeout', 'TimeoutError'));
     const result = await validate({ url });

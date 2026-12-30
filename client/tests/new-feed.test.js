@@ -343,6 +343,32 @@ describe('NewFeed', () => {
     expect(wrapper.text()).toContain('Save changes');
   });
 
+  it('retries a rejected save only on submission after cooldown without repeating validation', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const url = 'https://news.example.com/feed.xml';
+    validateFeed.mockResolvedValueOnce({ data: { feedName: 'News', url } });
+    createFeed.mockRejectedValueOnce({ response: { status: 429, headers: { 'retry-after': '5' } } })
+      .mockResolvedValueOnce({ data: { feed: { id: 1, categoryId: 3 } } });
+    mountNewFeed();
+    await wrapper.get('#feed-url').setValue('https://example.com');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    await wrapper.get('#inputFeedName').setValue('Local news');
+    await wrapper.findAll('button').find(button => button.text() === 'Save changes').trigger('click');
+    await flushPromises();
+
+    await wrapper.get('form').trigger('submit');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(createFeed).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).toContain('Retry save');
+    await wrapper.get('form').trigger('submit');
+    await flushPromises();
+    expect(validateFeed).toHaveBeenCalledTimes(1);
+    expect(createFeed).toHaveBeenCalledTimes(2);
+    expect(createFeed).toHaveBeenLastCalledWith(expect.objectContaining({ url, categoryId: 3, feedName: 'Local news' }));
+    expect(wrapper.emitted('saved')).toHaveLength(1);
+  });
+
   it('keeps an untitled validated feed editable and saves its resolved URL', async () => {
     const url = 'https://news.example.com/feed.xml';
     validateFeed.mockResolvedValue({ data: { feedName: null, url } });

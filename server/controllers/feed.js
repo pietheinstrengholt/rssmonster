@@ -88,6 +88,7 @@ const sendFeedManagementError = (res, error, validationStartedAt, hostname) => {
     const { classification, upstreamStatus, attempts, retryAfter, manualSubscriptionToken } = error.details;
     console.warn({
       event: 'feed_validation_failed',
+      transportCode: error.details.transportCode,
       hostname,
       upstreamStatus,
       classification,

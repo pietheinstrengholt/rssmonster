@@ -47,8 +47,12 @@ export const describeValidationFailure = (primary, userId, url, authentication) 
   const upstreamStatus = primary.response?.status ?? null;
   const classification = primary.botProtection ? 'bot_challenge' : primary.type;
   const retryAfter = primary.error?.retryAfter ?? null;
-  const details = { upstreamStatus, classification, attempts: primary.attempts, retryAfter };
-  const eligible = primary.type === FETCH_OUTCOMES.TIMED_OUT || primary.botProtection ||
+  const transportCode = upstreamStatus === null ? primary.error?.code : undefined;
+  const details = { upstreamStatus, classification, attempts: primary.attempts, retryAfter, transportCode };
+  // Fetch can also classify certificate failures as transient. Keep those excluded.
+  const temporaryConnectionFailure = primary.type === FETCH_OUTCOMES.TRANSIENT_FAILURE &&
+    ['CONNECTION_RESET', 'CONNECTION_REFUSED', 'DNS_ERROR', 'NETWORK_ERROR'].includes(transportCode);
+  const eligible = temporaryConnectionFailure || primary.type === FETCH_OUTCOMES.TIMED_OUT || primary.botProtection ||
     [408, 429, 500, 502, 503, 504].includes(upstreamStatus);
   if (eligible && userId) {
     details.manualSubscriptionToken = issueManualSubscriptionToken(userId, url, authentication, retryAfter);

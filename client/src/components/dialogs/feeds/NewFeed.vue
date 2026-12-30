@@ -16,7 +16,7 @@
         </template>
 
             <!-- This piece of code is for adding new feeds -->
-            <form id="new-feed-form" class="feed-form" @submit.prevent="checkWebsite">
+            <form id="new-feed-form" class="feed-form" @submit.prevent="feed.url ? newFeed() : checkWebsite()">
                 <fieldset class="feed-form-fieldset" :disabled="isBusy">
                 <!-- Instead of manipulating the store, we operate on a cloned object -->
                 <div>
@@ -153,7 +153,7 @@
 
             <button v-if="feed.url" type="button" class="app-button app-button--primary base-dialog__button base-dialog__button--primary feed-modal-action" :disabled="submitDisabled || !feed.feedName?.trim()" :aria-busy="saving ? 'true' : 'false'" @click="newFeed">
                 <BootstrapIcon icon="check2" aria-hidden="true" />
-                {{ saving ? 'Saving…' : isFirstFeed ? 'Add feed' : 'Save changes' }}
+                {{ saving ? 'Saving…' : saveRateLimited ? 'Retry save' : isFirstFeed ? 'Add feed' : 'Save changes' }}
             </button>
 
             <button
@@ -419,6 +419,7 @@ export default {
           limitMessage: '',
           limitTimer: null,
           saveError: '',
+          saveRateLimited: false,
           showCreateCategory: false,
           categoryName: '',
           categoryError: '',
@@ -583,6 +584,8 @@ export default {
         },
         // Invalidates metadata from an earlier URL as soon as the user edits the input.
         resetValidatedFeed() {
+            this.saveRateLimited = false;
+            this.saveError = '';
             this.feed = {};
             this.error_msg = '';
             this.manualSubscriptionToken = null;
@@ -697,6 +700,7 @@ export default {
 
             this.limitMessage = '';
             this.saveError = '';
+            this.saveRateLimited = false;
             this.saving = true;
             try {
                 const result = await createFeed({
@@ -722,7 +726,11 @@ export default {
                 //close modal
                 this.uiStore.setShowModal('');
             } catch (error) {
-                if (this.showRequestLimit(error)) return;
+                if (this.showRequestLimit(error)) {
+                    this.saveRateLimited = true;
+                    this.limitMessage = `Feed wasn’t added. ${this.limitMessage} Your details are still here.`;
+                    return;
+                }
                 console.error('Error adding feed');
                 this.saveError = 'Feed wasn’t added. Your details are still here. Try again.';
             } finally {

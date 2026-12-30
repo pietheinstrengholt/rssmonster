@@ -97,8 +97,10 @@ error bodies and respect rate limits.
 
 The Add Feed dialog offers **Add feed anyway** only with a ten-minute
 `manualSubscriptionToken` bound to the user, normalized URL and credentials.
-A detected challenge, server-side timeout or HTTP 408/429/500/502/503/504
-can grant permission. Authentication denials take precedence. A client-side
+A detected challenge, server-side timeout, transient connection failure without
+an HTTP response (DNS, reset, refusal or network error), or HTTP
+408/429/500/502/503/504 can grant permission. TLS and security failures
+remain ineligible. Authentication denials take precedence. A client-side
 timeout without a server response requires another validation attempt.
 Manual creation verifies the token, skips rediscovery and retains URL,
 ownership and transactional duplicate checks. A publisher retry deadline
