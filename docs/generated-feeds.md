@@ -37,7 +37,7 @@ higher advertising score means the article is less promotional. See
 Other examples include:
 
 - **Curated feeds for other people.** Follow 150 sources privately, then give
-  colleagues a focused feed such as **Piethein's Data & AI Picks** containing
+  colleagues a focused feed such as **Data & AI Picks** containing
   only articles you consider useful.
 - **Processing pipelines.** Feed a narrowly selected stream into local LLM
   inference, an ONNX model, or another small-model service for downstream

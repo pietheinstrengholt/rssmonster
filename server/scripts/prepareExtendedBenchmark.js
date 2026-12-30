@@ -2,7 +2,7 @@
 import pg from 'pg';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { datasetDirectory, windows, selectionVersion } from '../tests/helpers/extendedFixtures.js';
+import { benchmarkUserId, datasetDirectory, windows, selectionVersion } from '../tests/helpers/extendedFixtures.js';
 
 const { DB_DATABASE: database, DB_USERNAME: user, DB_PASSWORD: password, DB_HOSTNAME: host, DB_PORT: port } = process.env;
 if (database !== 'rssmonster' || !['localhost', '127.0.0.1', '::1'].includes(host)) {
@@ -22,8 +22,7 @@ const save = async (name, value) => {
 await client.connect();
 try {
   await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
-  const { rows: owners } = await client.query("SELECT id FROM users WHERE username = 'piethein'");
-  if (owners.length !== 1) throw new Error('Expected one piethein account');
+  const userId = await benchmarkUserId(client, process.env.BENCHMARK_USERNAME);
   await mkdir(new URL('../', directory), { recursive: true, mode: 0o700 });
   await mkdir(directory, { mode: 0o700 });
   const fields = `SELECT a.id, a."feedId", a.title, a.description, a."contentText", a.language,
@@ -35,7 +34,7 @@ try {
   if (history) {
     const { rows: [counts] } = await client.query(`SELECT count(*)::int AS retained,
       count(*) FILTER (WHERE NOT "filteredInd" AND "duplicateOfArticleId" IS NULL AND status <> 'duplicate')::int AS eligible
-      FROM articles WHERE "userId"=$1`, [owners[0].id]);
+      FROM articles WHERE "userId"=$1`, [userId]);
     manifest.population = counts;
     await client.query(`DECLARE arrivals CURSOR FOR ${fields}, a."hotInd", rules."ruleAt"
       FROM articles a
@@ -44,7 +43,7 @@ try {
       LEFT JOIN (SELECT "articleId", min("createdAt") AS "ruleAt" FROM tags
         WHERE "userId"=$1 AND "tagType"='rule' GROUP BY "articleId") rules ON rules."articleId"=a.id
       WHERE a."userId"=$1 AND NOT a."filteredInd" AND a."duplicateOfArticleId" IS NULL AND a.status <> 'duplicate'
-      ORDER BY a."createdAt", a.id`, [owners[0].id]);
+      ORDER BY a."createdAt", a.id`, [userId]);
   }
   // The full-history cursor streams bounded pages. Extended fixtures keep their original sample.
   for (let index = 0; history || index < windows.length; index++) {
@@ -61,7 +60,7 @@ try {
       FROM selected JOIN articles a USING (id)
       JOIN feeds f ON f.id=a."feedId" AND f."userId"=$1
       JOIN categories c ON c.id=f."categoryId" AND c."userId"=$1
-      ORDER BY a."createdAt", a.id`, [owners[0].id, window.end, ...(index ? [window.start] : [])]);
+      ORDER BY a."createdAt", a.id`, [userId, window.end, ...(index ? [window.start] : [])]);
     if (history && !rows.length) break;
     if (!history && (index ? rows.length !== 800 : !rows.length || rows.length === 5000)) throw new Error('Unexpected sample size at window ' + index);
     const outcomes = {};

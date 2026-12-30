@@ -1,6 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 
+export async function benchmarkUserId(client, username) {
+  if (!username?.trim()) throw new Error('Set BENCHMARK_USERNAME to the RSSMonster account to export');
+  const { rows } = await client.query('SELECT id FROM users WHERE username = $1', [username]);
+  if (rows.length !== 1) throw new Error('Expected exactly one RSSMonster account matching BENCHMARK_USERNAME');
+  return rows[0].id;
+}
+
 export const selectionVersion = 2;
 export function datasetDirectory(name) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(name ?? '')) throw new Error('Supply a local dataset name');

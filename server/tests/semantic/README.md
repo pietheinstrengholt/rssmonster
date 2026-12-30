@@ -322,13 +322,17 @@ No generated data or model-backed evaluation belongs in CI.
 ### Prepare once per dataset
 
 From `server/` use the local restored `rssmonster` connection in the server
-environment or `.env`. Do this outside the isolated test environment.
+environment or `.env`. Set `BENCHMARK_USERNAME` to the exact RSSMonster
+username in the restore. `DB_USERNAME` selects the PostgreSQL role.
+Both preparation modes require an explicit account and stop before writing
+files if the username is blank or does not match exactly one account.
+Run preparation outside the isolated test environment.
 
 ```bash
 npm run benchmark:prepare -- extended-v1
 ```
 
-Preparation reads piethein's rows in a read-only repeatable-read transaction.
+Preparation reads the selected account's rows in a read-only repeatable-read transaction.
 It creates a new, owner-only directory in `tests/.semantic-regression/datasets/`.
 It never replaces a dataset. The manifest records file digests and sample sizes.
 Article inputs and interaction outcomes are separate. No original Feed URLs,
@@ -410,14 +414,15 @@ identity resolution on already prepared Articles.
 ## Complete retained history
 
 Use the [history comparison prompt](../../../docs/prompt/personalization-history.md).
-This is a private retrospective benchmark for piethein. It adds a ranking check to
-the two fixture suites. Keep all datasets, titles, reports and vectors local under
+This private replay checks ranking against the selected account’s reading
+history alongside the two fixture suites. Keep all datasets, titles, reports and vectors local under
 `tests/.semantic-regression/`. Use fresh names and run from `server/`.
 
 ### Capture and replay
 
 1. Outside the test shell, use the local restored `rssmonster` connection settings
-   in `.env`. Run `npm run benchmark:prepare -- history-v1 --history` once. The
+   in `.env` and set `BENCHMARK_USERNAME` to the RSSMonster username to export.
+   Run `npm run benchmark:prepare -- history-v1 --history` once. The
    read-only repeatable-read cursor streams pages of 500 in creation order,
    verifies owner joins against the eligible count and hashes Articles and
    outcomes separately. No sampling, synthetic probes or remote inference.

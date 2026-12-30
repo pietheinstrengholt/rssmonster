@@ -3,14 +3,14 @@
 Run this investigation from the repository root using Playwright or the
 `rssmonster-browser` skill. Follow `AGENTS.md` and `GLOSSARY.md`. Exercise the
 rendered application against the real API, PostgreSQL, workers and inference
-service. Use the **current RSSMonster development database** and the account
-with username **piethein** that owns **Windows 11** and **Silksong**. Preserve
+service. Use the **current RSSMonster development database** and the designated
+test account that owns **Windows 11** and **Silksong**. Preserve
 real subscriptions, expressions, limits, scores and preferences except for
 the controlled tests below. Do not substitute seed data, mocked responses
 or a synthetic benchmark account.
 
 For optional development login, use `ENABLE_DEVELOPMENT_LOGIN=true` and set
-`DEVELOPMENT_LOGIN_USER_ID` to the verified positive numeric ID of **piethein**.
+`DEVELOPMENT_LOGIN_USER_ID` to the verified positive numeric ID of that account.
 Verify the authenticated account before proceeding.
 
 Investigate and report. Do not change application code, commit, push or
