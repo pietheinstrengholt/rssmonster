@@ -296,7 +296,9 @@ Evidence: [Article content selection](client/src/components/articles/Article.vue
 An **Event** groups coverage of an occurrence; generated names explain its
 presentation rather than independently establishing identity. A
 **representative Article** is the server-selected Article representing that
-Event. **Event grouping** (`grouping:event`) changes which Event coverage is
+Event. Recommended can select a personal representative from the eligible
+members of a search without changing the Event's stored representative.
+**Event grouping** (`grouping:event`) changes which Event coverage is
 presented together; expanding **other articles in this event** fetches other
 Event members.
 `grouping:none` presents the ungrouped collection. Neither grouping nor matching
@@ -339,10 +341,27 @@ subsequent participation. Neither toggle immediately rescores existing articles.
 magnitude of signed weight on a 0–100 scale, not recommendation confidence.
 Evidence bars compare counts within an interest, not their scoring weights.
 
-**Semantic affinity** (`semanticAffinityScore`) is the continuous strongest positive
-Interest Island contribution, using the same preference/confidence-weighted squared
-positive cosine similarity. It has no matching threshold, behavioral
-fallback or distinct-Island selection. One positive Island can produce affinity;
+**Semantic affinity** (`semanticAffinityScore`) starts with the strongest positive
+Interest Island contribution. It weights squared positive cosine similarity by
+preference strength, confidence and the breadth of Feed support. Repeated support
+from the same Feed carries less weight for affinity. A short burst of implicit
+activity also carries less weight unless the reader returns on separate days
+within the last week or across at least a week. Four similar recently read or opened
+Articles across multiple days can strengthen positive affinity when no
+negative path contributes. An original open carries more individual weight
+than a deep read. Within the four-Article pattern, two Articles with a
+recent original open or a bucket-4 read can establish full recent affinity.
+One recent open paired with a repeat count or a recent deep read on that
+Article can also establish full support. Two similar saved Articles at least a year apart can support
+affinity independently of an active Island when all three titles share a term.
+With positive affinity from an explicitly supported Island, a
+non-promotional Article can match two such favorites across languages
+without requiring a shared title term. Its four closest favorites can also
+support affinity when they span a year and include a direct subject match.
+If no signed path contributes, direct matches to Favorites on three
+different UTC days spanning at least a year can establish signed interest
+even without an active Island. Each must independently clear both thresholds.
+Only the strongest contribution counts. One positive Island can produce affinity;
 null means unevaluated and zero means evaluated without supported positive affinity.
 Recommended weights it at 0.10 by default; it does not change Briefing eligibility.
 
@@ -357,7 +376,15 @@ not a synonym for either negative feedback or permanently disabling a Feed.
 
 **Recommended** (`sort:recommended`) is personalized ordering from the server's
 combined signed interest, semantic affinity, freshness,
-corroboration, rule, and Hot signals. Quality has no direct default weight;
+corroboration, rule, and Hot signals. In combined-feed results,
+strong personal matches can move to the front of each group of five.
+Every fifth position also allows discovery from other Feeds. Both
+promotions require a Recommended score within 0.08 of the displaced
+Article. Feed balancing follows promotion. Event grouping still uses
+the stored representative or requested developing Article. In close calls
+across Feeds, positive signed interest and a clear personal affinity lead
+within a Feed can protect a story before writing quality breaks ties among
+challengers within 10% of the strongest eligible affinity. Quality has no direct default weight;
 dedicated Quality sorting and eligibility filters remain available. An eligible Article can have a finite score without an Event, Island,
 or interest match. The displayed percentage is a signed score scale, not a
 probability. Explanation reasons describe contributions, not a new score

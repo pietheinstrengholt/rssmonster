@@ -5,8 +5,8 @@ import { behaviorRecencyWeight, SIGNAL_HALF_LIFE_DAYS } from '../../services/isl
 const now = Date.parse('2026-09-14T12:00:00Z');
 const daysAgo = days => new Date(now - days * 86400000);
 const signals = [
-  { name: 'click', field: 'lastOpenedOriginalAt', state: { openedOriginalCount: 1 }, weight: 1, halfLife: 30, key: 'positiveScore' },
-  { name: 'deep read', field: 'lastMeaningfulReadAt', state: { attentionBucket: 3 }, weight: 1, halfLife: 90, key: 'positiveScore' },
+  { name: 'click', field: 'lastOpenedOriginalAt', state: { openedOriginalCount: 1 }, weight: 1.25, halfLife: 30, key: 'positiveScore' },
+  { name: 'deep read', field: 'lastMeaningfulReadAt', state: { attentionBucket: 3 }, weight: 0.5, halfLife: 90, key: 'positiveScore' },
   { name: 'saved', field: 'savedAt', state: { savedInd: 1 }, weight: 4, halfLife: 365, key: 'positiveScore' },
   { name: 'more-like-this', field: 'positiveFeedbackAt', state: { positiveInd: 1 }, weight: 8, halfLife: 730, key: 'positiveScore' },
   { name: 'not-interested', field: 'negativeFeedbackAt', state: { negativeInd: 1 }, weight: 8, halfLife: 365, key: 'negativeScore' }
@@ -42,7 +42,7 @@ describe('signal-specific Island decay', () => {
     const result = computeArticleSignals({ publishedAt: daysAgo(0), openedOriginalCount: 20, lastOpenedOriginalAt: daysAgo(30),
       attentionBucket: 4, lastMeaningfulReadAt: daysAgo(180), savedInd: 1, savedAt: daysAgo(0),
       positiveInd: 1, positiveFeedbackAt: daysAgo(730) });
-    expect(result.positiveScore).toBe(2 / 2 + 1 / 4 + 4 + 8 / 2);
+    expect(result.positiveScore).toBe(2.5 / 2 + 0.5 / 4 + 4 + 8 / 2);
     expect(result.positiveSignals).toEqual({ openedOriginals: 2, deepReads: 1, saves: 1, positives: 1, negatives: 0 });
     const negative = computeArticleSignals({ negativeInd: 1, negativeFeedbackAt: daysAgo(365),
       positiveInd: 1, positiveFeedbackAt: daysAgo(0), savedInd: 1, savedAt: daysAgo(0) });

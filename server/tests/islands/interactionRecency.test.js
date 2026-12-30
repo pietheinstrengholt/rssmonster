@@ -45,10 +45,10 @@ describe('interaction-based Island recency', () => {
       .toBeGreaterThan(computeArticleSignals(source({ publishedAt: today, savedInd: 1, savedAt: old })).positiveScore);
   });
 
-  it('halves the capped two-point click contribution after one click half-life', () => {
+  it('halves the capped click contribution after one click half-life', () => {
     vi.spyOn(Date, 'now').mockReturnValue(now);
     const lastOpenedOriginalAt = new Date(now - SIGNAL_HALF_LIFE_DAYS.lastOpenedOriginalAt * 86400000);
-    expect(computeArticleSignals(source({ openedOriginalCount: 20, lastOpenedOriginalAt })).positiveScore).toBeCloseTo(1);
+    expect(computeArticleSignals(source({ openedOriginalCount: 20, lastOpenedOriginalAt })).positiveScore).toBeCloseTo(1.25);
   });
 
   it('decays each positive signal independently, preserving all weights and the click cap', () => {
@@ -56,7 +56,7 @@ describe('interaction-based Island recency', () => {
     const article = source({ positiveInd: 1, positiveFeedbackAt: old, savedInd: 1, savedAt: today,
       openedOriginalCount: 8, lastOpenedOriginalAt: old, attentionBucket: 3, lastMeaningfulReadAt: today });
     expect(computeArticleSignals(article).positiveScore).toBeCloseTo(8 * behaviorRecencyWeight(old, SIGNAL_HALF_LIFE_DAYS.positiveFeedbackAt)
-      + 4 + 2 * behaviorRecencyWeight(old, SIGNAL_HALF_LIFE_DAYS.lastOpenedOriginalAt) + 1);
+      + 4 + 2.5 * behaviorRecencyWeight(old, SIGNAL_HALF_LIFE_DAYS.lastOpenedOriginalAt) + 0.5);
     expect(computeArticleSignals({ ...article, savedAt: old }).positiveScore).toBeLessThan(computeArticleSignals(article).positiveScore);
   });
 

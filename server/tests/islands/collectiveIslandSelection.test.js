@@ -40,11 +40,18 @@ describe('collective Island selection', () => {
       : { negativeInd: 1, negativeFeedbackAt: new Date(now - 30 * day) });
     await add(23, { positiveInd: 1, positiveFeedbackAt: new Date(now), filteredInd: true });
     await calibrate(user.id);
+    if (sign === 'positive') {
+      // Five duration signals alone no longer outweigh a fresh favorite.
+      expect((await active(user.id)).map(row => row.id)).toEqual(initialIds);
+      expect(Number((await held.reload()).interestScore)).toBe(0);
+      for (let i = 0; i < 5; i++) await add(20, { attentionBucket: 3, lastMeaningfulReadAt: new Date(now - 30 * day) });
+      await calibrate(user.id);
+    }
     const rows = await active(user.id);
     expect(rows).toHaveLength(20);
     expect(rows.filter(row => initialIds.includes(row.id))).toHaveLength(19);
     const learned = rows.find(row => !initialIds.includes(row.id));
-    expect(learned.supportArticleIds).toHaveLength(5);
+    expect(learned.supportArticleIds).toHaveLength(sign === 'positive' ? 10 : 5);
     expect(learned.supportArticleIds).not.toContain(String(held.id));
     await held.reload();
     expect(Number(held.interestScore) * (sign === 'positive' ? 1 : -1)).toBeGreaterThan(0);

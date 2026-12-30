@@ -1,0 +1,11 @@
+import { RECOMMENDED_WEIGHTS } from '../../config/recommended.js';
+import { SEMANTIC_GRANULARITY } from '../../services/config/semanticConfig.js';
+import { ISLAND_INACTIVITY_DAYS } from '../../services/islands/islandDeadline.js';
+import { DEFAULT_MAX_ISLANDS_PER_USER, DEFAULT_ARTICLE_AFFINITY_THRESHOLD, DEFAULT_ARTICLE_SIGNAL_THRESHOLD,
+  DEFAULT_ISLAND_MATCH_THRESHOLD, DEFAULT_ISLAND_VECTOR_ALPHA, SIGNAL_HALF_LIFE_DAYS, SIGNAL_WEIGHTS, ISLAND_SIGNAL_NORMALIZATION } from '../../services/islands/islandVectorUtils.js';
+import { resolveIslandArticleScoreThreshold } from '../../services/score/scoreArticlesFromIslands.js';
+
+export const semanticSettings = { RECOMMENDED_WEIGHTS, SEMANTIC_GRANULARITY, ISLAND_INACTIVITY_DAYS,
+  DEFAULT_MAX_ISLANDS_PER_USER, DEFAULT_ARTICLE_AFFINITY_THRESHOLD, DEFAULT_ARTICLE_SIGNAL_THRESHOLD,
+  DEFAULT_ISLAND_MATCH_THRESHOLD, DEFAULT_ISLAND_VECTOR_ALPHA, SIGNAL_HALF_LIFE_DAYS, SIGNAL_WEIGHTS, ISLAND_SIGNAL_NORMALIZATION,
+  articleScoreThreshold: resolveIslandArticleScoreThreshold() };

@@ -49,22 +49,24 @@ export const ISLAND_DEBUG = ['1', 'true', 'yes'].includes(
   String(process.env.ISLAND_DEBUG || process.env.EVENT_DEBUG || '').toLowerCase()
 );
 
-// Click quantity contributes at most two points before recency decay.
+// Only the first two original opens contribute to learning.
 export const MAX_ARTICLE_OPENED_ORIGINALS = 2;
 
 // Defines the signal weights enforced by this service.
 export const SIGNAL_WEIGHTS = {
   positive: 8,
   save: 4,
-  openedOriginal: 1,
-  deepRead: 1,
+  // Keep the combined maximum at seven while favoring intentional actions.
+  openedOriginal: 1.25,
+  deepRead: 0.5,
   negative: 8,
 };
 
 // Discovery is a bounded workspace; it does not increase active Island capacity.
 export const ISLAND_DISCOVERY_PROFILE_LIMIT = 1000;
 export const ISLAND_REPLACEMENT_MARGIN = 0.10;
-export const ISLAND_SIGNAL_NORMALIZATION = SIGNAL_WEIGHTS.save + SIGNAL_WEIGHTS.deepRead + MAX_ARTICLE_OPENED_ORIGINALS * SIGNAL_WEIGHTS.openedOriginal;
+// Keep the scale fixed so changing click authority cannot rescale an Island built only from Favorites.
+export const ISLAND_SIGNAL_NORMALIZATION = 7;
 
 // These helpers keep scores bounded and avoid zero weights in weighted averages.
 export const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));

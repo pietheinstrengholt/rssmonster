@@ -18,7 +18,7 @@ export function recommendationCoverage(rows) {
 export async function collectIslandDiagnostics(userId) {
   const [context, profiles] = await Promise.all([loadIslandEvidence(userId), buildInterestIslandProfilesForUser(userId)]);
   return { activeIslands: context.islands.length, unassignedBehavioralProfiles: profiles.summary.unassignedBehavioralProfiles,
-    islands: context.islands.map(i => ({ islandId: i.id, label: i.label, preferenceStrength: i.preferenceStrength,
+    islands: context.islands.map(i => ({ islandId: i.id, supportIds: i.seedArticleIds, label: i.label, preferenceStrength: i.preferenceStrength,
       islandConfidence: i.islandConfidence, basis: 'current bounded behavioral support; publication days are a proxy', ...i.diagnostics })) };
 }
 

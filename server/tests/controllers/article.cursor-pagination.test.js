@@ -88,6 +88,68 @@ describe('article cursor pagination', () => {
     expect(third.body.page.hasMore).toBe(false);
   });
 
+  it('keeps Recommended order across detail pages and uses the stored Event representative', async () => {
+    const { user, category, feed } = await createUserFeed('recommended-stories');
+    const feeds = [feed, ...await Feed.bulkCreate(['second', 'third'].map(name => ({
+      userId: user.id, categoryId: category.id, feedName: name, url: `https://example.com/${uniqueName(name)}.xml`
+    })))];
+    const now = new Date();
+    const articles = [];
+    for (let i = 0; i < 6; i++) {
+      articles.push(await createArticle(user, feeds[i % 3], `Story ${i}`, now, {
+        interestScore: 0.9 - i / 10, interestScoredAt: now, semanticAffinityScore: 0
+      }));
+    }
+    const [lead, followUp, a, b, c, d] = articles.map(article => article.id);
+    const event = await Event.create({
+      userId: user.id, representativeArticleId: followUp, articleCount: 2, sourceCount: 2
+    });
+    await Article.update({ eventId: event.id }, { where: { userId: user.id, id: [lead, followUp] } });
+
+    // Recommended pages hydrate slices of the ordered IDs returned by search.
+    const auth = authHeaderFor(user);
+    const search = async expression => (await request(app).get('/api/articles')
+      .set('Authorization', auth).query({ status: 'unread', sort: 'recommended', search: expression })
+      .expect(200)).body.itemIds;
+    const ids = await search('grouping:none');
+    expect(ids).toEqual([lead, followUp, a, b, c, d]);
+    expect(await search('grouping:none limit:3')).toEqual(ids.slice(0, 3));
+    for (const page of [ids.slice(0, 3), ids.slice(3)]) {
+      const details = await request(app).post('/api/articles/details').set('Authorization', auth)
+        .send({ articleIds: page.join(','), projection: 'headlines' }).expect(200);
+      expect(details.body.map(row => row.id)).toEqual(page);
+    }
+    expect(await search('grouping:event')).toEqual([followUp, a, b, c, d]);
+    expect((await event.reload()).representativeArticleId).toBe(followUp);
+  });
+
+  it('selects a stronger affinity match across Feeds before the Recommended search limit', async () => {
+    const { user, category, feed } = await createUserFeed('recommended-affinity');
+    const feeds = [feed, ...await Feed.bulkCreate(['second', 'third'].map(name => ({
+      userId: user.id, categoryId: category.id, feedName: name, url: `https://example.com/${uniqueName(name)}.xml`
+    })))];
+    const now = new Date();
+    const ids = [];
+    for (let i = 0; i < 6; i++) {
+      const match = i === 5;
+      const article = await createArticle(user, feeds[match ? 2 : i % 2], `Story ${i}`, new Date(now - (match ? 86400000 : i * 60000)), {
+        interestScore: 0, interestScoredAt: now, semanticAffinityScore: match ? 0.3 : 0
+      });
+      ids.push(article.id);
+    }
+    const result = await request(app).get('/api/articles').set('Authorization', authHeaderFor(user))
+      .query({ status: 'unread', sort: 'recommended', search: 'grouping:none limit:5' }).expect(200);
+    expect(result.body.itemIds).toEqual([...ids.slice(0, 4), ids[5]]);
+
+    // A close alternative below the page boundary is eligible before slicing.
+    const alternative = await createArticle(user, feeds[2], 'Detailed review', new Date(now - 2 * 86400000), {
+      interestScore: 0, interestScoredAt: now, semanticAffinityScore: 0.28, qualityScore: 90
+    });
+    const updated = await request(app).get('/api/articles').set('Authorization', authHeaderFor(user))
+      .query({ status: 'unread', sort: 'recommended', search: 'grouping:none limit:5' }).expect(200);
+    expect(updated.body.itemIds).toEqual([...ids.slice(0, 4), alternative.id]);
+  });
+
   it('restores explicit reading choices after stale page and ID requests', async () => {
     const { user, category, feed } = await createUserFeed('selection');
     const auth = authHeaderFor(user);

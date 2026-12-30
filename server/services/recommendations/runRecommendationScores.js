@@ -50,7 +50,7 @@ export async function runRecommendationScores(options = {}, onRow = async () => 
   const evidenceHash = allHistory ? createHash('sha256').update(JSON.stringify({ context,
     threshold: resolveIslandArticleScoreThreshold() })).update(await readFile(new URL('../islands/islandInterestConfidence.js', import.meta.url))).digest('hex') : null;
   if (resume && resume.evidenceHash !== evidenceHash) throw new Error('Checkpoint evidence or evaluator changed; start a new all-history run');
-  const islandContext = { ...context, fallbackEvidence: [], implicitEvidence: [] };
+  const islandContext = { ...context, fallbackEvidence: [], implicitEvidence: [], savedIndex: null };
   const upperId = resume ? resume.upperId : await db.Article.max('id', { where: { userId } });
   const baseWhere = { userId, ...unfilteredCanonicalArticleWhere(), status: status === 'all' ? { [Op.ne]: 'duplicate' } : status };
   const summary = { mode, userId, status, limit, allHistory, order: allHistory ? 'id ASC' : 'publishedAt DESC, id DESC', evaluatedAt: new Date(now).toISOString(),

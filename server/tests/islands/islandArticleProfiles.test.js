@@ -81,9 +81,16 @@ describe('behavioral article island profiles', () => {
     expect(mocks.findAll.mock.calls[0][0].attributes).toContain('embedding_model');
   });
 
-  it.each([[0, 0], [1, 1], [2, 2], [3, 2], [20, 2]])('scores %i openedOriginals as %i points before decay', (openedOriginalCount, expected) => {
+  it('ranks a favorite above repeated opens, one open and reading duration at equal age', () => {
+    const time = new Date();
+    const strength = flags => computeArticleSignals({ savedAt: time, lastOpenedOriginalAt: time, lastMeaningfulReadAt: time, ...flags }).positiveScore;
+    expect([strength({ savedInd: 1 }), strength({ openedOriginalCount: 2 }),
+      strength({ openedOriginalCount: 1 }), strength({ attentionBucket: 4 })]).toEqual([4, 2.5, 1.25, 0.5]);
+  });
+
+  it.each([[0, 0], [1, 1], [2, 2], [3, 2], [20, 2]])('caps %i original opens at %i scored opens before decay', (openedOriginalCount, expected) => {
     const result = computeArticleSignals({ openedOriginalCount, lastOpenedOriginalAt: new Date() });
-    expect(result.positiveScore).toBe(expected);
+    expect(result.positiveScore).toBe(expected * 1.25);
     expect(result.positiveSignals.openedOriginals).toBe(expected);
   });
 

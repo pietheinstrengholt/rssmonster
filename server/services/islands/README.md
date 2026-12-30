@@ -136,7 +136,7 @@ force unrelated evidence into an Island. Generated labels are presentation only.
 All sources and candidates belong to the same user. Changes to formation or
 scoring require the frozen before/after workflow in the semantic test README.
 
-Click reduction retains the existing seven-point Island normalization scale, so
+The signal weights retain the existing seven-point Island normalization scale, so
 unchanged saved and other signals are not amplified. Stored click counts and
 interaction timestamps are retained; only the scored contribution is capped.
 
@@ -185,10 +185,124 @@ Recommended remains a runtime score with coefficients configured separately from
 ### Threshold-free strongest semantic affinity
 
 The same Article-to-Island comparison computes
-`semanticAffinityScore = round4(max(clamp(preferenceStrength * islandConfidence * max(0, cosineSimilarity) ** 2)))`
-across all eligible positive Islands. Missing positive contributions give zero. This
-uses the strongest contribution, excludes behavioral fallback and does not change signed interest.
-It uses no additional queries, embedding inference or cosine calculations.
+`islandAffinity = round4(max(clamp(preferenceStrength * islandConfidence * sourceFactor * returnFactor * max(0, cosineSimilarity) ** 2)))`
+across all eligible positive Islands. Missing positive contributions give zero.
+
+The return factor halves affinity from a single day of implicit activity
+or a short burst without recent returns. Saves and positive feedback keep
+full strength. So do visits spanning at least seven days or on two distinct
+UTC days within the last seven days. Unknown timing leaves affinity unchanged.
+Use only the latest observed active original open or deep read per supporting
+Article. Exclude negative feedback, missing or future clocks and publication
+dates from return evidence. Apply the factor before taking the maximum,
+so another Island can win. Signed interest and its recent evidence paths
+are independent of this adjustment.
+
+For each Island, use the same deduplicated support as confidence below.
+With `s` distinct Feeds and `n` distinct supporting Articles, apply
+`sourceFactor = sqrt((1 + s) / (1 + n))` before selecting the maximum.
+The adjustment is one with no known Feed or when each Article comes from a
+different Feed. The square root softens the discount for specialist Feeds.
+Repeated interaction counters do not increase either count. This factor only
+affects affinity. Island confidence, formation, capacity and signed interest
+retain their existing definitions. Previously stored scores change on the
+normal scoring or refresh path.
+
+When rounded Island affinity is positive and there is no contributing negative
+path, compare it with recent reading. Reuse the bounded implicit evidence below.
+Take the four closest distinct canonical Articles with positive cosine, excluding
+the target itself. Break similarity ties by ascending Article ID. Each contributes
+one observation using its latest eligible open or deep read in the last seven
+days. If there are fewer than four matches or the four fall on one UTC day,
+recent affinity is zero. Otherwise use `round4(cap × meanCosine²)`.
+
+Within that four-Article pattern, count each Article once if it has an
+eligible original open or an eligible deep read with attention bucket 4.
+Use a cap of 0.0625 for zero, 0.125 for one and 0.25 for two or more.
+Use the full cap of 0.25 also if one of the four has a recent original open
+and either a repeat open count or a deep read in the same seven-day window.
+The bucket records the maximum attention observed. The clock dates the
+latest meaningful read, which may differ from the date of the maximum.
+Only the latest open has an observed timestamp. The count cannot establish
+a second visit day. A later open cannot refresh an expired deep read.
+Neither duration nor an open is treated as an explicit endorsement.
+
+Keep the larger value for comparison with saved Articles. Contributions never
+add. The four examples need not be Island members. This can reinforce broader
+reading patterns without qualifying a signed match, altering membership or
+creating an interest explanation. The cap bounds the recent component to
+0.025 of the raw Recommended score at default weights. Affinity can also
+influence ordering through the separate story selection step.
+The recent component reuses the existing queries and cosine calculations.
+
+### Saved Article affinity
+
+When scoring, fetch up to 1,000 of this user's latest dated, non-negative
+canonical saves with vectors, excluding filtered Articles and future saves.
+Break ties by ascending Article ID. Skip this query for confidence-only reads.
+Hydrate the vectors together with other evidence only if the dates span a
+year. Index by normalized title term once per context.
+
+For a direct pair, two other saves must each match the candidate with compatible embeddings
+at the Article affinity threshold (default 0.64). Require at least 365 days
+between the saves and agreement on promotional versus editorial intent.
+For non-promotional candidates with a positive contribution from an
+explicitly supported Island, consider all eligible saves in the bounded
+snapshot. This allows different wording and languages. Otherwise require
+a shared normalized title term across the candidate and both saves.
+Title words such as “review” cannot earn a separate format bonus.
+
+Use the strongest pair by its weaker similarity. For the cross-language
+case above, also consider the four closest other compatible saves with
+positive cosine. Break ties by ascending Article ID. Require at least one
+direct match at the existing threshold and a span of 365 days among those
+four saves. Use their mean cosine if it is stronger than the pair result.
+This allows a subject to return after a long absence without requiring the
+reader to have saved two near-identical stories.
+
+Compute `round4(0.25 × similarity²)`. Exclude negative candidates and suppress
+this signal when a negative path contributes. Store the maximum of Island,
+recent and saved affinity as `semanticAffinityScore`. Saves can support
+an interest after an Island expires without reactivating it or changing
+Event membership or Recommended weights. A pair alone never creates signed
+interest.
+
+### Direct Favorite matches beyond an Island
+
+When no signed path contributes, the scorer can use the same bounded
+snapshot of dated Favorites even without a matching active Island. No
+additional database query is needed. The candidate and supporting Favorites
+must be non-promotional under the existing intent policy. Exclude the
+candidate itself, negatives and incompatible vectors. Shared words are
+unnecessary for this path.
+
+Order the matches by decreasing cosine, breaking ties by Article ID. Each
+must exceed the greater of the configured Article affinity and signed
+interest thresholds (normally 0.64 and 0.62). Stop at the first prefix of
+distinct Articles covering three UTC save days and at least 365 days.
+The last cosine is the weakest required match. If it is `s` and the
+stricter threshold is `t`, the signed contribution is
+`0.25 × (s - t) / (1 - t)`. Use the same similarity as an additional
+candidate for saved affinity. The `saved-favorites` path records the
+supporting Article IDs, similarity, relationship confidence and contribution.
+It never stacks with existing signed evidence, including conflicting paths
+that cancel. It creates no persisted Island or membership.
+
+A returning subject may span different versions of a product or different
+coverage of the same topic. When direct matches cover three days but fall
+short of a year, consider the four closest compatible positive-cosine
+Favorites, counting a repeated Article ID or identical vector once.
+The closest three must directly exceed the same stricter threshold on
+three separate UTC days. Average their unit vectors and normalize the
+result. All four must exceed that threshold against this center, and their
+save times must span at least 365 days. The fourth Favorite stays out of
+the center it confirms. Use the weakest of the three direct similarities
+and four center similarities in the same formula above. The existing
+direct path takes precedence. Do not search more distant groups if the
+closest four fail.
+
+### Persistence
+
 The user-owned Article FLOAT is nullable (unevaluated) with evaluated
 zero distinct from null. Normal scoring, expiry refresh and explicit recalculation
 persist both scores with `interestScoredAt`; affinity-only changes are written.
@@ -303,8 +417,9 @@ implicitRecency = 2^(-interactionAgeDays/3)
 implicitContribution = authority * implicitRecency * directRelationship * intentCompatibility
 ```
 
-Authority is .05 for an outbound click and .10 for attention bucket ≥3, below the
-explicit fallback's .25. Click counts and repeated reads never multiply authority.
+Authority is .10 per outbound click (capped at two, .20 total) and .05
+for attention bucket ≥3, below the explicit fallback's .25. The click
+count uses the latest eligible open clock. Repeated reads do not stack.
 Existing model/dimension checks, the configured scoring similarity threshold, and
 Article-to-Article intent compatibility still apply. Only the strongest positive
 path survives across implicit sources, explicit evidence and Islands; the strongest
@@ -377,7 +492,7 @@ should measure these limits.
 ## Preference strength, relationship storage, and diagnostics
 
 Article profile formation uses +8 for more-like-this (`positiveInd`), +4 for saved,
-+1 per outbound click (at most two; +2 total), +1 for attention bucket ≥3, and −8 for
++1.25 per outbound click (at most two, +2.5 total), +0.5 for attention bucket ≥3, and −8 for
 not-interested (`negativeInd`). Feedback endpoints atomically set the chosen flag
 and clear the opposite flag, so the last write wins even for concurrent requests.
 For legacy rows with both explicit flags set, negative feedback suppresses the
@@ -450,7 +565,7 @@ their clocks. Read/unread toggles do not invent deep-read evidence. Existing
 firstSeen/attention-bucket and Event read-cascade semantics are retained, but the
 deep-read timestamp belongs only to the article actually viewed.
 
-Formation retains +8 positive, +4 saved, +1 per click (capped at two; +2 total), +1 deep
+Formation uses +8 positive, +4 saved, +1.25 per click (up to two), +0.5 deep
 read, and −8 negative weights. Each term, including negative feedback, uses its
 own timestamp and `2^(-max(0, ageDays) / halfLifeDays)`, with no permanent floor.
 `SIGNAL_HALF_LIFE_DAYS` maps interaction fields to positive finite environment

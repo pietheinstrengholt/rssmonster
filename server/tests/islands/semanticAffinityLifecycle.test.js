@@ -169,3 +169,27 @@ describe('semantic affinity persistence and lifecycle', () => {
     expect(article.interestScoredAt).toEqual(now);
   });
 });
+
+it('learns from owned canonical saves across inactive years and removes the signal after unsaving', async () => {
+  const { user, article, values, islands } = await fixture();
+  for (const island of islands) await island.destroy();
+  const foreign = await fixture();
+  const older = { ...values, status: 'read', savedInd: 1, savedAt: new Date('2016-01-01') };
+  await db.Article.create(older);
+  await db.Article.create({ ...older, savedAt: new Date('2023-01-01'), filteredInd: true });
+  await db.Article.create({ ...older, ...foreign.values, savedAt: new Date('2023-01-01') });
+  const later = await db.Article.create({ ...older, savedAt: new Date('2024-01-01') });
+  await scoreArticlesFromIslandsForUser(user.id);
+  expect((await article.reload()).semanticAffinityScore).toBe(0.25);
+  expect(article.interestScore).toBe(0);
+  const third = await db.Article.create({ ...older, title: '別の表現', savedAt: new Date('2020-01-01') });
+  await scoreArticlesFromIslandsForUser(user.id);
+  expect((await article.reload()).interestScore).toBe(0.25);
+  await third.update({ savedInd: 0, savedAt: null });
+  await scoreArticlesFromIslandsForUser(user.id);
+  expect((await article.reload()).interestScore).toBe(0);
+  expect(article.semanticAffinityScore).toBe(0.25);
+  await later.update({ savedInd: 0, savedAt: null });
+  await scoreArticlesFromIslandsForUser(user.id);
+  expect((await article.reload()).semanticAffinityScore).toBe(0);
+});

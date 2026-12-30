@@ -3,7 +3,7 @@ import { RECOMMENDED_WEIGHTS } from '../../config/recommended.js';
 import { computeQuality } from '../articles/articleQuality.js';
 import { clamp01, computeEventRankingMetrics } from './eventRankingMetrics.js';
 
-const RULE_TAG_BOOST = 0.08;
+export const RULE_TAG_BOOST = 0.08;
 const HOT_ARTICLE_BOOST = 0.07;
 
 // Preserves the signed Interest Island range so negative affinity remains a penalty.

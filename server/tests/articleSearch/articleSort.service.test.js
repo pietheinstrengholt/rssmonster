@@ -6,7 +6,8 @@ const mocked = vi.hoisted(() => ({
   debugRecommendedScores: vi.fn()
 }));
 
-vi.mock('../../services/recommendations/recommendedScore.js', () => ({
+vi.mock('../../services/recommendations/recommendedScore.js', async importOriginal => ({
+  ...await importOriginal(),
   computeRecommended: mocked.computeRecommended
 }));
 
@@ -30,6 +31,77 @@ describe('articleSort.service', () => {
     expect(result.filter(article => article.feedId === 1).map(article => article.id)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(articles).toEqual(original);
     expect(result.every(article => articles.includes(article))).toBe(true);
+  });
+
+  it('skips follow-ups, recent Feeds and negative interest during discovery', () => {
+    mocked.computeRecommended.mockImplementation(article => article.rank);
+    const articles = Array.from({ length: 14 }, (_, i) => ({
+      id: i + 1, feedId: i % 2, rank: 1 - i / 100, semanticAffinityScore: 0.01, interestScore: 0
+    }));
+    articles[0].eventId = 7;
+    Object.assign(articles[6], { semanticAffinityScore: 0.9 }); // already represented Feed
+    Object.assign(articles[7], { feedId: 3, semanticAffinityScore: 0.6 });
+    Object.assign(articles[11], { feedId: 4, semanticAffinityScore: 0.95, interestScore: -0.1 });
+    Object.assign(articles[12], { feedId: 5, semanticAffinityScore: 0.8, eventId: 7 });
+    Object.assign(articles[13], { feedId: 6, semanticAffinityScore: 0.4 });
+    const order = () => sortArticles(articles, { sortRecommended: true }).map(a => a.id);
+    expect(order()).toEqual([1, 2, 3, 4, 8, 5, 6, 7, 9, 14, 10, 11, 12, 13]);
+    articles[4].interestScore = 0.2;
+    expect(order()[4]).toBe(5);
+  });
+
+  it('uses writing quality only among close affinity leaders eligible for promotion', () => {
+    mocked.computeRecommended.mockImplementation(article => article.rank);
+    const articles = [0, 0, 0, 0, 0.01, 0.08, 0.095, 0.10, 0.089].map((semanticAffinityScore, i) => ({
+      id: i + 1, feedId: i + 1, rank: 1 - i / 100, semanticAffinityScore, qualityScore: 60
+    }));
+    articles[5].qualityScore = 100;
+    articles[6].qualityScore = 80;
+    articles[8].qualityScore = 90;
+    const order = () => sortArticles(articles, { sortRecommended: true }).map(a => a.id);
+    // Compare with the strongest eligible affinity, never a chain of near matches.
+    expect(order()).toEqual([1, 2, 3, 4, 7, 5, 6, 8, 9]);
+    articles[6].qualityScore = 60;
+    expect(order()[4]).toBe(8);
+    articles[6].qualityScore = 80;
+    articles[4].semanticAffinityScore = 0.095;
+    expect(order()[4]).toBe(8);
+    articles[4].semanticAffinityScore = 0.01;
+    articles[6].interestScore = -0.01;
+    expect(order()[4]).toBe(8);
+  });
+
+  it('protects a clear personal match within its Feed from a marginal promotion', () => {
+    mocked.computeRecommended.mockImplementation(article => article.rank);
+    const articles = [0.04, 0, 0, 0, 0.1, 0.105].map((semanticAffinityScore, i) => ({
+      id: i + 1, feedId: i === 4 ? 1 : i + 1, rank: 1 - i / 40, semanticAffinityScore
+    }));
+    const fifth = () => sortArticles(articles, { sortRecommended: true })[4].id;
+    expect(fifth()).toBe(5);
+    articles[5].semanticAffinityScore = 0.12;
+    expect(fifth()).toBe(6);
+    articles[5].semanticAffinityScore = 0.105;
+    articles[5].interestScore = 0.01;
+    expect(fifth()).toBe(6);
+    articles[5].interestScore = 0;
+    articles[0].semanticAffinityScore = 0;
+    expect(fifth()).toBe(6);
+  });
+
+  it('keeps the strongest eligible personal match ahead of a close quality-only alternative', () => {
+    mocked.computeRecommended.mockImplementation(article => article.rank);
+    const articles = [0, 0, 0, 0, 0, 0.1, 0.095, 0.06, 0.05].map((semanticAffinityScore, i) => ({
+      id: i + 1, feedId: i === 7 ? 6 : i + 1, rank: 1 - i / 40, semanticAffinityScore
+    }));
+    articles[6].qualityScore = 90;
+    const fifth = () => sortArticles(articles, { sortRecommended: true })[4].id;
+    expect(fifth()).toBe(6);
+    articles[8].feedId = 7; // Both lead their own Feed by a clear margin.
+    expect(fifth()).toBe(7);
+    articles[5].interestScore = 0.01;
+    expect(fifth()).toBe(6);
+    articles[6].interestScore = 0.01;
+    expect(fifth()).toBe(7);
   });
 
   it('leaves a single-feed or missing-source list unchanged', () => {

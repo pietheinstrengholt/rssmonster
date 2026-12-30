@@ -17,7 +17,7 @@ whether an article is allowed to exist or be read.
 | Overall article quality (`articleQuality`) | Article content quality, independent of source trust and personal interest. | Overall quality badge and article-quality thresholds, including `quality:` expressions. |
 | FeedTrust | Recent source value in the user's account. | Source contribution to Quality & source trust ranking. |
 | Personal interest (`interestScore`) | Signed relevance to the user. | Personalization contribution to Recommended. |
-| Semantic affinity (`semanticAffinityScore`) | Continuous confidence-adjusted affinity to the strongest positive Interest Island. | Independent stored signal; Recommended weight 0.10 by default. |
+| Semantic affinity (`semanticAffinityScore`) | Strongest affinity from Islands, recent reading or repeated saves. | Independent stored signal; Recommended weight 0.10 by default. |
 
 **Quality & source trust** ranking combines 70% articleQuality with 30% FeedTrust.
 Recommended has no direct Quality contribution by default; quality sorting and
@@ -171,10 +171,53 @@ remain unchanged.
 
 ### Semantic affinity
 
-`semanticAffinityScore` measures the strongest positive Island contribution using the
-quadratic contribution:
-`q = clamp(positivePreferenceStrength × islandConfidence × max(0, cosineSimilarity)², 0, 1)`; `semanticAffinityScore = round4(max(q1, ..., qN))`.
-It is threshold-free and excludes Article-to-Article fallback. It uses every eligible
+The Island contribution to `semanticAffinityScore` uses squared cosine similarity.
+`q = clamp(positivePreferenceStrength × islandConfidence × sourceFactor × returnFactor × max(0, cosineSimilarity)², 0, 1)` and `islandAffinity = round4(max(q1, ..., qN))`.
+For each Island, `sourceFactor = sqrt((1 + distinct Feeds) / (1 + distinct supporting Articles))`.
+This discounts repeated support from one Feed when generalizing to new Articles.
+With no known Feed or one Feed per supporting Article the factor is one.
+The return factor halves affinity from a single day of implicit activity
+or a short burst without recent returns. Saves and positive feedback keep
+full strength. So do visits spanning at least seven days or on two distinct
+UTC days within the last seven days. Unknown timing leaves affinity unchanged.
+When rounded Island affinity is positive and no negative path contributes,
+the four closest other Articles with positive similarity from recent implicit
+evidence can strengthen affinity. They must span two or more UTC days of
+observed opens or deep reads within seven days. Keep the larger of Island
+affinity and `round4(cap × meanCosine²)`. Count how many of those four
+Articles have a recent original open or a recent read with attention
+bucket 4. The cap starts at 0.0625, rises to 0.125 for one such Article,
+and reaches 0.25 for two or more. A recent open with either a repeat
+open count or a recent deep read on that same Article also qualifies for
+the full cap. All cases still require four Articles across multiple days.
+Only the latest open is dated. Past opens raise the capped count without
+establishing additional interaction days. This comparison affects affinity
+only.
+
+When there is no contributing signed path, three or more independent
+Favorites can establish signed interest beyond an Island center. They must
+span at least 365 days and three UTC days. Direct matches must exceed both
+the Article affinity and interest scoring thresholds. If direct matches
+cover three days but less than a year, the fourth closest distinct Favorite
+can confirm the longer span. The closest three must directly qualify on
+separate days. All four must clear both thresholds against the normalized
+average of the first three unit vectors. The weakest required match sets
+the strength, capped at 0.25. This fallback excludes promotions,
+the candidate itself and negative feedback. It needs no shared title terms
+and cannot reinforce or cancel another signed path.
+
+Two other saved Articles at least 365 days apart can support affinity.
+Both must match the candidate semantically. Non-promotional Articles with
+positive affinity from an explicitly supported Island can match without
+shared words. They can also use the mean similarity of the four closest
+favorites if those span a year and include a direct match. Otherwise the
+fallback requires a shared term across all three titles. This allows
+repeated interest to outlast an Island. No extra points come from guessed
+article formats. Saved affinity contributes at most 0.25, subject to
+the [saved Article rules](../server/services/islands/README.md#saved-article-affinity).
+Only the strongest contribution counts.
+
+Island affinity uses every eligible
 positive Island. One positive Island can produce affinity. With no
 supported positive contribution, the evaluated result is zero. The nullable FLOAT
 starts null and is cleared by duplicate invalidation or semantic reset. All computed
@@ -255,7 +298,52 @@ remain unchanged. Quality may still affect eligibility; it does not re-enter
 through freshness, corroboration, rule/Hot boosts or Feed balancing. Existing
 user Actions can still set rule/Hot status independently of the ranking formula. Event coverage,
 cross-source evidence, and event size are not separate Recommended terms;
-corroboration is its only Event-derived contribution.
+corroboration is its only Event-derived score contribution.
+
+### Bounded promotion in Recommended
+
+For results with multiple Feeds and more than five Articles, two passes
+can advance personal matches before Feed balancing and pagination. Each
+promotion can overcome at most one rule boost (0.08) in Recommended score.
+Only the highest-scoring eligible member of an Event can advance, using
+the original ranking to break ties. Grouping and stored representatives
+stay unchanged. A move shifts intervening Articles back one place and
+preserves the displayed scores.
+
+1. At positions 1, 6, 11 and so on, consider the next nine Articles. Require
+   positive signed interest and more than a 25% lead on both signed interest
+   and affinity. Treat negative interest on the current Article as zero.
+   Prefer the strongest eligible affinity and keep ranking order on ties.
+   This pass requires both positive interest and affinity weights.
+2. At every fifth position, consider the next 49 Articles from Feeds absent
+   from the previous four positions. Require strictly higher affinity and
+   nonnegative signed interest at least as high as the current Article's.
+   At position five only, extend through position 100 if positive interest
+   is enabled. Beyond position 54, the challenger's weighted positive interest
+   must also cover the score gap. At position five with positive interest
+   enabled, protect a positive match against a same-Feed challenger if it
+   has at least 90% of the challenger's affinity. A zero affinity weight
+   disables both passes.
+
+For close calls across Feeds, compare each Feed's two highest positive
+personal affinity scores in the filtered result before pagination. A lead
+of more than 25% over the runner-up distinguishes a particularly relevant
+Article from that Feed's other coverage. A lone score does not qualify.
+This is relative evidence from the current result, not a new Island or a
+permanent preference for the publisher.
+
+If the current Article has such a lead and at least 90% of a challenger's
+affinity, a neutral challenger from another Feed needs a lead of its own.
+The same protection applies to the strongest eligible challenger during
+quality selection. A neutral alternative from another Feed also cannot
+replace a positive signed leader on quality.
+
+Among the remaining challengers within 10% of the strongest eligible affinity,
+prefer higher writing quality (`qualityScore`), then stronger affinity,
+then earlier rank. For example, with a strongest challenger at 0.10,
+a match at 0.095 can win on writing quality while a match at 0.08 cannot.
+This selection uses neither Feed trust nor tone nor advertisement score.
+It does not change the Recommended formula or displayed scores.
 
 ### Recommended configuration and rollback
 

@@ -573,13 +573,18 @@ Loading details refreshes expired scores for that page, so current explanations
 can differ from the historical ranking. The returned ID order stays fixed until
 the next search.
 
-In combined-feed Recommended results, a soft ordering rule allows two consecutive
+In combined-feed Recommended results with more than five Articles, bounded
+[personal promotion](../../../docs/scoring.md#bounded-promotion-in-recommended)
+runs after scoring. It preserves grouping and eligibility and can overcome
+a score gap of at most 0.08.
+
+Feed balancing then allows two consecutive
 articles from a feed, then selects the highest-ranked remaining article from a
-different feed. Each feed retains its internal ranking. If no alternative remains,
+different feed. Each feed retains its order after promotion. If no alternative remains,
 the list continues normally. Scores, eligibility, single-feed results and other
 sort modes are unchanged; this balances sources, not topics.
 
-The rule runs over the complete ranked collection before result limits and page
+Both steps run over the complete ranked collection before result limits and page
 slicing. The existing ordered ID list carries the feed streak across pagination
 boundaries; detail requests preserve that order, and failed requests retry the same
 IDs. Refreshing rebuilds the collection. Articles deleted during pagination retain

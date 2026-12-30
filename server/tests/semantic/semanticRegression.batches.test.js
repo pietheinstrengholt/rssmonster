@@ -1,12 +1,16 @@
+import { fixtureAffinityOrders, fixtureAffinityReport } from '../helpers/affinityBenchmark.js';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { createHash } from 'node:crypto';
 import db from '../../models/index.js';
+import { sortArticles } from '../../services/articleSearch/articleSort.service.js';
+import { unfilteredCanonicalArticleWhere } from '../../services/duplicates/articleDuplicates.js';
 import { computeRecommended } from '../../services/recommendations/recommendedScore.js';
 import { resolveSemanticVectorFixturePath } from '../../utils/semanticVectorFixtures.js';
 import { runIncrementalEventsForUser } from '../../services/reconcile/semanticPipelineScopes.js';
 import { runIslandCalibrationForUser } from '../../services/islands/runIslandCalibration.js';
+import { semanticSettings } from '../helpers/semanticSettings.js';
 import { DEFAULT_MAX_ISLANDS_PER_USER } from '../../services/islands/islandVectorUtils.js';
 import scoreArticlesFromIslandsForUser, { explainArticleInterests } from '../../services/score/scoreArticlesFromIslands.js';
 import { loadSemanticBatch } from '../helpers/semanticBatchFixtures.js';
@@ -38,19 +42,29 @@ describe('two-batch semantic simulation', () => {
       expect(b.articles.some(a => a.openedOriginalCount)).toBe(true);
       expect(b.articles.some(a => a.negativeInd)).toBe(true);
     }
-    const taxonomy = JSON.parse(await readFile(await resolveSemanticVectorFixturePath('island-taxonomy'), 'utf8'));
+    const vectors = {};
+    const loadVectors = async name => {
+      const content = await readFile(await resolveSemanticVectorFixturePath(name));
+      vectors[name] = createHash('sha256').update(content).digest('hex');
+      return JSON.parse(content);
+    };
+    const taxonomy = await loadVectors('island-taxonomy');
     await db.IslandTaxonomy.bulkCreate(taxonomy.taxonomy.map(r => ({ identity: r.identity, categoryName: r.categoryName,
       displayName: r.displayName, description: r.description ?? null, status: r.status || 'active', vector: r.vector,
       embedding_model: r.embeddingModel || taxonomy.embeddingModel })), { updateOnDuplicate: ['vector', 'embedding_model'] });
     const user = await db.User.create({ username: 'semantic-regression-user' });
     const report = { fixtureDigest: createHash('sha256').update(JSON.stringify(batches)).digest('hex'), phases: [], heldOut: [], publicationStart: new Date(Math.min(...times)), publicationEnd: new Date(Math.max(...times)) };
+    report.inputs = { model: taxonomy.embeddingModel, vectors, clocks: [] };
+    report.settings = semanticSettings;
     let previous = null;
     for (const [index, fixture] of batches.entries()) {
       const phaseStart = performance.now();
       vi.useFakeTimers({ toFake: ['Date'] });
       vi.setSystemTime(Math.max(...fixture.articles.map(a => Date.parse(a.publishedAt))) + 60000);
       const createdAtFrom = new Date(Date.now() - 1);
-      const frozen = JSON.parse(await readFile(await resolveSemanticVectorFixturePath(`semantic-regression-batch00${index + 1}`), 'utf8'));
+      const frozen = await loadVectors(`semantic-regression-batch00${index + 1}`);
+      report.inputs.dimensions = frozen.embeddingDimensions;
+      report.inputs.clocks.push(new Date().toISOString());
       expect(frozen.articles).toHaveLength(1000);
       expect(frozen.embeddingModel).toBe(taxonomy.embeddingModel);
       for (const row of frozen.articles) {
@@ -66,7 +80,21 @@ describe('two-batch semantic simulation', () => {
       const heldFixtures = fixture.articles.filter(a => a.regression.heldOut || a.regression.role === 'held-out');
       if (heldFixtures.length) {
         await scoreArticlesFromIslandsForUser(user.id);
-        const held = await db.Article.findAll({ where: { userId: user.id, url: heldFixtures.map(a => a.url) } });
+        // Rank the same unread arrivals before revealing feedback. Both lists use production Feed balancing.
+        const arrivals = await db.Article.findAll({
+          where: { userId: user.id, status: 'unread', ...unfilteredCanonicalArticleWhere(), url: fixture.articles.map(a => a.url) },
+          include: [{ model: db.Event, as: 'event', required: false }]
+        });
+        const sourceIds = new Map(fixture.articles.map(a => [a.url, a.sourceId]));
+        const order = rows => sortArticles(rows, { sortRecommended: true }).map(a => sourceIds.get(a.url));
+        report.ranking = {
+          recommended: order(arrivals),
+          neutral: order(arrivals.map(a => ({ ...a.get({ plain: true }), interestScore: 0, semanticAffinityScore: 0 })))
+        };
+        const orders = fixtureAffinityOrders(arrivals, a => sourceIds.get(a.url), report.ranking.recommended);
+        const targets = new Set(heldFixtures.map(a => a.url));
+        const held = arrivals.filter(a => targets.has(a.url));
+        expect(held).toHaveLength(heldFixtures.length);
         const { results } = await explainArticleInterests(user.id, held);
         for (const article of held) {
           const original = heldFixtures.find(a => a.url === article.url);
@@ -74,10 +102,13 @@ describe('two-batch semantic simulation', () => {
           const diagnostics = results.get(String(article.id));
           expect(diagnostics.seedSelf).toBe(false);
           report.heldOut.push({ sourceId: original.sourceId, title: article.title, scenario: original.regression.scenario,
+            rank: report.ranking.recommended.indexOf(original.sourceId) + 1,
+            neutralRank: report.ranking.neutral.indexOf(original.sourceId) + 1,
             expected: original.regression.expectedInterest, wave: original.regression.originalWave || 2,
             interestScore: Number(article.interestScore), recommended: computeRecommended(article), diagnostics });
           if (original.regression.feedbackAfterScoring) await article.update(original.regression.feedbackAfterScoring);
         }
+        report.affinity = fixtureAffinityReport([orders], report.heldOut);
       }
       const calibration = await runIslandCalibrationForUser(user.id);
       const snapshot = await longitudinalSnapshot(user.id, `BATCH00${index + 1}`, );

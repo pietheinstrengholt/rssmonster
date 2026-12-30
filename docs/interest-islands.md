@@ -50,8 +50,8 @@ explicit behavioral signal. The current signal weights are:
 | --- | ---: |
 | Positive feedback | `+8` |
 | Bookmark or saved | `+4` |
-| Outbound click | `+1`, up to two clicks per article (`+2` maximum) |
-| Deep read | `+1` when attention bucket is at least three |
+| Outbound click | `+1.25`, up to two clicks per article (`+2.5` maximum) |
+| Deep read | `+0.5` when attention bucket is at least three |
 | Negative feedback | `-8` |
 
 Each signal ages from its own interaction timestamp with a true half-life:
@@ -60,7 +60,10 @@ deep reads after 90, saved after 365, more-like-this after 730, and
 not-interested after 365. There is no permanent minimum multiplier. These are
 initial product defaults: incidental clicks fade quickly, reading lasts longer,
 and deliberate preferences persist for one or two years before halving.
-The raw weights above and capped click count are unchanged.
+At the time of interaction, a favorite outweighs two clicks and a deep
+read combined. The seven-point maximum for these three signals is unchanged.
+The different half-lives mean an old click can eventually fall below a
+deep read of the same age.
 
 An article can contain several signals. For example, bookmarking and deeply
 reading an article provides stronger evidence than opening it once. Negative
@@ -258,9 +261,52 @@ a runtime Recommended score from its other signals; personalization coverage may
 be much lower than Recommended coverage. See [Scoring]({% link scoring.md %}).
 
 
-The independent `semanticAffinityScore` measures continuous strongest positive Island
-affinity: `round4(max(clamp(positivePreferenceStrength × islandConfidence × max(0, cosineSimilarity)², 0, 1)))`.
-It has no matching threshold or behavioral fallback. Preference strength and Island
+The Island contribution to `semanticAffinityScore` is `round4(max(clamp(positivePreferenceStrength × islandConfidence × sourceFactor × returnFactor × max(0, cosineSimilarity)², 0, 1)))`.
+The source factor is the square root of the ratio of distinct supporting Feeds
+to distinct supporting Articles, adding one to both counts. With no known Feed
+it defaults to one. This affects affinity alone.
+The return factor halves affinity from a single day of implicit activity
+or a short burst without recent returns. Saves and positive feedback keep
+full strength. So do visits spanning at least seven days or on two distinct
+UTC days within the last seven days. Unknown timing leaves affinity unchanged.
+When rounded Island affinity is positive and no negative path contributes,
+the four closest other Articles with positive similarity from recent implicit
+evidence can strengthen affinity. They must span two or more UTC days of
+observed opens or deep reads within seven days. Keep the larger of Island
+affinity and `round4(cap × meanCosine²)`. Count how many of those four
+Articles have a recent original open or a recent read with attention
+bucket 4. The cap starts at 0.0625, rises to 0.125 for one such Article,
+and reaches 0.25 for two or more. A recent open with either a repeat
+open count or a recent deep read on that same Article also qualifies for
+the full cap. All cases still require four Articles across multiple days.
+Only the latest open is dated. Past opens raise the capped count without
+establishing additional interaction days. This comparison affects affinity
+only.
+
+When there is no contributing signed path, three or more independent
+Favorites can establish signed interest beyond an Island center. They must
+span at least 365 days and three UTC days. Direct matches must exceed both
+the Article affinity and interest scoring thresholds. If direct matches
+cover three days but less than a year, the fourth closest distinct Favorite
+can confirm the longer span. The closest three must directly qualify on
+separate days. All four must clear both thresholds against the normalized
+average of the first three unit vectors. The weakest required match sets
+the strength, capped at 0.25. This fallback excludes promotions,
+the candidate itself and negative feedback. It needs no shared title terms
+and cannot reinforce or cancel another signed path.
+
+Two other saved Articles at least 365 days apart can support affinity.
+Both must match the candidate semantically. Non-promotional Articles with
+positive affinity from an explicitly supported Island can match without
+shared words. They can also use the mean similarity of the four closest
+favorites if those span a year and include a direct match. Otherwise the
+fallback requires a shared term across all three titles. This allows
+repeated interest to outlast an Island. No extra points come from guessed
+article formats. Saved affinity contributes at most 0.25, subject to
+the [saved Article rules](../server/services/islands/README.md#saved-article-affinity).
+Only the strongest contribution counts.
+
+Preference strength and Island
 confidence attenuate uncertain matches. Null means unevaluated; zero means evaluated
 without supported positive affinity. Recommended uses affinity at weight 0.10 by default.
 Normal scoring, expiry refresh and explicit recalculation store interest and affinity
@@ -410,7 +456,7 @@ retained 100%. The new percentages below apply to each signal's raw weight:
 | 365 | 77.9% | 100% | 0.022% | 6.0% | 50.0% | 70.7% | 50.0% |
 
 Percentages are rounded; decay has no hard cutoff.
-For example, one 90-day-old click contributes `2 × .125 = .25`, while a
+For example, one 90-day-old click contributes `1.25 × .125 = .15625`, while a
 90-day-old saved contributes about `4 × .843 = 3.37`. A one-year-old dislike
 contributes `-8 × .5 = -4` before the existing formation and confidence formulas.
 
@@ -497,9 +543,9 @@ maximum. Persistence reconciles those candidates with retained active history.
 Recent outbound clicks and deep reads can contribute without an Island slot. The
 shared interest evaluator considers at most 100 implicit-only source Articles from
 the last seven days, using observed interaction clocks. Contributions have a
-three-day half-life and maximum authority .05 for clicks or .10 for deep reads,
+three-day half-life and authority .10 per click (up to .20) or .05 for deep reads,
 then apply the existing similarity and intent compatibility factors. Explicit
-feedback excludes the Article from this weaker route. Repeated actions do not stack.
+feedback excludes the Article from this weaker route. Only the strongest positive path counts.
 
 Current Island support containing multiple explicit sign/intent groups leaves
 bounded explicit Article paths available, preserving contextual likes and dislikes

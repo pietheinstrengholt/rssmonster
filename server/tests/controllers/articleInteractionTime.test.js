@@ -269,10 +269,10 @@ describe('observed Article attention evidence', () => {
     expect(article.publishedAt).toEqual(old);
     const signals = computeArticleSignals(article);
     expect(signals.positiveSignals.deepReads).toBe(1);
-    expect(signals.positiveScore).toBeCloseTo(1);
+    expect(signals.positiveScore).toBeCloseTo(0.5);
     const profiles = await buildInterestIslandProfilesForUser(user.id);
     expect(profiles.flatMap(profile => profile.articles).map(row => row.articleId)).toEqual([article.id]);
-    expect(profiles[0].articles[0].score).toBeCloseTo(1);
+    expect(profiles[0].articles[0].score).toBeCloseTo(0.5);
     const jobs = await db.ProcessingJob.findAll({ where: { userId: user.id } });
     expect(jobs).toHaveLength(1);
     expect(jobs[0].type).toBe('personalization_refresh');

@@ -15,28 +15,30 @@ afterEach(() => vi.useRealTimers());
 describe('recent implicit evidence', () => {
   it('gives held-out candidates weaker click/read authority than explicit feedback without an Island', () => {
     const click = evaluate([source()]);
-    const read = evaluate([source({ attentionBucket: 3, lastMeaningfulReadAt: new Date(now) })]);
+    const read = evaluate([source({ openedOriginalCount: 0, attentionBucket: 3, lastMeaningfulReadAt: new Date(now) })]);
+    const repeat = evaluate([source({ openedOriginalCount: 2 })]);
+    const saved = evaluate([source({ savedInd: 1, savedAt: new Date(now) })]);
     const explicit = evaluate([source({ positiveInd: 1, positiveFeedbackAt: new Date(now) })]);
-    expect(click.score).toBe(0.05);
-    expect(read.score).toBe(0.10);
+    expect([saved.score, repeat.score, click.score, read.score]).toEqual([0.25, 0.2, 0.1, 0.05]);
+    expect(evaluate([source({ attentionBucket: 4, lastMeaningfulReadAt: new Date(now) })]).score).toBe(click.score);
     expect(explicit.score).toBe(0.25);
     expect(read.paths).toHaveLength(1);
     expect(read.paths[0]).toMatchObject({ matchType: 'implicit-behavior', implicitType: 'deep-read', seedSelf: false });
     expect(read.seedSelf).toBe(false);
-    expect(evaluate([source({ openedOriginalCount: 1000 })]).score).toBe(click.score);
+    expect(evaluate([source({ openedOriginalCount: 1000 })]).score).toBe(repeat.score);
     expect(evaluate(Array.from({ length: 100 }, (_, id) => source({ id }))).score).toBe(click.score);
     expect(evaluate([source(), source()])).toEqual(click);
   });
 
   it('decays rapidly using independent observed clocks and rejects unknown, future and expired interactions', () => {
-    expect(evaluate([source({ lastOpenedOriginalAt: new Date(now - 3 * day) })]).score).toBe(0.025);
+    expect(evaluate([source({ lastOpenedOriginalAt: new Date(now - 3 * day) })]).score).toBe(0.05);
     expect(evaluate([source({ lastOpenedOriginalAt: new Date(now - 7 * day) })]).score).toBeGreaterThan(0);
     for (const lastOpenedOriginalAt of [null, undefined, 'invalid', new Date(now + 1), new Date(now - 7 * day - 1)]) {
       const result = evaluate([source({ lastOpenedOriginalAt, publishedAt: new Date(now) })]);
       expect(result).toMatchObject({ score: 0, paths: [], diagnostics: { zeroReason: 'no_recent_fallback_signal' } });
     }
     const mixed = evaluate([source({ lastOpenedOriginalAt: new Date(now + day), attentionBucket: 3, lastMeaningfulReadAt: new Date(now - 3 * day) })]);
-    expect(mixed.score).toBe(0.05);
+    expect(mixed.score).toBe(0.025);
     expect(mixed.paths[0].implicitType).toBe('deep-read');
     expect(evaluate([source({ openedOriginalCount: 0, attentionBucket: 2 })]).score).toBe(0);
   });
@@ -88,7 +90,7 @@ describe('recent implicit evidence', () => {
     expect(profiles.flatMap(profile => profile.articles.map(a => a.articleId))).not.toContain(openedOriginal.id);
     const result = await scoreArticlesFromIslandsForUser(user.id, { now });
     await candidate.reload();
-    expect(Number(candidate.interestScore)).toBeCloseTo(0.05);
+    expect(Number(candidate.interestScore)).toBeCloseTo(0.1);
     expect(result.implicitScoredCount).toBe(1);
     expect(candidate.interestScoredAt).toEqual(new Date(now));
   });
@@ -117,4 +119,54 @@ describe('recent implicit evidence', () => {
     expect(ids).toEqual([fresh.id, ...older.slice(0, IMPLICIT_EVIDENCE_LIMIT - 1).map(a => a.id)]);
     expect(ids.filter(id => excluded.some(a => a.id === id))).toEqual([]);
   });
+});
+
+it('recognizes a pattern of recent reading below the signed match threshold without counting one burst', () => {
+  const island = { id: 8, islandVector: [0.2, Math.sqrt(0.96)], weight: 1, embedding_model: 'test-model' };
+  const observations = [0.55, 0.5, 0.45, 0.5].map((x, id) => source({
+    id, articleVector: [x, -Math.sqrt(1 - x * x)], lastOpenedOriginalAt: new Date(now - id * day)
+  }));
+  const score = evidence => evaluate(evidence, target, [island]);
+  expect(score(observations)).toMatchObject({
+    score: 0, paths: [], semanticAffinityScore: 0.0625, diagnostics: { recentAffinity: 0.0625 }
+  });
+  const base = score([]).semanticAffinityScore;
+  expect(score(observations.map(a => ({ ...a, lastOpenedOriginalAt: new Date(now) }))).semanticAffinityScore).toBe(base);
+  expect(score([...observations.slice(1), observations[1]]).semanticAffinityScore).toBe(base);
+  expect(score([...observations.slice(1), { ...observations[0], id: target.id }]).semanticAffinityScore).toBe(base);
+  expect(score([...observations.slice(1), { ...observations[0], lastOpenedOriginalAt: new Date(now - 8 * day) }]).semanticAffinityScore).toBe(base);
+  expect(evaluate(observations).semanticAffinityScore).toBe(0);
+});
+
+it('distinguishes repeated engagement from an isolated long read without increasing signed interest', () => {
+  const island = { id: 8, islandVector: [0.2, Math.sqrt(0.96)], weight: 1, embedding_model: 'test-model' };
+  const reads = Array.from({ length: 4 }, (_, id) => source({
+    id, articleVector: [0.5, -Math.sqrt(0.75)], lastMeaningfulReadAt: new Date(now - id * day),
+    attentionBucket: 3, openedOriginalCount: 0
+  }));
+  const score = (...changes) => evaluate(reads.map((row, i) => ({ ...row, ...changes[i] })), target, [island]);
+  const long = { attentionBucket: 4 };
+  const open = { openedOriginalCount: 1, attentionBucket: 0 };
+  expect(score().semanticAffinityScore).toBe(0.0156);
+  expect(score(long).semanticAffinityScore).toBe(0.0313);
+  expect(score(long, long)).toMatchObject({ semanticAffinityScore: 0.0625, score: 0, paths: [] });
+  expect(score({ ...long, lastMeaningfulReadAt: new Date(now - 8 * day), openedOriginalCount: 1 })
+    .semanticAffinityScore).toBe(0.0313);
+  expect(score(long, open).semanticAffinityScore).toBe(0.0625);
+  expect(score(open).semanticAffinityScore).toBe(0.0313);
+  expect(score(open, open).semanticAffinityScore).toBe(0.0625);
+  expect(score({ ...open, openedOriginalCount: 2 }).semanticAffinityScore).toBe(0.0625);
+  expect(score({ openedOriginalCount: 1 }).semanticAffinityScore).toBe(0.0625);
+});
+
+it('keeps negative evidence and stronger Island affinity intact when several recent reads match', () => {
+  const sources = Array.from({ length: 4 }, (_, id) => source({ id, lastOpenedOriginalAt: new Date(now - id * day) }));
+  const island = { id: 8, islandVector: [1, 0], weight: 1, embedding_model: 'test-model' };
+  const strong = evaluate(sources, target, [island]);
+  expect(strong.semanticAffinityScore).toBeGreaterThan(0.25);
+  expect(strong.diagnostics.recentAffinityWon).toBe(false);
+  const dislike = source({ id: 10, negativeInd: 1, negativeFeedbackAt: new Date(now) });
+  const result = evaluate([...sources, dislike], target, [{ ...island, weight: 0.1 }]);
+  expect(result.score).toBeLessThan(0);
+  expect(result.diagnostics.recentAffinity).toBe(0);
 });
