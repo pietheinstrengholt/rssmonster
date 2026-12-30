@@ -88,7 +88,7 @@ describe('article cursor pagination', () => {
     expect(third.body.page.hasMore).toBe(false);
   });
 
-  it('keeps Recommended order across detail pages and uses the stored Event representative', async () => {
+  it('defers repeated Recommended coverage across detail pages and keeps the grouped representative', async () => {
     const { user, category, feed } = await createUserFeed('recommended-stories');
     const feeds = [feed, ...await Feed.bulkCreate(['second', 'third'].map(name => ({
       userId: user.id, categoryId: category.id, feedName: name, url: `https://example.com/${uniqueName(name)}.xml`
@@ -112,7 +112,7 @@ describe('article cursor pagination', () => {
       .set('Authorization', auth).query({ status: 'unread', sort: 'recommended', search: expression })
       .expect(200)).body.itemIds;
     const ids = await search('grouping:none');
-    expect(ids).toEqual([lead, followUp, a, b, c, d]);
+    expect(ids).toEqual([lead, a, b, c, d, followUp]);
     expect(await search('grouping:none limit:3')).toEqual(ids.slice(0, 3));
     for (const page of [ids.slice(0, 3), ids.slice(3)]) {
       const details = await request(app).post('/api/articles/details').set('Authorization', auth)

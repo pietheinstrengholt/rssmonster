@@ -580,13 +580,19 @@ a score gap of at most 0.08.
 
 Feed balancing then allows two consecutive
 articles from a feed, then selects the highest-ranked remaining article from a
-different feed. Each feed retains its order after promotion. If no alternative remains,
-the list continues normally. Scores, eligibility, single-feed results and other
-sort modes are unchanged; this balances sources, not topics.
+different feed. If no alternative remains, the list continues normally.
 
-Both steps run over the complete ranked collection before result limits and page
-slicing. The existing ordered ID list carries the feed streak across pagination
-boundaries; detail requests preserve that order, and failed requests retry the same
+Finally, Recommended examines only the first ten Articles after Feed
+balancing, even within one Feed. It brings up to five distinct stories
+to the front in order of appearance. The first Article of each Event
+and each standalone Article count as separate stories. If fewer than five
+stories appear in the first ten, repeated coverage follows those stories.
+The remaining Articles keep their relative order. This step takes precedence
+over Feed spacing and leaves scores, grouping and eligibility unchanged.
+
+All steps run before result limits and page
+slicing. The existing ordered ID list carries that order across pagination
+boundaries. Detail requests preserve that order, and failed requests retry the same
 IDs. Refreshing rebuilds the collection. Articles deleted during pagination retain
 the existing missing-detail handling.
 

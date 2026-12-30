@@ -104,6 +104,16 @@ describe('articleSort.service', () => {
     expect(fifth()).toBe(7);
   });
 
+  it('starts Recommended with up to five distinct stories and keeps remaining coverage in order', () => {
+    mocked.computeRecommended.mockImplementation(article => article.rank);
+    const articles = [7, 7, null, 8, 8, null, 7, 9, 10].map((eventId, i) => ({
+      id: i + 1, feedId: i + 1, rank: 10 - i, eventId
+    }));
+    const order = rows => sortArticles(rows, { sortRecommended: true }).map(a => a.id);
+    expect(order(articles)).toEqual([1, 3, 4, 6, 8, 2, 5, 7, 9]);
+    expect(order(articles.slice(0, 5))).toEqual([1, 3, 4, 2, 5]);
+  });
+
   it('leaves a single-feed or missing-source list unchanged', () => {
     for (const feedId of [1, undefined]) {
       const articles = Array.from({ length: 6 }, (_, id) => ({ id, feedId }));

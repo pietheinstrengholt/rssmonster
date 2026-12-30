@@ -345,6 +345,15 @@ a match at 0.095 can win on writing quality while a match at 0.08 cannot.
 This selection uses neither Feed trust nor tone nor advertisement score.
 It does not change the Recommended formula or displayed scores.
 
+### Distinct stories in Recommended
+
+After Feed balancing and before result limits, Recommended looks at the
+first ten Articles and brings up to five distinct stories to the front
+in their existing order. Each Event counts once. Each standalone Article
+counts separately. This applies even within one Feed. It can defer repeated
+coverage within the top ten, but preserves the top-ten set and every
+position after it. Scores and Event grouping stay unchanged.
+
 ### Recommended configuration and rollback
 
 Coefficients are read once at process startup from server environment variables.

@@ -71,12 +71,26 @@ function clearFeedMatches(ranked) {
   return matches;
 }
 
-// Shift only the bounded interval, never the entire remaining list.
+// Shift only the intervening Articles, preserving their relative order.
 function moveStory(ranked, from, to) {
   if (from === to) return;
   const selected = ranked[from];
   ranked.copyWithin(to + 1, to, from);
   ranked[to] = selected;
+}
+
+// Prefer distinct stories without changing which Articles make the top ten.
+function prioritizeDistinctStories(ranked) {
+  const limit = Math.min(ranked.length, 2 * STORY_WINDOW);
+  const events = new Set();
+  let next = 0;
+  for (let i = 0; i < limit && next < STORY_WINDOW; i++) {
+    const id = eventIdOf(ranked[i]);
+    if (id != null && events.has(id)) continue;
+    if (id != null) events.add(id);
+    moveStory(ranked, i, next);
+    next++;
+  }
 }
 
 // Give a direct personal match a chance to lead each group of five.
@@ -244,6 +258,7 @@ export function sortArticles(articles, {
     });
     promoteAffinityStories(ranked, scores);
     articles = balanceRecommendedFeeds(ranked);
+    prioritizeDistinctStories(articles);
     onStage?.('recommended_scored', articles, scores);
     if (debug) {
       debugRecommendedScores(articles.map(article => ({ article, recommended: scores.get(article) })));

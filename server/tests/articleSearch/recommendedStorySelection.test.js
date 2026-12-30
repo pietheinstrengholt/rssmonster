@@ -40,9 +40,14 @@ it('does not promote a follow-up over its Event leader', () => {
   const rows = stories();
   rows[0].eventId = 7;
   Object.assign(rows[1], { eventId: 7, interestScore: 0.01, semanticAffinityScore: 0.1, freshness: 0.9 });
-  expect(order(rows).slice(0, 5)).toEqual([1, 3, 2, 4, 5]);
+  expect(order(rows).slice(0, 6)).toEqual([1, 3, 4, 5, 6, 2]);
   delete rows[1].eventId;
   expect(order(rows)[0]).toBe(2);
+});
+
+it('can advance the tenth Article but leaves the eleventh in place in a single Feed', () => {
+  const rows = stories().map(row => ({ ...row, feedId: 1, eventId: row.id <= 9 ? 7 : null }));
+  expect(order(rows)).toEqual([1, 10, 2, 3, 4, 5, 6, 7, 8, 9, 11]);
 });
 
 it('limits the lookahead to ten positions and repeats the opportunity further down the feed', () => {

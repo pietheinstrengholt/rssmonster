@@ -380,7 +380,9 @@ corroboration, rule, and Hot signals. In combined-feed results,
 strong personal matches can move to the front of each group of five.
 Every fifth position also allows discovery from other Feeds. Both
 promotions require a Recommended score within 0.08 of the displaced
-Article. Feed balancing follows promotion. Event grouping still uses
+Article. After Feed balancing, Recommended brings up to five distinct
+stories from the first ten Articles to the front. Each Event counts once
+and each standalone Article counts individually. Event grouping still uses
 the stored representative or requested developing Article. In close calls
 across Feeds, positive signed interest and a clear personal affinity lead
 within a Feed can protect a story before writing quality breaks ties among
