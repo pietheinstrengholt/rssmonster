@@ -140,9 +140,9 @@ async function testMobileRefresh() {
   console.log({ mobileRefresh: expected.length, remaining: unread().length });
 }
 
-async function testEndStateScroll(width, height) {
+async function testEndStateScroll(width, height, mode = 'summarized') {
   available = true;
-  viewMode = 'summarized';
+  viewMode = mode;
   for (const article of articles) article.status = 'unread';
   const context = await browser.newContext({ viewport: { width, height }, serviceWorkers: 'block' });
   await context.addCookies([{ name: 'rssmonster-v3-token', value: 'test', url }]);
@@ -163,19 +163,25 @@ async function testEndStateScroll(width, height) {
   const action = page.getByRole('button', { name: /^Mark \d+ as read$/ });
   try {
     await page.goto(url);
-    await page.getByText("You've reached the end.").waitFor();
+    const end = page.getByText("You've reached the end.");
+    await end.waitFor();
     await page.mouse.move(width * 0.8, height * 0.75);
-    await page.mouse.wheel(0, 5000);
-    await page.getByText('Updating read status…').waitFor();
+    await page.mouse.wheel(0, await end.evaluate(el => el.getBoundingClientRect().bottom + innerHeight));
+    const status = page.getByText('Updating read status…');
+    await status.waitFor();
     assert.equal(await action.count(), 0);
     const pending = await bottom();
+    const message = await status.boundingBox();
     updates.resolve();
-    await action.waitFor();
+    const completion = mode === 'expanded' ? page.getByText('Everything is already read.') : action;
+    await completion.waitFor();
+    if (mode === 'expanded') assert.equal(await action.count(), 0);
     const settled = await bottom();
-    const button = await action.boundingBox();
-    console.log({ width, height, pending, settled, action: await action.innerText() });
+    const target = await completion.boundingBox();
+    console.log({ width, height, pending, settled, mode });
     assert.ok(Math.abs(settled - pending) <= 1);
-    assert.ok(button.y >= 0 && button.y + button.height <= height);
+    assert.ok(target.y >= 0 && target.y + target.height <= height);
+    assert.ok(message.y < height && message.y + message.height > 0);
     assert.deepEqual(errors, []);
   } finally {
     updates.resolve();
@@ -376,6 +382,9 @@ try {
   if (testEndState) {
     for (const [width, height] of [[1440, 540], [900, 850], [768, 1024], [390, 844]]) {
       await testEndStateScroll(width, height);
+    }
+    for (const mode of ['reader', 'expanded']) {
+      await testEndStateScroll(390, 844, mode);
     }
   } else if (process.argv.includes('--mobile-refresh')) await testMobileRefresh();
   else if (scale < 0) await testReading();

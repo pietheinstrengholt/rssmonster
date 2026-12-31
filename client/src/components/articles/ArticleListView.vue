@@ -282,7 +282,7 @@ export default {
       return this.collectionProgress.updatingReadStatus && !this.collectionProgress.hasMore && !this.collectionProgress.paginationError;
     },
     reserveEndState() {
-      return this.updatingReadStatus && this.viewMode === 'summarized' && !this.isArticleEndStateDismissed && !this.isCollectionEmpty;
+      return this.updatingReadStatus && this.supportsArticleEndState && !this.isArticleEndStateDismissed && !this.isCollectionEmpty;
     },
     // Returns the shared end, action, dismissal, and refresh presentation state.
     collectionTailState() {
@@ -619,15 +619,15 @@ export default {
 }
 
 /* Keep the responsive card in flow while the status message takes its place. */
-.article-end-pending {
-  position: relative;
+#no-more:has(> .article-end-state) {
+  display: grid;
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
 }
 
-.article-end-pending > p {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
+.article-end-pending > * {
+  grid-area: 1 / 1;
+  align-self: center;
 }
 
 .article-end-pending .article-end-state {
