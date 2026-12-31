@@ -44,8 +44,6 @@ matches a person's perceived engagement still requires a short manual trial.
 
 ## Large unread collection benchmark
 
-See the [December 2026 multi-tab measurements](article-benchmark.md) for the real API runs.
-
 With the existing Playwright setup described above, run from `client/`:
 
 ```sh

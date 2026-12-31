@@ -53,7 +53,7 @@ Retries tolerate columns that are already renamed; simultaneous old and new
 columns cause an explicit failure rather than choosing one value.
 
 The migration exports a `down` function that restores the previous column names
-and retains values; it is tested on MySQL and SQLite. The normal `npm run db`
+and retains values. The normal `npm run db`
 runner only applies pending migrations, and Sequelize CLI does not discover
 `.mjs` migrations. For rollback, stop the new server and workers and use an
 ESM-aware migration runner to execute this migration's `down` and remove its

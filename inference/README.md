@@ -359,27 +359,6 @@ other workloads in the budget. A thread setting is not a memory limit.
 Measure with `npm run benchmark -- mixed` from the repository root before
 choosing a value. See [benchmark isolation](../docs/contributing.md#isolate-performance-benchmarks).
 
-### Local budget reference
-
-A 16-logical-CPU, 19.53 GiB development host ran the four-Article mixed
-benchmark once per setting with the default cached models. The baseline was
-`6e714519` (the six-thread baseline also recorded token counts). Times exclude
-model startup and the idle check. Embedding wait sums four gate waits.
-
-| ONNX threads | Elapsed before / after | Embedding wait before / after | Mean cores after | Peak MiB after |
-| --- | --- | --- | --- | --- |
-| Automatic | 75.95 / 48.57 s | 62.36 / 35.30 s | 9.89 | 5,448 |
-| 4 | 75.99 / 45.57 s | 65.56 / 34.80 s | 5.34 | 5,262 |
-| 6 | 76.29 / 47.93 s | 63.27 / 34.69 s | 7.71 | 5,242 |
-
-Four threads gave the best measured CPU and throughput trade-off here.
-Automatic selection remains the default. Scores matched across runs. Two of
-four summaries were empty before, and all four returned three relevant facts
-afterwards. A separate four-thread run returned three distinct bullets with
-source-word overlap for 19 of 20 fixture Articles. One reached the token cap.
-These small samples cannot establish factual accuracy or steady-state memory
-usage for another workload.
-
 By default the service listens at `http://127.0.0.1:3001`. Configure the listener with `INFERENCE_HOST` and `INFERENCE_PORT`. Configure model storage with `INFERENCE_MODEL_CACHE_DIR`, the maximum embedding batch size with `EMBEDDING_MAX_BATCH_SIZE`, and the local embedding pending-work bound with `EMBEDDING_QUEUE_MAX_PENDING`.
 
 ## Endpoints

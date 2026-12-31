@@ -45,9 +45,6 @@ requests and limits concurrent work to keep CPU use under control.
 
 ## Other fixes and improvements since v2.3.0
 
-This summary covers the work leading up to 2.4 and the fixes that followed,
-including the 3.0 branch.
-
 - **Reading and navigation.** Bulk actions respect the current selection,
   date filters remain available in empty lists, and opening an article in
   Headlines preserves your place. Touch scrolling and zooming work together
@@ -62,9 +59,7 @@ including the 3.0 branch.
   configure OpenID Connect and reset passwords from the command line.
   Webhooks can notify other services, and Google Reader clients handle
   read and saved actions more reliably.
-- **Recovery and testing.** Sync diagnostics make failed changes easier
-  to investigate. Expanded automated tests cover reading across tabs,
-  article counts, feed processing and recommendation quality.
+- **Sync diagnostics.** Failed changes are easier to investigate.
 
 ## Switching from 2.x
 

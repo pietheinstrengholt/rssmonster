@@ -70,21 +70,7 @@ while `/ready` returns `503` until the configured models are ready. With
 reports `loaded:true`, readiness for crawling, and content-safe request and
 completion messages for embedding, generation, and other inference capabilities.
 
-## Observed Semantic Behavior
-
-In RSSMonster's 686-article semantic regression fixture, Qwen passed all 12
-pipeline tests. Compared with OpenAI `text-embedding-3-small`, it grouped more
-articles into events and topics and separated two unrelated transport
-accidents that OpenAI placed in one topic. It also formed more complete groups
-for several news stories.
-
-Qwen was more aggressive when assigning content through interest-island
-fallback paths, including some broad or questionable assignments, and it
-split a few article sets that OpenAI grouped together. Duplicate detection was
-the same for both models. This suggests stronger event/topic recall in the
-current fixture, with a greater need to calibrate island behavior. The outcome
-depends on the articles, prompts, and similarity thresholds and should not be
-treated as a universal ranking of the models.
+## Deployment considerations
 
 Qwen keeps embedding content and inference on the host and avoids per-request
 API charges. In exchange, the host must store the model and provide sufficient

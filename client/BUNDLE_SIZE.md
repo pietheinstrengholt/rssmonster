@@ -52,28 +52,6 @@ A replacement worker waits until all controlled tabs close, keeping the
 active shell and cached assets together. Test both paths using the
 [update procedure](PWA_TESTING.md#application-updates).
 
-## December 2026 production baseline
-
-The installed Vue, Pinia and Axios updates changed the vendor cost since the
-previous limits were set. The production assets before and after the Article
-list work have identical vendor hashes. The entry still imports the same
-vendor, runtime and settings modules. Sizes and limits below are bytes.
-
-| Asset | Previous limit (raw / gzip) | Measured (raw / gzip) | New limit (raw / gzip) |
-| --- | ---: | ---: | ---: |
-| Vue vendor | 121,000 / 46,500 | 124,608 / 47,512 | 126,000 / 48,000 |
-| Axios vendor | 49,000 / 19,000 | 57,377 / 21,064 | 58,000 / 21,300 |
-
-The required offline graph already occupied 1,399,786 bytes before these
-changes. The new build uses 1,368.15 KiB across 40 entries, including 317.31 KiB
-for the four manifest PNGs. The precache ceiling moves from 1,150,000 to
-1,420,000 raw bytes to cover the existing offline routes and icons. This
-retains the 44-entry cap, optional chunk exclusions and initial-load limits.
-The manifest contains no separate actionNotifications asset. Its stale
-precache glob was removed. The graph check still requires every static
-dependency of the offline shell. These adjustments do not reduce download sizes. Run `npm run verify:build`
-to check both the initial graph and the offline graph.
-
 ## Bootstrap retirement guard
 
 Run `npm run check:bootstrap-classes` to scan production Vue, JavaScript,
@@ -92,12 +70,7 @@ The independent `bootstrap-icons` package and RSSMonster's generated icon
 sprite remain allowed. New presentation code must use an RSSMonster-owned
 primitive or component selector.
 
-## Client production CSS baseline
-
-This baseline was measured on 2026-07-30 from commit
-`19543f9c78e71ea6dc144499ad8260132d775e22`. Client production sources matched
-that commit; the unrelated uncommitted server change did not affect this build.
-The build used Node.js 22.23.2, npm 10.9.8, and Vite 8.1.5 under WSL Ubuntu.
+## Client production CSS
 
 The bundle-size checker defines initial-entry CSS as the `css` array on the
 manifest's `index.html` entry.
@@ -107,8 +80,7 @@ sprite is build-time application code and no longer requires a separate icon
 vendor chunk.
 
 Gzip totals are the sum of independently compressed responses, matching how the
-checker calls Node.js `gzipSync()` for each asset. No bundle-size budget was
-changed when recording this baseline.
+checker calls Node.js `gzipSync()` for each asset.
 
 ### Measurement procedure
 
@@ -128,8 +100,6 @@ changed when recording this baseline.
    manifest relationships rather than matching filenames.
 5. For an exact raw measurement, read each emitted asset as bytes. For the
    comparable gzip measurement, use Node.js `gzipSync(contents).byteLength`.
-   The style-bearing modules listed above were cross-checked against the module
-   sources in an otherwise identical Vite sourcemap build outside `dist`.
 
 ## Icon delivery boundary
 
@@ -138,31 +108,23 @@ plugin reads only the explicitly enumerated SVG files from `bootstrap-icons`
 and emits the application sprite through `virtual:bootstrap-icons-sprite`.
 There is no Bootstrap or Popper JavaScript vendor chunk.
 
-## Client dependency review, Phase 5
+## Client dependencies
 
-Run `npm audit --omit=dev` and `npm audit` from `client/`. The December 2026
-initial lockfile review reduced production findings from one to zero and
-moderate findings from ten to seven. The scoped overrides below cleared
-the remaining seven findings. There were no high or critical findings.
+Run `npm audit --omit=dev` and `npm audit` from `client/`.
 
 - Axios 1.22.0 addresses [GHSA-26pv-57r2-4g6r](https://github.com/advisories/GHSA-26pv-57r2-4g6r).
   The client's API base already ends in `/api`, including for same-origin
   configuration. Retain the API URL and cancellation tests when updating.
-- The patched Axios chunk measured 58,295 raw and 21,398 gzip bytes with
-  Vite defaults. The build applies three Terser compression passes to
+- The build applies three Terser compression passes to
   `axios-vendor` before Vite's normal minification. It retains all browser
-  adapters and measures 57,629 raw and 21,164 gzip bytes. Other chunks
-  keep the standard pipeline. Recheck whether the extra pass is needed
+  adapters. Other chunks keep the standard pipeline. Recheck whether the extra pass is needed
   on the next upgrade. The limits remain 58,000 and 21,300 bytes.
 - Terser 5.51.4 is a direct build dependency. The lockfile also moves
   Babel's transitive semver 6 copies to 6.3.2.
 
-The seven development findings covered seven packages in two development paths.
 Vue Test Utils uses js-beautify, which uses editorconfig and glob.
 Vite Plugin PWA uses Workbox Build, which also uses glob. Both paths use
-minimatch. The affected versions were glob 11.1.0 and 13.0.7 and minimatch
-10.2.6. These tools process test output and build inputs. They are absent
-from the production dependency audit. The build uses repository-defined
+minimatch. The build uses repository-defined
 precache patterns. Keep build and test glob patterns under project control.
 
 ### Development dependency overrides
@@ -171,8 +133,7 @@ The client pins glob 14.0.9 under Workbox Build and js-beautify, and
 minimatch 11.0.23 under js-beautify’s editorconfig dependency. These
 versions exceed the parent packages’ declared ranges. Both glob callers
 use `globSync`. Keep the overrides scoped so ESLint and unrelated
-consumers retain their own resolution. The production assets matched
-byte for byte before and after the overrides in the same-origin build.
+consumers retain their own resolution.
 
 Remove the pins when the parent packages permit patched versions.
 Recheck with `npm ci`, both audits, the mounted component tests,

@@ -36,19 +36,16 @@ wave retains that captured ID. Nothing manually seeds Event membership.
 | Ferry closure at 0, 14, and 28 hours | A/B together; C Eventless; complete span below configured limit |
 | Vague Nova report after tablet and camera announcements | Two Events must already exist; vague report stays Eventless |
 | Lyra price cut and new model launch, same day | Two Events |
-| English/Dutch Amsterdam laboratory opening | One Event; frozen cosine approximately 0.9065 |
+| English/Dutch Amsterdam laboratory opening | One Event |
 
 The vague Nova article has similar but insufficient semantic evidence for both
-product Events (member cosine approximately 0.75–0.77). It tests refusal to force
+product Events. It tests refusal to force
 an under-specified report into either existing Event; it does not claim to test
 the winner-margin tie breaker between two eligible candidates.
 
 The suite verifies complete stored membership counts, distinct feed counts, and
 absence of singleton Events. Newly exposed desired-behavior failures remain
-ordinary failing tests, never skips or expected failures. Initial validation
-exposed false merges for versions, locations, and price cut versus launch. All
-other occurrence relationships passed, including baseline reuse and multilingual
-coverage. Production matching logic is unchanged by this fixture task.
+ordinary failing tests, never skips or expected failures.
 
 Run from `server/`:
 

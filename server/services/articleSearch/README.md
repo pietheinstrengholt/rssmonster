@@ -98,7 +98,7 @@ AND
 Matching uses case-insensitive SQL substring predicates. The body is visible
 `contentText`, excluding raw publisher markup and description-only text.
 A term can match inside a word. SQL pattern characters `%` and `_` retain
-their wildcard behavior. See the [PostgreSQL measurements](postgres-performance.md)
+their wildcard behavior. See the [PostgreSQL search guide](postgres-performance.md)
 for the index choice and replay procedure.
 
 Commas and whitespace separate terms. Trailing

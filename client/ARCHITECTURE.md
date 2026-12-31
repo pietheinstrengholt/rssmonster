@@ -5,9 +5,7 @@ during scrolling. Its collection survives that scroll, an account can own
 several successive collections, and an acknowledged write can outlive
 the tab that submitted it.
 
-See the [client audit register](AUDIT.md) for phase ownership, acceptance
-checks and browser verification results. The [2.4 MySQL baseline](tests/browser/2.4-baseline.md)
-records the final browser, API and crawl measurements for the PostgreSQL transition.
+See the [client regression checklist](AUDIT.md) for acceptance checks.
 
 ## Session and collection recovery
 
@@ -183,7 +181,7 @@ for offline startup and recovery.
 | 5,000-Article rendering | At most 4,000 elements, 180 MiB after GC, 8 px drift and 40 ms backward p95 | Run layouts sequentially. Desktop Headlines at 39–45 ms was accepted. This exception is specific to that probe. |
 | 1,000-Article scrolling | At least 55 moving FPS, at most 90 MiB sampled heap | Repeat under low contention before attributing a slowdown to rendering. |
 | Real API matrix | At most 10% growth in traversal time or traffic, 2 s settling p95 and 3 s worst continuous recovery | Measure background identity checks separately from full startup validation. Record concurrent workloads and dependency availability. |
-| Build | [Bundle budgets](bundle-size-budgets.json) and 1,420,000 bytes of precache | Enforced by `verify:build`. Keep essential startup dependencies available offline. Review [dependency findings](BUNDLE_SIZE.md#client-dependency-review-phase-5) before upgrades. |
+| Build | [Bundle budgets](bundle-size-budgets.json) and 1,420,000 bytes of precache | Enforced by `verify:build`. Keep essential startup dependencies available offline. Review [dependency guidance](BUNDLE_SIZE.md#client-dependencies) before upgrades. |
 
 Visible Articles can stay unread until scrolled past or explicitly marked.
 [ArticleListView](src/components/articles/ArticleListView.vue) shows the end
@@ -191,5 +189,4 @@ panel for Expanded, Summarized and the Reader stream fallback. Desktop
 Headlines uses the [sidebar](src/components/sidebar/README.md) for bulk
 completion. Its default action covers the matching selection, including
 unloaded Articles. A transient count difference during pending work is distinct from a
-settled mismatch. The [measurement log](tests/browser/article-benchmark.md)
-records the workloads and results separately from these targets.
+settled mismatch.

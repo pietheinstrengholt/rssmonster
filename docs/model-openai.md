@@ -69,18 +69,7 @@ endpoint examples, container networking, and configuration validation. Keep
 credentials exclusively in inference. Use canonical capability-specific
 provider, model, endpoint, and credential settings.
 
-## Observed Semantic Behavior
-
-In RSSMonster's 686-article semantic regression fixture, OpenAI passed the same
-12 pipeline tests as Qwen. It generally produced more conservative event and
-topic grouping and fewer interest-island fallback assignments. Duplicate
-detection produced the same result with both models.
-
-The report also showed trade-offs: OpenAI kept some related articles out of
-otherwise coherent events, and one topic incorrectly joined two unrelated
-public-transport accidents. It grouped some Windows and game-related article
-sets more completely than Qwen. These are observations from one RSSMonster
-fixture, not general guarantees about the model.
+## Deployment considerations
 
 OpenAI avoids the local model download and CPU/memory cost, but embedding
 content is sent to an external API and incurs API usage. Its vector space is
