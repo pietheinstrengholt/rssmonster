@@ -157,6 +157,8 @@ is required. To use AI, connect a remote inference service or enable the
 Install the [PWA](docs/web-app-and-notifications.md) from your browser for
 a standalone window and offline reading.
 
+[RSSMonster Client](docs/desktop.md) connects to your server in a native Electron window and can run alongside Desktop 2.4.
+
 ## Docker quick start
 
 From a clean checkout of this branch with Docker Compose 2.23.1 or newer,

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; form-action 'none'">
+  <title>Connect to RSSMonster</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px system-ui; }
+    body { display: grid; place-items: center; margin: 0; min-height: 100vh; }
+    main { width: min(26rem, 85vw); }
+    h1 { font-size: 1.6rem; }
+    p { line-height: 1.5; opacity: .8; }
+    input, button { font: inherit; border-radius: .5rem; padding: .8rem; }
+    input { width: 100%; box-sizing: border-box; margin: .5rem 0 1rem; border: 1px solid #888; }
+    button { background: #1857b7; color: white; border: none; cursor: pointer; }
+    button:disabled { opacity: .65; cursor: wait; }
+    #previous { background: transparent; color: inherit; text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Connect to RSSMonster</h1>
+    <p>Enter the HTTPS address of your server. Sign in on the server.</p>
+    <form>
+      <label for="server">Server address</label>
+      <input id="server" type="url" required autofocus placeholder="https://rss.example.com">
+      <button>Connect</button>
+      <button type="button" id="previous" hidden>Return to previous server</button>
+      <p role="status" aria-live="polite"></p>
+    </form>
+  </main>
+  <script src="connect.js"></script>
+</body>
+</html>

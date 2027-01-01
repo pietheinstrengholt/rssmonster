@@ -224,8 +224,10 @@ describe('server-owned OIDC flow', () => {
     const token = localLogin.body.token;
     const wrong = await request(app).post('/api/auth/oidc/link').set('Origin', origin).set('Authorization', `Bearer ${token}`).send({ password: 'wrong' });
     expect(wrong.status).toBe(401);
+    expect(wrong.headers.location).toBeUndefined();
     const linked = await request(app).post('/api/auth/oidc/link').set('Origin', origin).set('Authorization', `Bearer ${token}`).send({ password });
     expect(linked.status).toBe(200);
+    expect(linked.headers.location).toBe(linked.body.authorizationUrl);
     authorization = new URL(linked.body.authorizationUrl);
     const result = await finish({ state: authorization.searchParams.get('state'), browser: cookie(linked) });
     expect(result.get('oidc-code')).toBeTruthy();

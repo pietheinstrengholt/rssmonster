@@ -57,6 +57,29 @@ older scripts ignore unknown options instead of reporting an error.
 `npm run dev` from the repository root starts the self-hosted server, client,
 inference service, crawl worker, AI worker, and webhook worker together.
 
+## Desktop Commands
+
+Run these in `desktop/` or append `--prefix desktop` from the repository root.
+See [Desktop]({% link desktop.md %}) for connection and upgrade instructions.
+
+| Command | Purpose |
+| --- | --- |
+| `npm start`, `npm run dev`, `npm run desktop` | Open the desktop client. |
+| `npm test` | Test connection rules, native preferences, tray, storage and packaging. |
+| `npm run lint` | Run the shared ESLint configuration using the server workspace's development tools. |
+| `npm run test:electron` | Check the connection screen and saved address in Electron. |
+| `npm run test:tray` | Check native window and tray behaviour in a graphical session. |
+| `npm run build` | Build an unpacked desktop application. |
+| `npm run desktop:build` | Build installers for the host system. |
+| `npm run desktop:build:mac` | Build the macOS app and DMG. |
+| `npm run desktop:build:win` | Build Windows installer and portable executables. |
+| `npm run desktop:build:linux` | Build Linux AppImage and Debian packages. |
+| `npm run test:packaged` | Launch the unpacked app twice to check startup and session persistence. Pass an executable path after `--` to test a specific build. Add `--portable` for the Windows portable executable. |
+| `npm run test:packaged -- release/linux-unpacked/resources` | Check the application archive in a packaged resources directory. |
+
+Installer commands accept a target architecture, for example
+`npm run desktop:build:mac -- arm64`. Outputs go to `desktop/release/`.
+
 ## Client Commands
 
 Run these commands from `client`. They are for developing, testing, and building

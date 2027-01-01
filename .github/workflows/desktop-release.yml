@@ -1,0 +1,195 @@
+name: Desktop Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag (must match the desktop version)
+        required: true
+        default: v3.0.0
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    name: Verify release version
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ inputs.tag || github.ref_name }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Check tag and desktop version
+        id: version
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync, appendFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          const tag = process.env.RELEASE_TAG;
+          assert.match(tag, /^v\d+\.\d+\.\d+$/);
+          const pkg = JSON.parse(readFileSync('desktop/package.json', 'utf8'));
+          assert.equal(`v${pkg.version}`, tag, `Desktop version must match ${tag}`);
+          const sha = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+          appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\nsha=${sha}\n`);
+          NODE
+
+      - name: Lint desktop with the shared ESLint configuration
+        run: |
+          npm ci --prefix server --ignore-scripts
+          npm run lint --prefix desktop
+
+  build:
+    name: Build ${{ matrix.platform }} ${{ matrix.arch }}
+    needs: source
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            platform: linux
+            arch: x64
+          - os: windows-2022
+            platform: win
+            arch: x64
+          - os: macos-15-intel
+            platform: mac
+            arch: x64
+          - os: macos-15
+            platform: mac
+            arch: arm64
+    steps:
+      - name: Checkout verified revision
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Install desktop dependencies
+        run: npm ci --prefix desktop
+
+      - name: Test desktop
+        run: npm test --prefix desktop
+
+      - name: Smoke test Electron and tray on Linux
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a npm run test:electron --prefix desktop
+          xvfb-run -a npm run test:tray --prefix desktop
+
+      - name: Smoke test native Electron and tray
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          npm run test:electron --prefix desktop
+          npm run test:tray --prefix desktop
+
+      - name: Build installers
+        run: npm run desktop:build:${{ matrix.platform }} --prefix desktop -- ${{ matrix.arch }}
+
+      - name: Verify packaged startup and restart on Windows and macOS
+        if: runner.os != 'Linux'
+        run: npm run test:packaged --prefix desktop
+
+      - name: Verify Windows portable profile after moving the launcher
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: desktop
+        run: npm run test:packaged -- release/RSSMonster-Portable-*-x64.exe --portable
+
+      - name: Verify Linux AppImage and Debian package
+        if: runner.os == 'Linux'
+        working-directory: desktop
+        run: |
+          xvfb-run -a npm run test:packaged -- release/*.AppImage
+          dpkg-deb -x release/*.deb "$RUNNER_TEMP/rssmonster-deb"
+          xvfb-run -a npm run test:packaged -- "$RUNNER_TEMP/rssmonster-deb/opt/RSSMonster Client/rssmonster-client"
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            desktop/release/*.dmg
+            desktop/release/*.exe
+            desktop/release/*.AppImage
+            desktop/release/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  release:
+    name: Attach installers to draft release
+    needs: [source, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download installers
+        uses: actions/download-artifact@v8
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: installers
+
+      - name: Create or update draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.source.outputs.tag }}
+        shell: bash
+        run: |
+          version=${RELEASE_TAG#v}
+          assets=(
+            "installers/RSSMonster-Setup-$version-x64.exe"
+            "installers/RSSMonster-Portable-$version-x64.exe"
+            "installers/RSSMonster-$version-x64.dmg"
+            "installers/RSSMonster-$version-arm64.dmg"
+            "installers/RSSMonster-$version-x86_64.AppImage"
+            "installers/RSSMonster-$version-amd64.deb"
+          )
+          for asset in "${assets[@]}"; do
+            test -s "$asset"
+          done
+          if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft'); then
+            if [[ "$draft" != "true" ]]; then
+              echo "Release $RELEASE_TAG is already published; refusing to replace its assets."
+              exit 1
+            fi
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --draft \
+              --title "RSSMonster $RELEASE_TAG" --generate-notes
+          fi
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          gh release view "$RELEASE_TAG" --json url --jq '.url' >> "$GITHUB_STEP_SUMMARY"

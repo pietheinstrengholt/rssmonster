@@ -1,0 +1,36 @@
+{
+  "name": "rssmonster-desktop-client",
+  "productName": "RSSMonster Client",
+  "version": "3.0.0",
+  "author": "Piethein Strengholt",
+  "license": "MIT",
+  "homepage": "https://github.com/pietheinstrengholt/rssmonster",
+  "description": "Desktop client for a self-hosted RSSMonster server",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "postinstall": "install-electron",
+    "build": "electron-builder --dir --config electron-builder.js --publish never",
+    "start": "electron .",
+    "dev": "npm start",
+    "test": "node --test tests/*.test.js",
+    "test:tray": "node tests/native-check.js tray",
+    "test:electron": "node tests/native-check.js",
+    "lint": "node ../server/node_modules/eslint/bin/eslint.js --config ../server/eslint.config.js . --ignore-pattern release/",
+    "desktop": "npm run dev",
+    "desktop:build": "node package.js",
+    "desktop:build:mac": "node package.js mac",
+    "desktop:build:win": "node package.js win",
+    "desktop:build:linux": "node package.js linux",
+    "test:packaged": "node tests/package-check.js"
+  },
+  "devDependencies": {
+    "@electron/asar": "4.3.1",
+    "electron": "44.5.1",
+    "electron-builder": "26.15.3"
+  }
+}

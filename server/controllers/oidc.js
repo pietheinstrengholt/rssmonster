@@ -56,6 +56,8 @@ const link = async (req, res) => {
     if (!user?.password || typeof password !== 'string' || password.length > 128 || !await bcrypt.compare(password, user.password)) return failure(res);
     const result = await oidcService.start(req.oidcConfiguration, { linkUser: user });
     res.cookie(COOKIE_NAME, result.browser, cookieOptions(req.oidcConfiguration));
+    // Desktop checks the exact server-approved destination before allowing cross-origin navigation.
+    res.set('Location', result.authorizationUrl);
     return res.json({ authorizationUrl: result.authorizationUrl });
   } catch (error) {
     logFailure('link', error);

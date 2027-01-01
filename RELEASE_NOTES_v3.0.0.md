@@ -5,9 +5,25 @@ the same familiar interface and reading modes. Most of the work went into
 how RSSMonster loads articles, keeps your reading state in sync and
 refreshes feeds in the background.
 
-**A fresh installation is required.** RSSMonster 3.0 runs on PostgreSQL 18.
-The installable web app replaces the Electron desktop app.
+**The 3.0 server requires a fresh PostgreSQL 18 installation.** You can
+connect through a browser, the installable web app or RSSMonster Client.
 [Read the migration steps](#switching-from-2x) before switching.
+
+## Desktop 3.0
+
+**RSSMonster Client** is the new Electron desktop app for Windows, Linux
+and macOS. You can install it alongside RSSMonster Desktop 2.4 and keep
+using your existing local library. The apps have separate launchers and
+profiles. Windows portable builds use `client-data` for 3.0 and `data` for 2.4.
+
+Enter the HTTPS address of the RSSMonster web app. The client checks that
+the reader opens before saving the address. Sign in on your server and
+use Account settings to link an identity provider if your server supports it.
+
+Your server handles storage, feed refresh and AI processing. The client
+does not transfer your 2.4 library. Keep 2.4 installed to access it, and
+use [OPML](docs/opml.md) to move subscriptions. See the
+[desktop guide](docs/desktop.md) for connection and profile details.
 
 ## What improves in everyday use
 
