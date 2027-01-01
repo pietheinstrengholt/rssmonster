@@ -501,6 +501,26 @@ describe('articleSearch.service', () => {
   // ============================
 
   describe('field filters', () => {
+    it('matches a base language and its variants, but scopes a regional code to that region', async () => {
+      const rows = await Article.bulkCreate(['en', 'en-US', 'EN-gb', 'eng', 'nl-NL', null].map(language => ({
+        userId: user.id, feedId: feed.id, title: 'LanguageCheck ' + language, language,
+        status: 'unread', publishedAt: new Date()
+      })));
+      try {
+        const ids = async language => (await searchArticles({
+          userId: user.id, status: '%', search: `title:LanguageCheck language:${language} sort:asc`
+        })).itemIds;
+        expect(await ids('EN')).toEqual(rows.slice(0, 3).map(row => row.id));
+        expect(await ids('en-us')).toEqual([rows[1].id]);
+        expect(await ids('en-GB')).toEqual([rows[2].id]);
+        expect(await ids('eng')).toEqual([rows[3].id]);
+        expect(await ids('nl')).toEqual([rows[4].id]);
+        expect(await ids('nl-BE')).toEqual([]);
+      } finally {
+        await Article.destroy({ where: { id: rows.map(row => row.id) } });
+      }
+    });
+
     it('filters by saved:true', async () => {
       const result = await searchArticles({ userId: user.id, search: 'saved:true' });
       expect(result.itemIds).toContain(articles.saved.id);
@@ -906,31 +926,21 @@ describe('articleSearch.service', () => {
       }
     );
 
-    it('keeps pending analysis in Smart Folder quality filters', async () => {
-      const pendingArticle = await Article.create({
-        userId: user.id,
-        feedId: feed.id,
-        url: 'https://example.com/article-pending-analysis-smart-folder',
-        title: 'Pending optional analysis remains in Smart Folders',
-        status: 'unread',
-        publishedAt: new Date(),
-        aiAnalysisStatus: 'pending',
-        advertisementScore: 0,
-        toneScore: 0,
-        qualityScore: 0
-      });
-
+    it.each([false, true])('excludes unresolved scores from explicit quality filters (Smart Folder %s)', async smartFolderSearch => {
+      const rows = await Article.bulkCreate(['complete', 'pending', 'processing', 'failed'].map(aiAnalysisStatus => ({
+        userId: user.id, feedId: feed.id, title: 'QualityCheck ' + aiAnalysisStatus,
+        status: 'unread', publishedAt: new Date(), aiAnalysisStatus,
+        qualityScore: 50, toneScore: 50, advertisementScore: 50
+      })));
       try {
-        const result = await searchArticles({
-          userId: user.id,
-          search: 'quality:>=0.99',
-          status: '%',
-          smartFolderSearch: true
-        });
-
-        expect(result.itemIds).toContain(pendingArticle.id);
+        for (const comparison of ['0.5', '>=0.5', '=0.5', '<0.6', '<=0.5', '>0.4']) {
+          const result = await searchArticles({
+            userId: user.id, search: `title:QualityCheck quality:${comparison}`, status: '%', smartFolderSearch
+          });
+          expect(result.itemIds).toEqual([rows[0].id]);
+        }
       } finally {
-        await pendingArticle.destroy();
+        await Article.destroy({ where: { id: rows.map(row => row.id) } });
       }
     });
   });

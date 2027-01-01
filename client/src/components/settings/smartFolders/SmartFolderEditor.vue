@@ -329,6 +329,9 @@
                     <span>Language</span>
                     <select v-model="draftConfig.content.language" class="app-form-select">
                         <option value="">Any language</option>
+                        <option v-if="draftConfig.content.language.includes('-')" :value="draftConfig.content.language">
+                            {{ draftConfig.content.language }}
+                        </option>
                         <option value="en">English</option>
                         <option value="nl">Dutch</option>
                         <option value="de">German</option>

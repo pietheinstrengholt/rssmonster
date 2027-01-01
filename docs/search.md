@@ -41,7 +41,7 @@ unless a filter's detailed description below states otherwise.
 | Title | `title:word`, `title:"exact phrase"` |
 | Author | `author:name`, `author:"full name"` |
 | Tag | `tag:name`, `tag:"multiword name"` |
-| Language | `language:en`, using an exact two- or three-letter code |
+| Language | `language:en`, `language:eng`, `language:en-GB`, `language:zh-Hant-TW` |
 | Saved | `saved:true`, `saved:false` |
 | Read state | `unread:true`, `unread:false`, `read:true`, `read:false` |
 | Interaction state | `openedOriginal:true`, `openedOriginal:false`, `seen:true`, `seen:false` |
@@ -89,7 +89,7 @@ operators are not part of the query language.
 - `tag:my-tag` matches articles carrying that tag for the current user.
 - `title:keyword` or `title:"exact phrase"` searches only article titles.
 - `author:name` or `author:"Ada Lovelace"` performs a case-insensitive author substring match.
-- `language:en` matches an exact two- or three-letter stored language code, such as `en` or `eng`.
+- `language:en` matches `en` and variants such as `en-US` and `en-GB`. A more specific tag such as `language:en-GB` matches only that tag. Matching ignores case. Two- and three-letter codes remain distinct, so use `language:eng` for `eng`.
 - `firstSeen:12h` or `firstSeen:7d` includes articles first seen within that many hours or days, plus articles that have never been seen.
 
 Quote tag names containing spaces or query punctuation, for example
@@ -102,6 +102,11 @@ article assignments.
 - `freshness:>=0.5` filters the computed 0–1 publication-time freshness score.
 
 Both score filters accept `>`, `<`, `>=`, `<=`, or `=`. Omitting the operator uses `>=`, so `quality:0.7` means `quality:>=0.7`.
+
+An explicit `quality:` filter in search or a Smart Folder excludes Articles with
+pending, processing or failed analysis unless an Action set Writing quality or
+Ad-free content. In that case the overall score must still pass the comparison.
+Settings thresholds continue to allow unresolved inference scores.
 
 ### Semantic and briefing filters
 

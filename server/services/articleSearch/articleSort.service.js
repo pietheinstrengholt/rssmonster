@@ -2,11 +2,10 @@
 // This module complements database search when ranking requires runtime virtual fields or joined metadata.
 import { RECOMMENDED_WEIGHTS } from '../../config/recommended.js';
 import { computeRecommended, RULE_TAG_BOOST } from '../recommendations/recommendedScore.js';
+import { SCORE_THRESHOLD_EXEMPT_ANALYSIS_STATUSES } from '../articles/articleScoreEligibility.js';
 import { computeQuality, computeFeedTrust } from '../articles/articleQuality.js';
 import { computeTopStories } from '../recommendations/topStoriesScore.js';
 import { debugRecommendedScores } from './articleDebug.service.js';
-
-const SCORE_FILTER_EXEMPT_ANALYSIS_STATUSES = new Set(['pending', 'processing', 'failed']);
 
 // Applies a numeric comparison operator to a score value.
 const compareValues = (left, operator, right) => {
@@ -229,10 +228,9 @@ export function sortArticles(articles, {
         article.get?.('qualityScoreActionOverrideInd') ??
         article.qualityScoreActionOverrideInd
       ) || Boolean(article.get?.('advertisementScoreActionOverrideInd') ?? article.advertisementScoreActionOverrideInd);
-      return (
-        (SCORE_FILTER_EXEMPT_ANALYSIS_STATUSES.has(analysisStatus) && !actionOwned) ||
-        compareValues(article.quality, qualityFilter.operator, qualityFilter.value)
-      );
+      // Settings may admit unresolved analysis, but explicit comparisons require a usable score.
+      if (!actionOwned && SCORE_THRESHOLD_EXEMPT_ANALYSIS_STATUSES.includes(analysisStatus)) return false;
+      return compareValues(article.quality, qualityFilter.operator, qualityFilter.value);
     });
     console.log(`\x1b[31mApplied quality filter (${qualityFilter.operator}${qualityFilter.value}): ${beforeQualityCount} → ${articles.length} articles\x1b[0m`);
   }

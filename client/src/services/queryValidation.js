@@ -22,7 +22,7 @@ export const expressionPatterns = [
     { name: 'tag', regex: /^tag:(.+)$/i },
     { name: 'title', regex: /^title:(.+)$/i },
     { name: 'author', regex: /^author:(.+)$/i },
-    { name: 'language', regex: /^language:[a-z]{2,3}$/i },
+    { name: 'language', regex: /^language:[a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|[0-9]{3}))?$/i },
     { name: 'sort', regex: /^sort:(desc|asc|topStories|recommended|quality)$/i },
     { name: 'grouping', regex: /^grouping:(none|event)$/i },
     { name: 'limit', regex: /^limit:\s*(\d+)$/i },

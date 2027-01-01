@@ -70,9 +70,11 @@ use 70 when computing article quality. An all-70 component set does not show an
 Overall quality badge, regardless of analysis status.
 
 When analysis is pending, processing or failed, inferred scores and tags are hidden.
-These states are exempt from thresholds on inference-owned components. Action-owned
+These states are exempt from Settings thresholds on inference-owned components. Action-owned
 Writing quality and Ad-free content overrides remain subject to their respective
 thresholds; an override of either also removes the Overall quality exemption.
+Explicit `quality:` comparisons exclude unresolved analysis unless an Action
+overrides one of those two components. The overall score must pass the comparison.
 Other visibility rules still apply. This analysis-state policy is separate from
 numeric fallback values.
 

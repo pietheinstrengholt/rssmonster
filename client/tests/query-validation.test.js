@@ -73,6 +73,16 @@ describe('query validation supported expressions', () => {
       .toEqual({ valid: true, error: '' });
   });
 
+  it.each(['en-US', 'nl-NL', 'es-419', 'zh-Hant-TW'])('accepts language:%s in search and Smart Folders', code => {
+    const query = `language:${code} quality:>=0.75`;
+    expect(validateSearchQuery(query).valid).toBe(true);
+    expect(validateSmartFolderQuery(query).valid).toBe(true);
+  });
+
+  it.each(['en-', 'en-%', 'english'])('rejects malformed language:%s', code => {
+    expect(validateSmartFolderQuery(`language:${code}`).valid).toBe(false);
+  });
+
   it('accepts comma-separated expressions and trailing punctuation', () => {
     expect(validateSearchQuery('unread:true, tag:science; quality:0.8.'))
       .toEqual({ valid: true, error: '' });

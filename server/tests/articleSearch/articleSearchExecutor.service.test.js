@@ -136,7 +136,7 @@ describe('articleSearchExecutor.service', () => {
 
     expect(query.where.feedId).toEqual([4]);
     expect(query.where.author).toEqual({ [Op.iLike]: '%Ada%' });
-    expect(query.where.language).toBe('eng');
+    expect(query.where.language).toEqual({ [Op.iLike]: { [Op.any]: ['eng', 'eng-%'] } });
     expect(mocked.literal).toHaveBeenCalledWith(expectedLiteral);
     expect(query.where[Op.and][0][Op.or]).toHaveLength(2);
   });

@@ -173,9 +173,11 @@ export const buildArticleSearchQuery = ({
     articleQuery.where.author = { [Op.iLike]: `%${authorFilter}%` };
   }
 
-  // Handles the case where language filter is available.
+  // A base code includes its hyphenated variants, never unrelated codes such as eng for en.
   if (languageFilter) {
-    articleQuery.where.language = languageFilter;
+    articleQuery.where.language = languageFilter.includes('-')
+      ? { [Op.iLike]: languageFilter }
+      : { [Op.iLike]: { [Op.any]: [languageFilter, `${languageFilter}-%`] } };
   }
 
   // Handles the case where saved filter is not value.

@@ -392,7 +392,7 @@ export const parseArticleQuery = ({ search = '', defaultSort = 'desc', strict = 
     }
 
     // Derives the language match through match while parsing article query.
-    const languageMatch = cleaned.match(/^language:\s*([a-z]{2,3})$/i);
+    const languageMatch = cleaned.match(/^language:\s*([a-z]{2,3}(?:-[a-z]{4})?(?:-(?:[a-z]{2}|[0-9]{3}))?)$/i);
     // Handles the case where language match is available.
     if (languageMatch) {
       filters.language = languageMatch[1].toLowerCase();

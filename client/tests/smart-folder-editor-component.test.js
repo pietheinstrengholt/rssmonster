@@ -27,6 +27,16 @@ beforeEach(() => {
 });
 
 describe('SmartFolderEditor', () => {
+  it('displays and preserves a regional language when editing a saved expression', async () => {
+    const query = 'language:en-GB sort:desc grouping:none limit:50';
+    const wrapper = mountEditor({ smartFolder: { id: 1, name: 'Regional', query, limitCount: 50 } });
+    const select = wrapper.findAll('label').find(item => item.text().startsWith('Language')).get('select');
+    expect(select.element.value).toBe('en-GB');
+    await wrapper.get('form').trigger('submit');
+    expect(wrapper.emitted('save')[0][0].query).toBe(query);
+    wrapper.unmount();
+  });
+
   it('prevents a blank name from deleting a saved folder through either save control', async () => {
     const wrapper = mountEditor();
     const name = wrapper.get('input[placeholder="e.g. Hot AI Articles"]');

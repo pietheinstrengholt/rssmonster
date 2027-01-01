@@ -175,7 +175,7 @@ send another grouping mode.
 | `tag:security` | Articles with the named tag. Tag lookup is scoped to the user. |
 | `author:Jane` | Byline contains `Jane`, including secondary authors; case-insensitive under the configured database collation. |
 | `author:"Jane Smith"` | Author contains the complete value `Jane Smith`. |
-| `language:en` | Exact stored language code; accepts two or three letters. |
+| `language:en`, `language:en-US` | Base codes include hyphenated variants. Specific tags match exactly. Both ignore case and keep two- and three-letter codes distinct. |
 | `firstSeen:12h` | Articles first seen during the last 12 hours, plus articles never seen. |
 | `firstSeen:7d` | Articles first seen during the last 7 days, plus articles never seen. |
 | `id:>104` | Article IDs strictly greater than a non-negative safe integer; combines with other filters before sorting and limiting. |
@@ -274,7 +274,7 @@ freshness:>=0.5
 Supported operators are `=`, `>`, `<`, `>=`, and `<=`. When omitted, the
 operator defaults to `>=`. Decimal forms such as `.7` are valid.
 
-- `quality` filters the Article model's computed quality value on a 0–1 scale.
+- `quality` filters the Article model's computed quality value on a 0–1 scale. Pending, processing and failed analysis cannot match unless an Action owns a quality or advertisement score override. The comparison still applies to those overrides.
 - `freshness` filters its computed publication-time decay score on a 0–1 scale.
 
 These filters run in memory after the database query. They combine with the

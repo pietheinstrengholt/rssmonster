@@ -204,6 +204,10 @@ describe('articleQueryParser.service', () => {
     expect(result.text).toBe('openai');
   });
 
+  it.each(['en-US', 'nl-NL', 'es-419', 'zh-Hant-TW'])('accepts language:%s in saved expressions', code => {
+    expect(validateArticleExpression(`language:${code}`).filters.language).toBe(code.toLowerCase());
+  });
+
   it('parses remaining field filters and unquoted title and author values', () => {
     const fields = parseArticleQuery({
       search: 'firstSeen:12h tag:security language:EN sort:quality'
@@ -264,6 +268,8 @@ describe('persisted article expression validation', () => {
     ['quality=nope', 'EXPRESSION_INVALID_TOKEN'],
     ['quality:nope', 'EXPRESSION_INVALID_TOKEN'],
     ['unread:maybe', 'EXPRESSION_INVALID_TOKEN'],
+    ['language:en-', 'EXPRESSION_INVALID_TOKEN'],
+    ['language:en-%', 'EXPRESSION_INVALID_TOKEN'],
     ['language:english', 'EXPRESSION_INVALID_TOKEN'],
     ['sort:newest', 'EXPRESSION_INVALID_TOKEN'],
     ['limit:0', 'EXPRESSION_INVALID_TOKEN'],
