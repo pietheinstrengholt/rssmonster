@@ -1,4 +1,4 @@
-import { OpenAIProvider } from '@openai/agents';
+import { NoopTrace, OpenAIProvider, withTrace } from '@openai/agents';
 import { getAssistantConfig, getCompatibleClientOptions, getCompatibleApiKey } from '../config/config.js';
 import { logInferenceDebug } from '../debug.js';
 
@@ -27,7 +27,8 @@ export const createAssistantModelService = ({
     async respond({ request }) {
       const startedAt = Date.now();
       logInferenceDebug(`calling assistant provider=${config.provider} model=${config.modelId}`);
-      const response = await (await getModel()).getResponse(request);
+      // Chat Completions creates a generation span even when called outside a Runner.
+      const response = await withTrace(new NoopTrace(), async () => (await getModel()).getResponse(request));
       logInferenceDebug(
         `completed assistant provider=${config.provider} model=${config.modelId} ` +
         `durationMs=${Date.now() - startedAt}`

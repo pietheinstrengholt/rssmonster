@@ -65,7 +65,8 @@ after(async () => {
 });
 
 export async function session(t, { offline = false, clock = false, size = 24, grouped = false, event = grouped, mode = 'expanded',
-  folderScroll = true, hidden = false, hideZero = false, tagged = false, scroll = true, visibleOnly = false, briefing = false, width = 1366, height = 850 } = {}) {
+  assistantInference, folderScroll = true, hidden = false, hideZero = false, tagged = false, scroll = true, visibleOnly = false, briefing = false, width = 1366, height = 850 } = {}) {
+  if (assistantInference) process.env.INFERENCE_BASE_URL = await listen(assistantInference(url));
   const user = await db.User.create({ username: 'reading-' + randomUUID(), role: 'user' });
   const userId = user.id;
   const grouping = grouped ? 'event' : 'none';

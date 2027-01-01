@@ -6,7 +6,8 @@ const { OpenAIProviderMock, defaultModel } = vi.hoisted(() => ({
   defaultModel: { getResponse: vi.fn().mockResolvedValue({ output: ['default'] }) }
 }));
 
-vi.mock('@openai/agents', () => ({
+vi.mock('@openai/agents', async importOriginal => ({
+  ...await importOriginal(),
   OpenAIProvider: OpenAIProviderMock.mockImplementation(function Provider() {
     this.getModel = vi.fn().mockReturnValue(defaultModel);
   })

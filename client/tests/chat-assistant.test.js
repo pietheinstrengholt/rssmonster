@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 
 import ChatAssistant from '../src/components/assistant/ChatAssistant.vue';
+import { triggerCrawl } from '../src/api/crawl';
 import { sendChatMessages } from '../src/api/agent';
 import { createFocusedStores } from './helpers/focusedStores.js';
 
+vi.mock('../src/api/crawl', () => ({ triggerCrawl: vi.fn() }));
 vi.mock('../src/api/agent', () => ({
   sendChatMessages: vi.fn()
 }));
@@ -48,7 +50,7 @@ describe('ChatAssistant', () => {
 
   it('starts with empty controls and does not submit blank input', async () => {
     const wrapper = mountChatAssistant();
-    const buttons = wrapper.findAll('button');
+    const buttons = wrapper.findAll('.agent-chat-actions button');
 
     expect(wrapper.vm.chatInput).toBe('');
     expect(wrapper.vm.messages).toEqual([]);
@@ -83,7 +85,7 @@ describe('ChatAssistant', () => {
     );
     expect(wrapper.vm.chatInput).toBe('');
     expect(wrapper.vm.isLoading).toBe(true);
-    expect(wrapper.get('.loading-spinner').text()).toContain('Agent is thinking…');
+    expect(wrapper.get('.loading-spinner').text()).toContain('Thinking…');
     expect(wrapper.get('.loading-spinner').attributes('role')).toBe('status');
     expect(wrapper.get('.agent-chat-button--primary').attributes('disabled')).toBeDefined();
 
@@ -148,18 +150,49 @@ describe('ChatAssistant', () => {
     await wrapper.get('.agent-chat-button--primary').trigger('click');
     await flushPromises();
 
-    expect(consoleError).toHaveBeenCalledWith('Error:', error);
+    expect(consoleError).not.toHaveBeenCalled();
     expect(wrapper.vm.isLoading).toBe(false);
     expect(wrapper.get('.assistant-message-content').text())
-      .toBe('Sorry, there was an error processing your request.');
+      .toBe('I couldn’t finish that request. Please try again.');
 
     sendChatMessages.mockResolvedValueOnce({ data: { output: 'Recovered' } });
     await wrapper.get('textarea').setValue('Try again');
     await wrapper.get('textarea').trigger('keydown', { key: 'Enter' });
     await flushPromises();
     expect(wrapper.text()).toContain('Recovered');
-    expect(sendChatMessages.mock.calls.at(-1)[0].find(message => message.role === 'assistant').historyContent).toBe('');
+    expect(sendChatMessages.mock.calls.at(-1)[0]).toEqual([{ role: 'user', content: 'Try again' }]);
     consoleError.mockRestore();
+  });
+
+  it('requires a separate click for an all-feed refresh and shows the actual receipt', async () => {
+    sendChatMessages.mockImplementationOnce(async (_, { onEvent }) => {
+      onEvent({ event: 'confirm_refresh', data: {} });
+      return { data: { output: 'No refresh has started.' } };
+    });
+    const wrapper = mountChatAssistant();
+    await wrapper.get('textarea').setValue('Refresh all my feeds');
+    await wrapper.get('textarea').trigger('keydown.enter');
+    await flushPromises();
+    expect(triggerCrawl).not.toHaveBeenCalled();
+    triggerCrawl.mockResolvedValueOnce({ data: { reused: true } });
+    await wrapper.get('.assistant-message button').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('already running');
+    expect(wrapper.find('.assistant-message button').exists()).toBe(false);
+  });
+
+  it('retries the failed question once without duplicating it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    sendChatMessages.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ data: { output: 'Recovered' } });
+    const wrapper = mountChatAssistant();
+    await wrapper.get('textarea').setValue('Anything new?');
+    await wrapper.get('textarea').trigger('keydown.enter');
+    await flushPromises();
+    await wrapper.get('.assistant-message button').trigger('click');
+    await flushPromises();
+    expect(wrapper.findAll('.user-message')).toHaveLength(1);
+    expect(wrapper.text()).toContain('Recovered');
+    expect(sendChatMessages.mock.calls[1][0]).toEqual([{ role: 'user', content: 'Anything new?' }]);
   });
 
   it('clears the current conversation', async () => {
@@ -268,7 +301,7 @@ describe('ChatAssistant', () => {
     });
     await wrapper.vm.$nextTick();
 
-    expect(wrapper.get('.loading-spinner').text()).toContain('Using search articles by keyword…');
+    expect(wrapper.get('.loading-spinner').text()).toContain('Searching your articles…');
     expect(wrapper.get('.assistant-message-content').text()).toBe('First streamed result');
 
     options.onEvent({ event: 'text', data: { output: '<p>Next snapshot</p>' } });

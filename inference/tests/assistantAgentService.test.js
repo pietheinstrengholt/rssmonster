@@ -6,12 +6,13 @@ const definition = { name: 'current_time', description: 'Current server time',
   parameters: { type: 'object', properties: {}, additionalProperties: false } };
 const input = { input: 'What time is it?', tools: [definition], toolToken: 'private-callback-token' };
 
-const createModel = requests => ({
+const createModel = (requests, name = 'current_time', args = {}) => ({
   async *getStreamedResponse(request) {
     requests.push(request);
     if (requests.length === 1) {
+      yield { type: 'output_text_delta', delta: 'Checking…' };
       yield { type: 'response_done', response: { id: 'r1', usage,
-        output: [{ type: 'function_call', callId: 'call1', name: 'current_time', arguments: '{}' }] } };
+        output: [{ type: 'function_call', callId: 'call1', name, arguments: JSON.stringify(args) }] } };
     } else {
       yield { type: 'output_text_delta', delta: '<p>Now</p>' };
       yield { type: 'response_done', response: { id: 'r2', usage,
@@ -21,6 +22,19 @@ const createModel = requests => ({
 });
 
 describe('inference agent runtime', () => {
+  it('passes previous turns to the SDK model before the active question', async () => {
+    const requests = [];
+    const service = createAssistantAgentService({
+      modelService: { getModel: () => createModel(requests) },
+      fetchImplementation: async () => Response.json({ result: { ok: true, data: {} } })
+    });
+    await Array.fromAsync(service.stream({ ...input, chatHistory: [
+      { role: 'user', content: 'Latest stories?' }, { role: 'assistant', content: 'Tram extension' }
+    ] }));
+    expect(requests[0].input.map(item => item.role)).toEqual(['user', 'assistant', 'user']);
+    expect(JSON.stringify(requests[0].input)).toContain('Tram extension');
+  });
+
   it('runs the real SDK loop and returns remote tool results to the model', async () => {
     const requests = [];
     const fetchImplementation = vi.fn(async () => ({ ok: true, json: async () => ({ result: { ok: true, data: { now: '2026-10-11T12:00:00Z' } } }) }));
@@ -42,6 +56,29 @@ describe('inference agent runtime', () => {
       redirect: 'error', headers: expect.objectContaining({ Authorization: `Bearer ${input.toolToken}` }),
       body: JSON.stringify({ name: 'current_time', input: {} })
     }));
+  });
+
+  it('flags empty literal topic results without retrying or changing the selected scope', async () => {
+    const requests = [];
+    const filters = { categoryIds: [1], query: 'orchids', saved: true, status: 'unread' };
+    const result = { ok: true, data: { filters, articles: [] } };
+    const fetchImplementation = vi.fn(async () => Response.json({ result }));
+    const service = createAssistantAgentService({
+      modelService: { getModel: () => createModel(requests, 'search_articles', filters) }, fetchImplementation
+    });
+    const events = await Array.fromAsync(service.stream({ ...input, tools: [{ ...definition, name: 'search_articles' }] }));
+    expect(fetchImplementation).toHaveBeenCalledOnce();
+    expect(JSON.stringify(requests[1].input)).toContain('literal');
+    expect(events.at(-1).toolResults).toEqual([{ name: 'search_articles', input: filters, result }]);
+  });
+
+  it('lets the model correct invalid arguments without retrying a failed action', async () => {
+    const requests = [];
+    const service = createAssistantAgentService({ environment: {},
+      modelService: { getModel: () => createModel(requests) },
+      fetchImplementation: async () => new Response(null, { status: 400 }) });
+    await Array.fromAsync(service.stream(input));
+    expect(JSON.stringify(requests[1].input)).toContain('INVALID_ARGUMENTS');
   });
 
   it.each([401, 403, 500])('fails on callback HTTP %s without inventing results', async status => {

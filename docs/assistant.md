@@ -19,7 +19,10 @@ Authenticated tools can search articles, fetch selected article content, list fe
 and categories, find tags, and retrieve saved, openedOriginal, or hot articles. Search
 results are bounded and scoped to your account. Content retrieval works on
 explicitly selected articles; it does not read your entire archive in one call.
-The assistant also has a crawl tool that can request a feed refresh.
+Chat offers a confirmation button before refreshing all active feeds. It cannot
+refresh just one subscription. Switching back to reading preserves the thread
+until you clear it or reload the page. Try “Show the next two” or “Tell me more
+about the second story.”
 
 The ordinary search field accepts [search expressions]({% link search.md %}), not arbitrary
 natural-language instructions. The assistant translates conversational requests
@@ -35,8 +38,6 @@ chat in `server/.env`:
 INFERENCE_AI_ENABLED=true
 INFERENCE_ASSISTANT_ENABLED=true
 INFERENCE_AGENT_TIMEOUT_MS=300000
-# Optional; use a reasoning effort supported by the selected model.
-ASSISTANT_REASONING_EFFORT=
 ```
 
 The assistant uses the `openai-compatible` adapter for OpenAI or OpenAI-compatible gateways,
@@ -47,7 +48,8 @@ including local Ollama. Put its credentials and model settings in
 ASSISTANT_API_KEY=your-openai-api-key
 ASSISTANT_BASE_URL=https://api.openai.com/v1
 ASSISTANT_PROVIDER=openai-compatible
-ASSISTANT_MODEL=gpt-4o-mini
+ASSISTANT_MODEL=gpt-6-luna
+ASSISTANT_REASONING_EFFORT=none
 # Optional gateway endpoint; choose a model available at that endpoint.
 # ASSISTANT_BASE_URL=http://127.0.0.1:11434/v1
 ```
@@ -58,7 +60,7 @@ model must support tool calling and streaming. For local Ollama, use a non-empty
 placeholder key such as `ollama` and an installed model name. See
 [the inference gateway guide]({% link inference.md %}#openai-compatible-gateways-and-ollama)
 for setup and Compose forwarding requirements. The optional reasoning effort
-setting belongs in `server/.env`; leave it blank unless needed by your model.
+setting belongs in `inference/.env`. Leave it blank for models that do not support it.
 
 Local embeddings, classification, summaries, scoring, Smart Folder recommendations,
 and feed rediscovery do not require this key when configured with Qwen and
@@ -83,8 +85,9 @@ configuration. Timeouts and capability circuit breakers are described in
 ## Integrate using MCP
 
 The Model Context Protocol transport is mounted at `/mcp`, outside `/api`.
-It accepts authenticated `GET` and `POST` requests using a JWT bearer token and
-exposes the shared RSSMonster tools. Obtain a JWT through `/api/auth/login`
+Use authenticated `POST` requests with a JWT bearer token. A standalone `GET`
+returns HTTP 405. External clients can discover all 19 tools, including a direct
+`crawl` action. Built-in Chat uses 11 tools and requires confirmation for refresh. Obtain a JWT through `/api/auth/login`
 and send it as `Authorization: Bearer <token>`. `/api/agent` is the built-in assistant endpoint;
 there is no `/api/mcp` route. MCP authentication and tools do not themselves
 require enabling the built-in assistant's model provider.

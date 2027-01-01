@@ -11,6 +11,7 @@
       <div class="app-shell__main-frame">
         <div
           class="app-shell__main"
+          :class="{ 'app-shell__main--chat': assistantOpen }"
           ref="articleScrollRootRef"
         >
         <!-- MobileToolbar events -->
@@ -50,9 +51,9 @@
           @inspect-interest="openInterestSettings"
         ></app-article-feed>
         <!-- Show chat assistant -->
-        <app-chat-assistant
-          v-if="assistantOpen"
-        ></app-chat-assistant>
+        <KeepAlive v-if="selectionStore.currentSelection.AssistantEnabled">
+          <app-chat-assistant v-if="assistantOpen" />
+        </KeepAlive>
         </div>
         <div v-if="connectivityStatus" class="app-shell__overlay-host">
           <connectivity-status
@@ -110,6 +111,11 @@
   --shell-filter-control-height: 34px;
   --shell-toolbar-height: 56px;
   --main-scrollbar-thumb: var(--scrollbar-thumb-strong);
+}
+
+.app-shell__main.app-shell__main--chat {
+  height: 100dvh;
+  overflow: hidden;
 }
 
 .app-shell__main-frame {

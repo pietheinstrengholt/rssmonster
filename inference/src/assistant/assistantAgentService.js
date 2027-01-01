@@ -1,4 +1,4 @@
-import { Agent, Runner, tool } from '@openai/agents';
+import { Agent, Runner, assistant, tool, user } from '@openai/agents';
 import assistantModelService from './assistantModelService.js';
 import { RSSMONSTER_AGENT_INSTRUCTIONS } from './instructions.js';
 
@@ -38,11 +38,18 @@ export const createAssistantAgentService = ({
           body: JSON.stringify({ name: definition.name, input }),
           signal: signal ? AbortSignal.any([signal, requestSignal]) : requestSignal
         });
+        if (response.status === 400) {
+          return { ok: false, error: { code: 'INVALID_ARGUMENTS', message: 'Check the tool schema. Omit unused filters and empty cursors.' } };
+        }
         if (!response.ok) throw new Error('Assistant tool request failed');
         const body = await response.json();
         if (!body || !Object.hasOwn(body, 'result')) throw new Error('Invalid assistant tool response');
         toolResults.push({ name: definition.name, input, result: body.result });
         toolDurations.push({ name: definition.name, durationMs: elapsedMs(start) });
+        if (definition.name === 'search_articles' && input.query && !input.cursor &&
+            body.result?.data?.articles?.length === 0) {
+          return { ...body.result, searchNote: 'No literal matches. For a topic, try the singular or a simpler term once, keeping all other filters. Preserve exact phrases.' };
+        }
         return body.result;
       }
     }));
@@ -58,7 +65,9 @@ export const createAssistantAgentService = ({
       tracingDisabled: true
     });
     const agentSetupMs = elapsedMs(setupStartedAt);
-    const result = await runner.run(agent, input, { chatHistory, signal, stream: true });
+    const turns = chatHistory.map(message =>
+      message.role === 'assistant' ? assistant(message.content) : user(message.content));
+    const result = await runner.run(agent, [...turns, user(input)], { signal, stream: true });
     let output = '';
     const toolNames = new Map();
     for await (const event of result) {
@@ -68,7 +77,10 @@ export const createAssistantAgentService = ({
       } else if (event.type === 'run_item_stream_event' &&
           ['tool_called', 'tool_output'].includes(event.name)) {
         const callId = event.item?.rawItem?.callId;
-        if (event.name === 'tool_called') toolNames.set(callId, event.item?.rawItem?.name);
+        if (event.name === 'tool_called') {
+          output = '';
+          toolNames.set(callId, event.item?.rawItem?.name);
+        }
         yield {
           type: 'tool_status',
           name: toolNames.get(callId) ?? event.item?.rawItem?.name ?? 'RSSMonster tool',

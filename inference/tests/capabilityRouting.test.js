@@ -14,6 +14,8 @@ vi.mock('openai', () => ({
   })
 }));
 vi.mock('@openai/agents', () => ({
+  NoopTrace: class {},
+  withTrace: (_, run) => run(),
   OpenAIProvider: vi.fn(function Provider(options) {
     this.options = options;
     this.getModel = vi.fn(() => ({ getResponse: vi.fn().mockResolvedValue({ output: [] }) }));

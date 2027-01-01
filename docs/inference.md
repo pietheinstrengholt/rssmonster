@@ -491,7 +491,8 @@ CLASSIFICATION_MODEL=onnx-community/ModernBERT-base-nli-ONNX
 ASSISTANT_PROVIDER=openai-compatible
 ASSISTANT_BASE_URL=https://api.openai.com/v1
 ASSISTANT_API_KEY=your-openai-api-key
-ASSISTANT_MODEL=gpt-5-mini
+ASSISTANT_MODEL=gpt-6-luna
+ASSISTANT_REASONING_EFFORT=none
 ```
 
 ### C. Fully external compatible inference
@@ -516,7 +517,8 @@ CLASSIFICATION_MODEL=gpt-4o-mini
 ASSISTANT_PROVIDER=openai-compatible
 ASSISTANT_BASE_URL=https://api.openai.com/v1
 ASSISTANT_API_KEY=your-assistant-api-key
-ASSISTANT_MODEL=gpt-4o-mini
+ASSISTANT_MODEL=gpt-6-luna
+ASSISTANT_REASONING_EFFORT=none
 ```
 
 Each endpoint can instead point to a different compatible service. Use model

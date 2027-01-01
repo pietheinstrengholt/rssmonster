@@ -25,6 +25,46 @@ describe('authenticated agent tool callbacks', () => {
     other = await db.User.create({ username: `agent-other-${randomUUID()}` });
   });
 
+  it('can only propose a refresh through the model callback', async () => {
+    const token = tokenFor(owner, ['crawl']);
+    expect((await call(token, 'crawl')).status).toBe(400);
+    const limited = await call(token, 'crawl', { scope: 'subset' });
+    expect(limited.body.result.data.requiresConfirmation).toBe(false);
+    const response = await call(token, 'crawl', { scope: 'all' });
+    expect(response.body.result.data).toEqual({ requiresConfirmation: true });
+    expect(await db.CrawlRun.count({ where: { userId: owner.id } })).toBe(0);
+  });
+
+  it('counts only visible tags and sorts by the requested timestamp', async () => {
+    const userId = owner.id;
+    const category = await db.Category.create({ userId, name: 'Science' });
+    const feed = await db.Feed.create({ userId, categoryId: category.id, feedName: 'Daily', url: 'https://daily.example' });
+    const { handlers } = createRssMonsterToolRegistry(userId);
+    for (const [title, day, filteredInd] of [['Old', 1, false], ['New', 2, false], ['Hidden', 3, true]]) {
+      const article = await db.Article.create({ userId, feedId: feed.id, title, filteredInd, savedInd: 1,
+        publishedAt: new Date(Date.UTC(2026, 1, 4 - day)), savedAt: new Date(Date.UTC(2026, 1, day)) });
+      await db.Tag.create({ userId, articleId: article.id, name: filteredInd ? 'hidden' : 'visible' });
+    }
+    expect((await handlers.get('popular_tags')({})).data.popularTags).toEqual([{ name: 'visible', count: 2 }]);
+    expect((await handlers.get('search_tag_by_keyword')({ keyword: 'hid' })).data.tags).toEqual([]);
+    const result = await handlers.get('search_articles')({ dateBasis: 'saved', saved: true });
+    expect(result.data.articles.map(a => a.title)).toEqual(['New', 'Old']);
+    for (const [tool, filters] of [['articles_by_feed_id', { feedId: feed.id }],
+      ['search_articles_by_time', { from: '2026-01-01T00:00:00Z' }]]) {
+      const page = await handlers.get(tool)({ ...filters, dateBasis: 'saved' });
+      expect(page.data.articles.map(a => new Date(a.matchedAt).getUTCDate())).toEqual([2, 1]);
+    }
+    const opened = await handlers.get('search_articles')({ openedOriginal: true, dateBasis: 'read',
+      from: '2026-01-01T00:00:00Z' });
+    expect(opened.data.dateNote).toContain('readAt');
+    expect(opened.data.dateNote).toContain('click time');
+    const lookup = await handlers.get('search_feed_by_name')({ feedName: 'Science' });
+    expect(lookup.data.categories).toEqual([{ id: category.id, name: 'Science' }]);
+    const feeds = await handlers.get('feeds')({});
+    expect(feeds.data.feeds[0]).not.toHaveProperty('authenticationUsername');
+    expect((await handlers.get('search_feed_by_name')({ feedName: 'Daily' })).data.matches[0].categoryName).toBe('Science');
+  });
+
   it('exports serializable schemas for all shared tools and validates input on the server', async () => {
     const registry = createRssMonsterToolRegistry(owner.id);
     expect(JSON.parse(JSON.stringify(registry.definitions))).toHaveLength(19);

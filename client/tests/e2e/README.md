@@ -136,3 +136,15 @@ Summarized view with Recommended sorting. It emits a JSON diagnostic per click.
 `apiMs` measures the Article request through response completion, and
 `loaded` and `total` describe the first page and full selection. Timings are
 observations, with no machine-specific pass threshold.
+
+## Chat
+
+With the same isolated database and client build, plus installed inference
+dependencies, run `npm run test:e2e:assistant`. This standalone test starts
+inference on loopback and uses a deterministic model with the real Agents SDK.
+It checks linked results, switching from desktop to phone, pagination and Clear.
+
+For a paid replay of those two prompts using GPT-6 Luna, run
+`RSSMONSTER_LIVE_ASSISTANT=1 npm run test:e2e:assistant`. Only this mode reads
+the assistant key and base URL from `inference/.env` and sends synthetic test
+data to the configured provider. Keep it outside CI.

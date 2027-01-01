@@ -3,6 +3,10 @@ import { once } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import mcp from '../../routes/mcp.js';
+import { createAuthenticatedSession } from '../../services/auth/session.js';
 import db from '../../models/index.js';
 import { postAgent } from '../../controllers/agent.js';
 import { postAgentTool } from '../../controllers/agentTools.js';
@@ -17,6 +21,28 @@ const url = listener => `http://127.0.0.1:${listener.address().port}`;
 const close = listener => new Promise((resolve, reject) => listener.close(error => error ? reject(error) : resolve()));
 
 describe('server and inference agent boundary', () => {
+  it('publishes the full catalog and scopes SDK calls to the signed-in account', async () => {
+    const owner = await db.User.create({ username: `client-${randomUUID()}` });
+    const other = await db.User.create({ username: `other-${randomUUID()}` });
+    await db.Category.bulkCreate([{ userId: owner.id, name: 'Books' }, { userId: other.id, name: 'Private' }]);
+    const { token } = await createAuthenticatedSession(owner);
+    const server = await listen(express().use(express.json()).use('/mcp', mcp));
+    const client = new Client({ name: 'rssmonster-test', version: '1' });
+    try {
+      await client.connect(new StreamableHTTPClientTransport(new URL(`${url(server)}/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${token}` } }
+      }));
+      expect(client.getInstructions()).toContain('RSSMonster');
+      const { tools } = await client.listTools();
+      expect(tools).toHaveLength(19);
+      const result = await client.callTool({ name: 'categories', arguments: {} });
+      expect(result.structuredContent.data.categories.map(category => category.name)).toEqual(['Books']);
+    } finally {
+      await client.close();
+      await close(server);
+    }
+  });
+
   it('streams an inference run and retrieves only the authenticated user data', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const user = await db.User.create({ username: `boundary-${randomUUID()}` });
@@ -40,7 +66,7 @@ describe('server and inference agent boundary', () => {
       // is tested in inference/, whose dependencies are installed independently in CI.
       inferenceApp.post('/api/assistant/run/stream', async (req, res) => {
         expect(req.headers['x-inference-api-key']).toBe('boundary-key');
-        expect(req.body.tools).toHaveLength(19);
+        expect(req.body.tools).toHaveLength(11);
         const input = { feedName: 'news' };
         const name = 'search_feed_by_name';
         const callback = await fetch(`${url(server)}/api/agent/tools`, {

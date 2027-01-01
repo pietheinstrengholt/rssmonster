@@ -18,6 +18,7 @@ const toolPagination = result => result.structuredContent.pagination;
 
 const mocked = vi.hoisted(() => ({
   articleFindAll: vi.fn(),
+  articleCount: vi.fn(),
   categoryFindAll: vi.fn(),
   categoryFindOne: vi.fn(),
   startUserCrawl: vi.fn(),
@@ -62,6 +63,7 @@ vi.mock('../../models/index.js', () => ({
   default: {
     Article: {
       findAll: mocked.articleFindAll,
+      count: mocked.articleCount,
       sequelize: {
         escape: value => `'${String(value).replaceAll("'", "''")}'`
       }
@@ -123,6 +125,7 @@ describe('MCP controller', () => {
     Object.entries(mocked)
       .filter(([, value]) => typeof value?.mockReset === 'function')
       .forEach(([, mock]) => mock.mockReset());
+    mocked.categoryFindAll.mockResolvedValue([]);
     mocked.serverConnect.mockResolvedValue(undefined);
     mocked.serverClose.mockResolvedValue(undefined);
     mocked.startUserCrawl.mockResolvedValue({
@@ -269,6 +272,7 @@ describe('MCP controller', () => {
 
   it('turns dependency failures from every data tool into MCP errors', async () => {
     mocked.articleFindAll.mockRejectedValue(new Error('article query unavailable'));
+    mocked.articleCount.mockRejectedValue(new Error('article count unavailable'));
     mocked.categoryFindAll.mockRejectedValue(new Error('category query unavailable'));
     mocked.categoryFindOne.mockRejectedValue(new Error('category lookup unavailable'));
     mocked.feedFindAll.mockRejectedValue(new Error('feed query unavailable'));
@@ -622,6 +626,7 @@ describe('MCP controller', () => {
       /^\d{4}-\d{2}-\d{2}T/
     );
     expect(mocked.feedFindAll).toHaveBeenCalledWith({
+      attributes: ['id', 'feedName', 'categoryId', 'url', 'status'],
       where: { categoryId: 3, userId: 42 },
       order: [['feedName', 'ASC']],
       raw: true
@@ -808,9 +813,8 @@ describe('MCP controller', () => {
       .mockResolvedValueOnce([{ name: 'security', count: 4 }])
       .mockResolvedValueOnce([{ name: 'security', count: 4 }])
       .mockResolvedValueOnce([{ name: 'security', count: 2 }]);
-    mocked.articleFindAll
-      .mockResolvedValueOnce([{ id: 7, title: 'Tagged article' }])
-      .mockResolvedValueOnce([{ id: 7 }]);
+    mocked.articleFindAll.mockResolvedValueOnce([{ id: 7, title: 'Tagged article' }]);
+    mocked.articleCount.mockResolvedValue(1);
     await mcpController.postMcp(createRequest(), createResponse());
 
     const popular = await mocked.handlers.get('popular_tags')();
@@ -832,6 +836,7 @@ describe('MCP controller', () => {
   });
 
   it('returns empty tag results without unnecessary article queries', async () => {
+    mocked.articleCount.mockResolvedValue(0);
     mocked.tagFindAll.mockResolvedValue([]);
     mocked.articleFindAll.mockResolvedValue([]);
     await mcpController.postMcp(createRequest(), createResponse());

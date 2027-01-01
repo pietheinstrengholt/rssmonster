@@ -9,6 +9,7 @@ import { startUserCrawl } from "./crawl.js";
 import { unfilteredCanonicalArticleWhere } from '../services/duplicates/articleDuplicates.js';
 import { buildArticleKeywordWhereClause } from '../services/articleSearch/articleTextSearch.service.js';
 
+const FEED_ATTRIBUTES = ['id', 'feedName', 'categoryId', 'url', 'status'];
 const ARTICLE_METADATA_ATTRIBUTES = [
   'id',
   'title',
@@ -37,8 +38,22 @@ const ARTICLE_DATE_COLUMNS = {
   published: 'publishedAt',
   added: 'createdAt',
   modified: 'modifiedAt',
-  read: 'readAt'
+  read: 'readAt',
+  saved: 'savedAt'
 };
+const visibleTagCounts = (userId, { keyword, openedOriginal = false } = {}) => Tag.findAll({
+  where: { userId, ...(keyword ? { name: { [Op.iLike]: `%${keyword}%` } } : {}) },
+  include: [{
+    model: Article, attributes: [], required: true,
+    where: { userId, ...unfilteredCanonicalArticleWhere(), ...(openedOriginal ? { openedOriginalCount: { [Op.gt]: 0 } } : {}) }
+  }],
+  attributes: ['name', [fn('COUNT', col('tags.id')), 'count']],
+  group: ['tags.name'],
+  order: [[literal('count'), 'DESC'], ['name', 'ASC']],
+  limit: keyword ? 25 : 10,
+  raw: true
+});
+
 const ARTICLE_LIST_INCLUDE = [{
   model: Feed,
   attributes: ['feedName'],
@@ -62,9 +77,9 @@ const ARTICLE_DATE_RANGE_FIELDS = {
   to: z.string().datetime({ offset: true })
     .optional()
     .describe('Inclusive end of the date range as an ISO-8601 timestamp.'),
-  dateBasis: z.enum(['published', 'added', 'modified', 'read'])
+  dateBasis: z.enum(['published', 'added', 'modified', 'read', 'saved'])
     .default('published')
-    .describe('Article timestamp to filter and sort by. Defaults to published.')
+    .describe('Timestamp to filter and sort by. For non-publication dates matchedAt gives this timestamp. Saved uses savedAt.')
 };
 const ARTICLE_STATUS_FIELD = z.enum(['all', 'unread', 'read'])
   .default('all')
@@ -95,7 +110,7 @@ const compactRankedFeedMatches = (feeds, query) => {
     .map(feed => ({
       id: feed.id,
       name: feed.feedName,
-      categoryName: feed.categoryName ?? feed['Category.name'] ?? null,
+      categoryName: feed.categoryName ?? feed['category.name'] ?? feed['Category.name'] ?? null,
       url: feed.url,
       rank: rank(feed)
     }))
@@ -141,9 +156,11 @@ function makeResult({ structured, error = false, pagination, text }) {
 }
 
 // Keeps list/search results small and prevents publisher HTML from entering broad tool responses.
-function articleAttributesForDetail(detail) {
-  if (detail === 'metadata') return ARTICLE_METADATA_ATTRIBUTES;
-  return [...ARTICLE_METADATA_ATTRIBUTES, 'contentSummaryBullets', 'contentText'];
+function articleAttributesForDetail(detail, dateColumn = 'publishedAt') {
+  const attributes = [...ARTICLE_METADATA_ATTRIBUTES];
+  if (detail !== 'metadata') attributes.push('contentSummaryBullets', 'contentText');
+  if (dateColumn !== 'publishedAt') attributes.push([dateColumn, 'matchedAt']);
+  return attributes;
 }
 
 function decodeArticleCursor(cursor) {
@@ -180,7 +197,10 @@ function articlePageOptions({
 
 function applyArticleDateRange(whereClause, { from, to, dateBasis = 'published' }) {
   const dateColumn = ARTICLE_DATE_COLUMNS[dateBasis];
-  if (!from && !to) return dateColumn;
+  if (!from && !to) {
+    if (dateBasis === 'saved' || dateBasis === 'read') whereClause[dateColumn] = { [Op.ne]: null };
+    return dateColumn;
+  }
 
   const fromDate = from ? new Date(from) : null;
   const toDate = to ? new Date(to) : null;
@@ -197,7 +217,7 @@ function applyArticleDateRange(whereClause, { from, to, dateBasis = 'published' 
 }
 
 function articleDateRangeMetadata({ from, to, dateBasis = 'published' }) {
-  if (!from && !to) return {};
+  if (!from && !to && dateBasis === 'published') return {};
   return { dateBasis, ...(from ? { from } : {}), ...(to ? { to } : {}) };
 }
 
@@ -239,6 +259,7 @@ function compactArticle(article, detail, fallbackFeedName = null) {
     feedId: article.feedId,
     feedName,
     publishedAt: article.publishedAt,
+    ...(article.matchedAt ? { matchedAt: article.matchedAt } : {}),
     status: article.status,
     savedInd: article.savedInd
   };
@@ -328,13 +349,12 @@ Retrieval rules:
 - Structured content is canonical; textual MCP content is only a compact fallback. Every tool returns
   { ok: true, data, pagination? } or { ok: false, error: { code, message } }.
 - Neutral status is all. Use read or unread only when the user asks for it.
-- Use published dates for ordinary language such as "last week". Use added, modified, or read dateBasis only when explicit.
+- Use published dates for ordinary language such as "last week". Use added, modified, saved or read dateBasis only when explicit. Click times are unavailable.
 - List/search tools return compact metadata, summaryBullets, and contentExcerpt. Prefer summary detail for broad requests.
 - Use full detail or get_article_content only for a small set that genuinely needs closer reading.
 - Respect pagination.limit, pagination.hasMore, and pagination.nextCursor. Fetch another page only for an explicit
   count or a request for more.
-- Combine tools when necessary: resolve ambiguous names before using IDs, and use feeds_by_category_id followed by
-  articles_by_feed_id for category-wide retrieval.
+- Combine tools when necessary: resolve ambiguous names before using IDs, and use search_articles with categoryIds for category-wide retrieval.
 `;
 
 // Registers the RSSMonster domain tools on either an MCP server or an in-process collector.
@@ -342,7 +362,7 @@ export const registerRssMonsterTools = (server, userId) => {
     // Tool: 1. categories
     server.tool(
       "categories",
-      "Provides a list of all categories with details like ID, name, description, and order.",
+      "List categories by ID, name and display order.",
       async () => {
         console.log('[MCP Tool Called] categories');
         try {
@@ -352,7 +372,7 @@ export const registerRssMonsterTools = (server, userId) => {
             raw: true
           });
 
-          console.log("Fetched categories:", categories);
+          console.log("Fetched categories:", categories.length);
 
           return makeResult({ structured: { categories } });
         } catch (err) {
@@ -370,12 +390,13 @@ export const registerRssMonsterTools = (server, userId) => {
         console.log('[MCP Tool Called] feeds');
         try {
           const feeds = await Feed.findAll({
+            attributes: FEED_ATTRIBUTES,
             where: { userId: userId },
             order: [["feedName", "ASC"]],
             raw: true
           });
 
-          console.log("Fetched feeds:", feeds);
+          console.log("Fetched feeds:", feeds.length);
 
           return makeResult({ structured: { feeds } });
         } catch (err) {
@@ -388,7 +409,7 @@ export const registerRssMonsterTools = (server, userId) => {
     // Tool: 3. search_feed_by_name
     server.tool(
       "search_feed_by_name",
-      `Returns up to ${MAX_FEED_NAME_MATCHES} ranked feed-name matches. Exact names rank first, followed by name prefixes, name substrings, and description-only matches. Each compact match includes id, name, categoryName, and URL so ambiguous names can be resolved explicitly.`,
+      `Returns up to ${MAX_FEED_NAME_MATCHES} ranked feed-name matches. Exact names rank first, followed by name prefixes, name substrings, and description-only matches. Also returns matching categories separately. For a category use categoryIds in search_articles.`,
       {
         feedName: z.string().trim().min(1)
       },
@@ -414,11 +435,18 @@ export const registerRssMonsterTools = (server, userId) => {
             raw: true
           });
           const matches = compactRankedFeedMatches(feeds, feedName);
+          const categories = await Category.findAll({
+            attributes: ['id', 'name'],
+            where: { userId, name: { [Op.iLike]: feedName } },
+            limit: MAX_FEED_NAME_MATCHES,
+            raw: true
+          });
           console.log(`Fetched ${matches.length} ranked feed matches for name "${feedName}"`);
 
           return makeResult({
             structured: {
               query: feedName,
+              ...(categories.length ? { categories } : {}),
               totalMatches: matches.length,
               matches
             }
@@ -457,11 +485,11 @@ export const registerRssMonsterTools = (server, userId) => {
         hot: z.boolean().optional()
           .describe('When provided, include only hot or non-hot articles.'),
         openedOriginal: z.boolean().optional()
-          .describe('When true, require at least one click; when false, require zero clicks.'),
+          .describe('Whether the original was ever opened. Click time is unavailable. Never apply date filters to approximate click time.'),
         ...ARTICLE_DATE_RANGE_FIELDS,
         sort: z.enum(['published_desc', 'published_asc'])
           .default('published_desc')
-          .describe('Result order by effective publication timestamp.'),
+          .describe('Direction for the selected dateBasis, defaulting to publication time.'),
         ...ARTICLE_PAGINATION_FIELDS
       },
       async ({
@@ -501,7 +529,7 @@ export const registerRssMonsterTools = (server, userId) => {
               search: query
             }));
           }
-          applyArticleDateRange(whereClause, { from, to, dateBasis });
+          const dateColumn = applyArticleDateRange(whereClause, { from, to, dateBasis });
 
           const feedWhere = {
             userId,
@@ -511,7 +539,7 @@ export const registerRssMonsterTools = (server, userId) => {
           };
           const direction = sort === 'published_asc' ? 'ASC' : 'DESC';
           const articles = await Article.findAll({
-            attributes: articleAttributesForDetail(page.detail),
+            attributes: articleAttributesForDetail(page.detail, dateColumn),
             include: [{
               model: Feed,
               attributes: ['feedName'],
@@ -519,7 +547,7 @@ export const registerRssMonsterTools = (server, userId) => {
               where: feedWhere
             }],
             where: whereClause,
-            order: [['publishedAt', direction], ['id', direction]],
+            order: [[dateColumn, direction], ['id', direction]],
             limit: page.pageLimit + 1,
             offset: page.offset,
             raw: true
@@ -538,6 +566,9 @@ export const registerRssMonsterTools = (server, userId) => {
               ...(openedOriginal !== undefined ? { openedOriginal } : {}),
               ...articleDateRangeMetadata({ from, to, dateBasis })
             },
+            ...(openedOriginal && (from || to) ? {
+              dateNote: `Dates refer to ${dateColumn} only. No click time is stored. If asked when originals were opened, explain that limitation without citing this search.`
+            } : {}),
             sort,
             ...resultPage
           });
@@ -554,19 +585,7 @@ export const registerRssMonsterTools = (server, userId) => {
     // Compatibility wrapper: keyword article search
     server.tool(
       "search_articles_by_keyword",
-      `
-      Compatibility tool. Prefer search_articles for new requests, especially combined filters.
-      Searches for articles containing a specific keyword in the title or content.
-      The agent must summarize each article in the results (e.g., 2-3 sentence summaries
-      based on the article title and content).
-
-      You may optionally provide a feedId:
-      - If "feedId" is provided, only articles from that feed are returned.
-      - If "feedId" is NOT provided, articles from ALL feeds are returned.
-
-      Set status to "read" or "unread" only when the user explicitly requests that filter.
-      Otherwise use "all" (the default) to return both read and unread articles.
-      `,
+      'Compatibility tool. Prefer search_articles. Search title and visible text, optionally by feedId and status.',
       {
         search: z.string().describe("Keyword to search for in the article title or content."),
 
@@ -622,21 +641,7 @@ export const registerRssMonsterTools = (server, userId) => {
     // Compatibility wrapper: time article search
     server.tool(
       "search_articles_by_time",
-      `
-      Compatibility tool. Prefer search_articles for new requests, especially combined filters.
-      Searches for articles within an explicit ISO-8601 date range. Date filtering defaults to
-      the effective publication timestamp (publishedAt). Use dateBasis only when the user
-      explicitly asks about when an article was added, modified, or read.
-
-      You may optionally provide a feedId:
-      - If "feedId" is provided, only articles from that feed are returned.
-      - If "feedId" is NOT provided, articles from ALL feeds are returned.
-
-      Set status to "read" or "unread" only when the user explicitly requests that filter.
-      Otherwise use "all" (the default) to return both read and unread articles.
-
-      The agent must summarize each article returned.
-      `,
+      'Compatibility tool. Prefer search_articles. Filter by an inclusive ISO-8601 range. Defaults to publication time.',
       {
         from: z.string().datetime({ offset: true })
           .describe('Inclusive start of the date range as an ISO-8601 timestamp.'),
@@ -662,7 +667,7 @@ export const registerRssMonsterTools = (server, userId) => {
           const dateColumn = applyArticleDateRange(whereClause, { from, to, dateBasis });
 
           const articles = await Article.findAll({
-            attributes: articleAttributesForDetail(page.detail),
+            attributes: articleAttributesForDetail(page.detail, dateColumn),
             include: ARTICLE_LIST_INCLUDE,
             where: whereClause,
             order: [[dateColumn, "DESC"], ["id", "DESC"]],
@@ -695,21 +700,7 @@ export const registerRssMonsterTools = (server, userId) => {
     // Tool: 6. articles_by_feed_id
     server.tool(
       "articles_by_feed_id",
-      `
-      Compatibility tool. Prefer search_articles for new requests, especially combined filters.
-      Retrieves all articles associated with a specific feed, identified by its feedId.
-      The agent should summarize each article returned in the results
-      (e.g., a 2–3 sentence summary based on title and content).
-
-      Note: If the agent does not know the feedId, it must first call the "feeds" tool
-      to retrieve a list of all available feeds along with their corresponding feedIds.
-
-      Set status to "read" or "unread" only when the user explicitly requests that filter.
-      Otherwise use "all" (the default) to return both read and unread articles.
-
-      You may optionally provide an ISO-8601 from and/or to date range. Dates use publishedAt
-      by default; set dateBasis only for explicit added, modified, or read-time requests.
-      `,
+      'Compatibility tool. Prefer search_articles. List articles in one feed with optional status and date filters.',
       {
         feedId: positiveId('The feed ID to fetch articles for.'),
 
@@ -722,7 +713,7 @@ export const registerRssMonsterTools = (server, userId) => {
         console.log('[MCP Tool Called] articles_by_feed_id - feedId:', feedId, 'status:', status, 'from:', from, 'to:', to, 'dateBasis:', dateBasis);
         try {
           const page = articlePageOptions({ cursor, detail, limit });
-          const feed = await Feed.findOne({ where: { id: feedId, userId: userId }, raw: true });
+          const feed = await Feed.findOne({ attributes: FEED_ATTRIBUTES, where: { id: feedId, userId: userId }, raw: true });
           if (!feed) {
             return makeResult({
               structured: { error: `No feed found with ID ${feedId}.` },
@@ -740,7 +731,7 @@ export const registerRssMonsterTools = (server, userId) => {
           const dateColumn = applyArticleDateRange(whereClause, { from, to, dateBasis });
 
           const articles = await Article.findAll({
-            attributes: articleAttributesForDetail(page.detail),
+            attributes: articleAttributesForDetail(page.detail, dateColumn),
             include: ARTICLE_LIST_INCLUDE,
             where: whereClause,
             order: [[dateColumn, "DESC"], ["id", "DESC"]],
@@ -777,20 +768,7 @@ export const registerRssMonsterTools = (server, userId) => {
     // Tool: 7. saved_articles
     server.tool(
       "saved_articles",
-      `
-      Compatibility tool. Prefer search_articles with saved=true for new requests.
-      Retrieves all articles that are marked as saved (where savedInd = 1).
-      The agent must summarize each article returned in the results (e.g., a 2–3 sentence summary).
-
-      You may optionally provide a feedId:
-      - If "feedId" is provided, only articles from that feed are returned.
-      - If "feedId" is NOT provided, articles from ALL feeds are returned.
-
-      Set status to "read" or "unread" only when the user explicitly requests that filter.
-      Otherwise use "all" (the default) to return both read and unread saved.
-
-      This tool does not expose filtering by savedAt; its date filters use publication time.
-      `,
+      'Compatibility tool. Prefer search_articles. List currently saved articles. Use search_articles with saved=true and dateBasis="saved" for save dates.',
       {
         feedId: positiveId('Optional feed ID. If omitted, articles from all feeds are included.')
           .optional(),
@@ -844,17 +822,7 @@ export const registerRssMonsterTools = (server, userId) => {
     // Tool: 8. hot_articles
     server.tool(
       "hot_articles",
-      `
-      Compatibility tool. Prefer search_articles with hot=true for new requests.
-      Retrieves all hot articles. Hot articles are determined by a hotlink cache,
-      which provides a list of URLs that should be considered hot.
-      Results are sorted by the 'publishedAt' field in the requested order.
-
-      Set status to "read" or "unread" only when the user explicitly requests that filter.
-      Otherwise use "all" (the default) to return both read and unread articles.
-
-      The agent must summarize each article returned.
-      `,
+      'Compatibility tool. Prefer search_articles. List articles marked hot (hotInd=1) in publication order.',
       {
         sort: z.enum(["ASC", "DESC"])
           .default("DESC")
@@ -921,12 +889,13 @@ export const registerRssMonsterTools = (server, userId) => {
         console.log('[MCP Tool Called] feeds_by_category_id - categoryId:', categoryId);
         try {
           const feeds = await Feed.findAll({
+            attributes: FEED_ATTRIBUTES,
             where: { categoryId, userId: userId },
             order: [["feedName", "ASC"]],
             raw: true
           });
 
-          console.log("Fetched feeds:", feeds);
+          console.log("Fetched feeds:", feeds.length);
 
           return makeResult({ structured: { feeds } });
         } catch (err) {
@@ -1005,18 +974,7 @@ export const registerRssMonsterTools = (server, userId) => {
       async () => {
         console.log('[MCP Tool Called] popular_tags');
         try {
-          const popularTags = await Tag.findAll({
-            where: { userId: userId },
-            attributes: [
-              'name',
-              [fn('COUNT', col('name')), 'count']
-            ],
-            group: ['name'],
-            order: [[literal('count'), 'DESC'], ['name', 'ASC']],
-            limit: 10,
-            raw: true
-          });
-
+          const popularTags = await visibleTagCounts(userId);
           return makeResult({ structured: { popularTags } });
         } catch (err) {
           console.error('Error fetching popular tags:', err);
@@ -1028,11 +986,7 @@ export const registerRssMonsterTools = (server, userId) => {
     // Tool: 13. articles_by_tag
     server.tool(
       "articles_by_tag",
-      `
-      Compatibility tool. Prefer search_articles with tags for new requests.
-      Retrieves all articles that have a specified tag (exact match on tag name).
-      The agent should summarize each returned article (2–3 sentences) based on title and content.
-      `,
+      'Compatibility tool. Prefer search_articles. List articles for one exact tag.',
       {
         tag: z.string().describe("The tag name to filter articles by (case-sensitive match)."),
         ...ARTICLE_PAGINATION_FIELDS
@@ -1085,19 +1039,7 @@ export const registerRssMonsterTools = (server, userId) => {
       async ({ keyword }) => {
         console.log('[MCP Tool Called] search_tag_by_keyword - keyword:', keyword);
         try {
-          const pattern = `%${keyword}%`;
-          const matches = await Tag.findAll({
-            where: { userId: userId, name: { [Op.iLike]: pattern } },
-            attributes: [
-              'name',
-              [fn('COUNT', col('name')), 'count']
-            ],
-            group: ['name'],
-            order: [[literal('count'), 'DESC'], ['name', 'ASC']],
-            limit: 25,
-            raw: true
-          });
-
+          const matches = await visibleTagCounts(userId, { keyword });
           return makeResult({ structured: { keyword, totalMatches: matches.length, tags: matches } });
         } catch (err) {
           console.error('Error searching tags by keyword:', err);
@@ -1109,17 +1051,7 @@ export const registerRssMonsterTools = (server, userId) => {
     // Tool 15: search_opened_original_articles
     server.tool(
       "search_opened_original_articles",
-      `
-      Compatibility tool. Prefer search_articles with openedOriginal=true for new requests.
-      Retrieves all articles that have been openedOriginal by the user (openedOriginalCount > 0).
-      The agent should summarize each returned article (2–3 sentences) based on title and content.
-
-      You may optionally provide a feedId:
-      - If "feedId" is provided, only articles from that feed are returned.
-      - If "feedId" is NOT provided, articles from ALL feeds are returned.
-
-      This tool does not expose filtering by lastOpenedOriginalAt; its date filters use publication time.
-      `,
+      'Compatibility tool. Prefer search_articles. List articles whose originals were opened. Click times are unavailable.',
       {
         feedId: positiveId('Optional feed ID. If omitted, articles from all feeds are included.')
           .optional(),
@@ -1178,32 +1110,11 @@ export const registerRssMonsterTools = (server, userId) => {
       async () => {
         console.log('[MCP Tool Called] tags_opened_original_articles');
         try {
-          // 1) Fetch openedOriginal article IDs for this user
-          const openedOriginal = await Article.findAll({
-            where: { userId: userId, openedOriginalCount: { [Op.gt]: 0 }, ...unfilteredCanonicalArticleWhere() },
-            attributes: ['id'],
-            raw: true
+          const totalOpenedOriginalArticles = await Article.count({
+            where: { userId, openedOriginalCount: { [Op.gt]: 0 }, ...unfilteredCanonicalArticleWhere() }
           });
-
-          const articleIds = openedOriginal.map(r => r.id);
-          if (articleIds.length === 0) {
-            return makeResult({ structured: { totalOpenedOriginalArticles: 0, topTags: [] } });
-          }
-
-          // 2) Aggregate tags for those articles
-          const topTags = await Tag.findAll({
-            where: { userId: userId, articleId: articleIds },
-            attributes: [
-              'name',
-              [fn('COUNT', col('name')), 'count']
-            ],
-            group: ['name'],
-            order: [[literal('count'), 'DESC'], ['name', 'ASC']],
-            limit: 10,
-            raw: true
-          });
-
-          return makeResult({ structured: { totalOpenedOriginalArticles: articleIds.length, topTags } });
+          const topTags = totalOpenedOriginalArticles ? await visibleTagCounts(userId, { openedOriginal: true }) : [];
+          return makeResult({ structured: { totalOpenedOriginalArticles, topTags } });
         } catch (err) {
           console.error('Error fetching openedOriginal tags:', err);
           return makeResult({ structured: { error: 'Failed to fetch openedOriginal tags.' }, error: true });
@@ -1259,6 +1170,8 @@ export const registerRssMonsterTools = (server, userId) => {
             include: [{
               model: Feed,
               as: 'feeds',
+              attributes: FEED_ATTRIBUTES,
+              where: { userId },
               required: false
             }],
             raw: false
@@ -1275,7 +1188,7 @@ export const registerRssMonsterTools = (server, userId) => {
           // Convert to plain object for structured response
           const categoryData = category.toJSON();
 
-          console.log(`Fetched category:`, categoryData);
+          console.log("Fetched category:", categoryData.id);
 
           return makeResult({
             structured: {
@@ -1362,9 +1275,8 @@ export const registerRssMonsterTools = (server, userId) => {
 export const createRssMonsterMcpServer = userId => registerRssMonsterTools(
   new McpServer({
     name: "mcp-rssmonster-server",
-    version: "1.0.0",
-    instructions: RSSMONSTER_MCP_INSTRUCTIONS
-  }),
+    version: "1.0.0"
+  }, { instructions: RSSMONSTER_MCP_INSTRUCTIONS }),
   userId
 );
 

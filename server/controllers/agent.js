@@ -1,7 +1,7 @@
 // server/controllers/agent.js
 import assistant from '../services/ai/capabilities/assistant.js';
 import { createAgentToolToken } from '../services/agent/toolAuthentication.js';
-import sanitizeAgentOutput, { agentOutputToText } from '../utils/sanitizeAgentOutput.js';
+import sanitizeAgentOutput, { agentOutputToText, formatAgentAnswer } from '../utils/sanitizeAgentOutput.js';
 import { createRssMonsterToolRegistry } from '../services/agent/rssMonsterAgentTools.js';
 import { getSafeInferenceErrorDetails } from '../services/ai/errors.js';
 
@@ -52,7 +52,7 @@ const MAX_HISTORY_MESSAGES = 12;
 const MAX_HISTORY_MESSAGE_CHARACTERS = 1200;
 const MAX_HISTORY_CHARACTERS = 8000;
 const HISTORY_FILTER_FIELDS = [
-  'articleIds',
+  'detail',
   'categoryId',
   'categoryIds',
   'openedOriginal',
@@ -96,31 +96,42 @@ const compactChatHistory = (messages, currentUserIndex) => {
   }, []);
 };
 
-const compactToolContext = ({ input = {}, name, result = {} }) => {
+const compactToolContext = ({ input = {}, name, result = {} }, { text, urls }) => {
   const resultData = result?.ok === true ? result.data : result;
   const filters = Object.fromEntries(HISTORY_FILTER_FIELDS
     .filter(field => input[field] !== undefined)
     .map(field => [field, input[field]]));
-  const articleIds = [
-    ...(Array.isArray(resultData?.articles) ? resultData.articles.map(article => article.id) : []),
-    ...(Array.isArray(resultData?.requestedArticleIds) ? resultData.requestedArticleIds : [])
-  ].filter(Number.isInteger);
-
+  const articles = resultData?.articles ?? [];
+  // Compare whole links so a URL ending in /1 cannot match /10.
+  const linked = urls.map(url => articles.find(article => article.url === url)?.id).filter(Number.isInteger);
+  const mentioned = linked.length ? linked : articles
+    .filter(article => article.title && text.includes(article.title))
+    .sort((a, b) => text.indexOf(a.title) - text.indexOf(b.title))
+    .map(article => article.id);
+  const articleIds = [...new Set(mentioned.length ? mentioned : articles.map(article => article.id).filter(Number.isInteger))];
+  const savedArticleIds = articles.filter(article => article.savedInd === 1 && articleIds.includes(article.id))
+    .map(article => article.id);
+  const { limit, nextCursor } = result.pagination ?? {};
   return {
     tool: name,
     ...(Object.keys(filters).length ? { filters } : {}),
-    ...(articleIds.length ? { articleIds: [...new Set(articleIds)].slice(0, 20) } : {})
+    ...(articleIds.length ? { articleIds } : {}),
+    ...(articleIds.length && name === 'search_articles' ? { savedArticleIds } : {}),
+    ...(limit ? { limit, nextCursor } : {})
   };
 };
 
-const semanticHistoryContent = (html, toolContexts) => {
-  const summary = agentOutputToText(html);
-  const context = toolContexts.length
-    ? ` Context: ${JSON.stringify(toolContexts.slice(-5))}`
-    : '';
-  return `${summary}${context}`.slice(0, MAX_HISTORY_MESSAGE_CHARACTERS);
+const semanticHistoryContent = ({ html, urls }, results) => {
+  const text = agentOutputToText(html);
+  // Keep the latest search intact even if the answer fills the history budget.
+  const context = [];
+  for (const result of results.slice(-5).reverse()) {
+    const item = compactToolContext(result, { text, urls });
+    if (JSON.stringify([item, ...context]).length <= 900) context.unshift(item);
+  }
+  const suffix = context.length ? ` Context: ${JSON.stringify(context)}` : '';
+  return text.slice(0, MAX_HISTORY_MESSAGE_CHARACTERS - suffix.length) + suffix;
 };
-
 
 export const postAgent = async (req, res) => {
   const userId = req.userData?.userId;
@@ -129,7 +140,7 @@ export const postAgent = async (req, res) => {
   }
   const requestStartedAt = performance.now();
   const toolDurations = [];
-  const toolContexts = [];
+  const toolResults = [];
   const abortController = new AbortController();
   res.on?.('close', () => {
     if (!res.writableEnded) abortController.abort();
@@ -137,7 +148,7 @@ export const postAgent = async (req, res) => {
   try {
     const toolSetupStartedAt = performance.now();
     const registry = createRssMonsterToolRegistry(userId);
-    const tools = registry.definitions;
+    const tools = registry.chatDefinitions;
     const toolToken = createAgentToolToken(req.userData, tools.map(tool => tool.name));
     const toolSetupMs = elapsedMs(toolSetupStartedAt);
 
@@ -171,13 +182,13 @@ export const postAgent = async (req, res) => {
     let agentSetupMs = 0;
     for await (const event of stream) {
       if (event.type === 'text') {
-        writeSseEvent(res, 'text', { output: sanitizeAgentOutput(event.output) });
+        writeSseEvent(res, 'text', { output: sanitizeAgentOutput(event.output, { streaming: true }) });
       } else if (event.type === 'tool_status') {
         writeSseEvent(res, 'tool_status', { name: event.name, status: event.status });
       } else if (event.type === 'complete') {
         finalOutput = event.finalOutput;
         agentSetupMs = event.agentSetupMs;
-        for (const toolResult of event.toolResults) toolContexts.push(compactToolContext(toolResult));
+        toolResults.push(...event.toolResults);
         for (const timing of event.toolDurations) {
           toolDurations.push(timing);
           logAgentTiming({ phase: 'tool', ...timing });
@@ -206,13 +217,21 @@ export const postAgent = async (req, res) => {
     };
     logAgentTiming(requestTiming);
     writeSseEvent(res, 'timing', requestTiming);
-    finalOutput = sanitizeAgentOutput(finalOutput);
+    const refresh = toolResults.findLast(tool => tool.name === 'crawl');
+    if (refresh?.result?.data?.requiresConfirmation === true) {
+      finalOutput = '<p>Ready to check all active feeds for new articles. Confirm below to start.</p>';
+      writeSseEvent(res, 'confirm_refresh', {});
+    } else if (refresh) {
+      finalOutput = '<p>I can only refresh all active feeds together. I left your feeds unchanged.</p>';
+    }
+    const answer = formatAgentAnswer(finalOutput, toolResults);
     writeSseEvent(res, 'history', {
-      content: semanticHistoryContent(finalOutput, toolContexts)
+      content: semanticHistoryContent(answer, toolResults)
     });
-    writeSseEvent(res, 'complete', { output: finalOutput });
+    writeSseEvent(res, 'complete', { output: answer.html });
     return res.end();
   } catch (err) {
+    if (abortController.signal.aborted) return;
     logAgentTiming({
       phase: 'request_error',
       totalMs: elapsedMs(requestStartedAt)

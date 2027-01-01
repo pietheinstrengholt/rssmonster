@@ -1,3 +1,4 @@
+import { load } from 'cheerio';
 import sanitizeHtml from 'sanitize-html';
 
 // Lists the presentation classes emitted by RSSMonster's MCP article formatter.
@@ -29,7 +30,7 @@ function hardenAgentLink(tagName, attribs) {
 }
 
 // Sanitizes agent-authored HTML before it is returned for client-side rendering.
-function sanitizeAgentOutput(html) {
+function sanitizeAgentOutput(html, { streaming = false } = {}) {
   return sanitizeHtml(String(html || ''), {
     allowedTags: [
       'div',
@@ -69,7 +70,7 @@ function sanitizeAgentOutput(html) {
       'a'
     ],
     allowedAttributes: {
-      a: ['class', 'href', 'target', 'rel'],
+      a: streaming ? [] : ['class', 'href', 'target', 'rel'],
       div: ['class'],
       h5: ['class'],
       span: ['class'],
@@ -87,7 +88,7 @@ function sanitizeAgentOutput(html) {
 
 // Converts rendered assistant HTML into compact plain text for conversational history.
 export function agentOutputToText(html) {
-  return sanitizeHtml(String(html || ''), {
+  return sanitizeHtml(String(html || '').replace(/<\/(?:li|p|div|h[1-6]|td)>|<br\s*\/?>/gi, ' '), {
     allowedTags: [],
     allowedAttributes: {}
   })
@@ -96,3 +97,41 @@ export function agentOutputToText(html) {
 }
 
 export default sanitizeAgentOutput;
+
+// The model sometimes mixes Markdown into HTML. Normalize the small presentation
+// subset used in chat, then constrain links to the current tool results.
+export function formatAgentAnswer(output, results) {
+  const sources = results.flatMap(({ result }) => {
+    const data = result?.data;
+    return data?.articles ?? data?.feeds ?? data?.category?.feeds ?? data?.matches ?? [];
+  }).filter(item => /^https?:\/\//i.test(item.url));
+  const links = new Set(sources.map(item => item.url));
+  const titles = new Map();
+  for (const { title, url } of sources) {
+    if (title) titles.set(title, titles.has(title) && titles.get(title) !== url ? null : url);
+  }
+  const markup = output
+    .replace(/^\s*```(?:html)?\s*|\s*```\s*$/g, '')
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s"<>]+?)\)/g, '<a href="$2">$1</a>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(?:^(?:[-*]|\d+\.)[ \t]+[^\n]+(?:\n|$))+/gm, block => {
+      const tag = /^\d/.test(block) ? 'ol' : 'ul';
+      const items = block.trim().split('\n').map(line => `<li>${line.replace(/^(?:[-*]|\d+\.)\s+/, '')}</li>`);
+      return `<${tag}>${items.join('')}</${tag}>`;
+    });
+  const $ = load(sanitizeAgentOutput(markup), null, false);
+  $('a').each((_, node) => {
+    const anchor = $(node);
+    const href = titles.get(anchor.text().trim()) ?? anchor.attr('href');
+    if (!links.has(href)) anchor.replaceWith(anchor.contents());
+    else anchor.attr('href', href).removeAttr('target');
+  });
+  $('li, strong, p').each((_, node) => {
+    const item = $(node);
+    if (item.closest('a').length || item.find('a').length) return;
+    const href = titles.get(item.text().trim());
+    if (href) item.wrapInner($('<a>').attr('href', href));
+  });
+  const urls = $('a[href]').map((_, node) => $(node).attr('href')).get();
+  return { html: sanitizeAgentOutput($.html()), urls };
+}
