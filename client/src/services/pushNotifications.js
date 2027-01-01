@@ -20,7 +20,7 @@ export const supportsPushNotifications = () =>
   'Notification' in window;
 
 export const getBrowserPushSubscription = async () => {
-  if (!supportsPushNotifications()) return null;
+  if (!supportsPushNotifications() || Notification.permission !== 'granted') return null;
   await waitForPushAccount();
   const registration = await navigator.serviceWorker.ready;
   return registration.pushManager.getSubscription();

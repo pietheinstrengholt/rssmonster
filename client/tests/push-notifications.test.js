@@ -33,7 +33,10 @@ const installPushBrowser = ({ permission = 'default', subscription = null } = {}
   vi.stubGlobal('PushManager', function PushManager() {});
   vi.stubGlobal('Notification', {
     permission,
-    requestPermission: vi.fn().mockResolvedValue('granted')
+    requestPermission: vi.fn(async () => {
+      Notification.permission = 'granted';
+      return Notification.permission;
+    })
   });
   return pushManager;
 };
@@ -91,6 +94,33 @@ describe('push notification subscription lifecycle', () => {
     });
     expect(apiMocks.status).toHaveBeenCalledWith(subscription.endpoint);
     expect(apiMocks.saveSubscription).not.toHaveBeenCalled();
+  });
+
+  it.each(['default', 'denied'])('avoids subscription lookup during sign-in and status checks with %s permission', async permission => {
+    const pushManager = installPushBrowser({ permission });
+    navigator.serviceWorker.getRegistration = async () => ({ pushManager });
+    apiMocks.configuration.mockResolvedValue({ data: { enabled: true, publicKey: 'public-key' } });
+
+    bindPushAccount('reader');
+    await expect(waitForPushAccount()).resolves.toBe('reader');
+    await expect(getPushNotificationState()).resolves.toMatchObject({ subscribed: false, permission });
+    expect(pushManager.getSubscription).not.toHaveBeenCalled();
+    expect(Notification.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('retires an unknown endpoint when permission is granted after sign-in', async () => {
+    const previous = { unsubscribe: vi.fn().mockResolvedValue(true) };
+    const pushManager = installPushBrowser();
+    navigator.serviceWorker.getRegistration = async () => ({ pushManager });
+    bindPushAccount('next');
+    await waitForPushAccount();
+
+    pushManager.getSubscription.mockResolvedValueOnce(previous);
+    const created = { toJSON: () => ({ endpoint: 'https://push.example/next' }) };
+    pushManager.subscribe.mockResolvedValue(created);
+    await expect(subscribeToPushNotifications('AQID')).resolves.toBe(created);
+    expect(previous.unsubscribe).toHaveBeenCalledOnce();
+    expect(apiMocks.saveSubscription).toHaveBeenCalledWith({ ...created.toJSON(), accountKey: 'next' });
   });
 
   it('retires unowned subscriptions on replacement and logout but keeps the same account', async () => {
