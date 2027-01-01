@@ -102,22 +102,6 @@ const removeSortTokens = query => {
   return cleaned || null;
 };
 
-// This function returns the final developing filter value represented by a query.
-const developingFilterFromQuery = query => {
-  const matches = Array.from(
-    String(query ?? '').matchAll(/(?:^|[\s,])developing:(true|false)(?=$|[\s,.;])/gi)
-  );
-  if (matches.length === 0) return null;
-  return matches.at(-1)[1].toLowerCase() === 'true';
-};
-
-// This function forces the presentation required to select an event's developing article.
-const developingSelection = query => (
-  developingFilterFromQuery(query) === true
-    ? { grouping: 'event', includeDevelopingEvents: true }
-    : {}
-);
-
 // This function restricts grouping to the supported event mode.
 const normalizeGrouping = value => {
   const normalized = String(value ?? 'none');
@@ -140,6 +124,7 @@ const initialSelectionState = () => ({
   customDateRange: { start: '', end: '' },
   activeSmartFolderMarkAsReadOnScroll: false,
   ordinaryPresentation: null,
+  beforeDevelopingSearch: null,
   briefingSelectionPeriod: DEFAULT_BRIEFING_SELECTION_PERIOD,
   briefingIncludeOnlyUnreadArticles: false,
   briefingMarkAsReadOnScroll: false,
@@ -291,7 +276,7 @@ export const useSelectionStore = defineStore('selection', {
       const previousGrouping = previous.grouping;
       const previousStatus = previous.status;
       const previousIncludeDevelopingEvents = Boolean(previous.includeDevelopingEvents);
-      const supported = supportedSelection(this.restoreSmartFolderPresentation(selection));
+      const supported = supportedSelection(this.resolveSearchPresentation(selection));
       const includeDevelopingEvents = supported.includeDevelopingEvents != null
         ? Boolean(supported.includeDevelopingEvents)
         : Boolean(previous.includeDevelopingEvents);
@@ -327,7 +312,7 @@ export const useSelectionStore = defineStore('selection', {
       const offline = useOfflineReadingStore();
       if (!offline.account || offline.readOnly || this.currentSelection.smartFolderId !== null) return;
       this.selectionRevision++;
-      this.pendingSelection = readingSelection(this.currentSelection);
+      this.pendingSelection = readingSelection({ ...this.currentSelection, ...this.beforeDevelopingSearch });
       if (this.selectionSaving) return;
       this.selectionSaving = true;
       const sessionId = this.selectionSessionId;
@@ -351,7 +336,7 @@ export const useSelectionStore = defineStore('selection', {
     // This action applies selection and related UI changes as one coherent transition.
     applySelection(selection, { closeChat = true } = {}) {
       const previous = this.currentSelection.smartFolderId === null ? readingSelection(this.currentSelection) : null;
-      selection = this.restoreSmartFolderPresentation(selection);
+      selection = this.resolveSearchPresentation(selection);
       const previousStatus = this.currentSelection.status;
       this.$patch({
         currentSelection: {
@@ -366,13 +351,25 @@ export const useSelectionStore = defineStore('selection', {
       }
     },
 
-    // Leaving a saved expression restores the ordinary presentation captured before entry.
-    restoreSmartFolderPresentation(selection) {
-      if (this.currentSelection.smartFolderId === null || selection.smartFolderId !== null) return selection;
-      const restored = { ...this.ordinaryPresentation, ...selection };
-      this.ordinaryPresentation = null;
-      this.activeSmartFolderMarkAsReadOnScroll = false;
-      return restored;
+    // Restore ordinary choices before applying the next expression's overrides.
+    resolveSearchPresentation(selection) {
+      if (this.currentSelection.smartFolderId !== null && selection.smartFolderId === null) {
+        selection = { ...this.ordinaryPresentation, ...selection };
+        this.ordinaryPresentation = null;
+        this.activeSmartFolderMarkAsReadOnScroll = false;
+      }
+      if (!Object.hasOwn(selection, 'search')) return selection;
+
+      if (this.beforeDevelopingSearch) {
+        selection = { ...this.beforeDevelopingSearch, ...selection };
+        this.beforeDevelopingSearch = null;
+      }
+      if (selection.smartFolderId == null && smartFolderPresentation(selection.search).includeDevelopingEvents) {
+        const { grouping, includeDevelopingEvents } = { ...this.currentSelection, ...selection };
+        this.beforeDevelopingSearch = { grouping, includeDevelopingEvents };
+        return { ...selection, grouping: 'event', includeDevelopingEvents: true };
+      }
+      return selection;
     },
 
     // This action selects an article status and constructs an active Briefing query when required.
@@ -513,8 +510,7 @@ export const useSelectionStore = defineStore('selection', {
         // A manual search leaves Briefing so its server-owned query cannot replace the expression.
         ...(this.currentSelection.status === 'briefing' && String(search ?? '').trim()
           ? { status: 'unread', sort: 'desc', grouping: 'none', includeDevelopingEvents: false }
-          : {}),
-        ...developingSelection(search)
+          : {})
       });
     },
 
@@ -542,7 +538,7 @@ export const useSelectionStore = defineStore('selection', {
     setSmartFolder(smartFolder) {
       if (smartFolder && this.currentSelection.smartFolderId === null) {
         const { sort, grouping, includeDevelopingEvents } = this.currentSelection;
-        this.ordinaryPresentation = { sort, grouping, includeDevelopingEvents };
+        this.ordinaryPresentation = { sort, grouping, includeDevelopingEvents, ...this.beforeDevelopingSearch };
       }
       const search = smartFolder ? completeSmartFolderQuery(smartFolder.query, smartFolder.limitCount) : null;
       this.activeSmartFolderMarkAsReadOnScroll = Boolean(

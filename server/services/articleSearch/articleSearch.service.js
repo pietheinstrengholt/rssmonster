@@ -276,8 +276,7 @@ export const searchArticles = async ({
 
     // Selects the quoted phrase based on whether text mode is exact.
     const quotedPhrase = textMode === 'exact' ? text : null;
-    // Selects the remaining tokens based on whether text mode is terms and text is available.
-    const remainingTokens = textMode === 'terms' && text ? text.split(/\s+/).filter(Boolean) : [];
+    const remainingTokens = textMode === 'terms' ? text.split(/\s+/) : parsedQuery.additionalTerms ?? [];
 
     /**
      * Determine final filter values.
@@ -306,6 +305,8 @@ export const searchArticles = async ({
       : logicalSort;
     debugLog(`\x1b[31mFinal sort value: "${databaseSort}" (logical: ${logicalSort}, smartFolder: ${smartFolderSearch})\x1b[0m`);
 
+    const queryMetadata = { userId, search, tag: tagFilter, sort: logicalSort, date: dateToken };
+
     // Tag: search token (tag:name) overrides query param
     const workingTag = tagFilter !== null ? tagFilter : (tag || "").trim();
     debugLog(`\x1b[31mFinal tag value: "${workingTag}"\x1b[0m`);
@@ -323,15 +324,7 @@ export const searchArticles = async ({
       // Snapshot consumers need the normal response even before a tag has its first match.
       if (taggedArticleIds.length === 0 && !includeSnapshot && !pagination && !funnel) {
         // Builds the empty result assembled while performing search articles.
-        const emptyResult = {
-          query: {
-            userId,
-            search,
-            tag: tagFilter,
-            sort,
-            date: dateToken
-          }
-        };
+        const emptyResult = { query: queryMetadata };
 
         // Selects the result based on whether count only is available.
         return countOnly
@@ -442,14 +435,6 @@ export const searchArticles = async ({
       debugLog(`\x1b[31mFirst-seen age filter applied: firstSeen is null or within the last ${value}${unit}.\x1b[0m`);
     }
 
-    // Builds the query metadata assembled while performing search articles.
-    const queryMetadata = {
-        userId,
-        search,
-        tag: tagFilter,
-        sort,
-        date: dateToken
-    };
     // Coerces the runtime filters required into the representation required while performing search articles.
     const runtimeFiltersRequired = Boolean(qualityFilter || freshnessFilter);
     const needsHighTrustRuntimeSort = prioritizeHighTrust;

@@ -385,6 +385,13 @@ describe('articleSearch.service', () => {
       expect(result.itemIds).not.toContain(articles.recent.id);
     });
 
+    it('requires every free word alongside an exact phrase', async () => {
+      const search = async query => (await searchArticles({ userId: user.id, search: query, status: '%' })).itemIds;
+      expect(await search('rust "memory safety" guide')).toEqual([articles.saved.id]);
+      expect(await search('"memory safety" rust missingword')).toEqual([]);
+      expect(await search('missingword "memory safety"')).toEqual([]);
+    });
+
     it('distinguishes an adjacent quoted phrase from required unquoted terms', async () => {
       const fixtures = await Article.bulkCreate([
         {
@@ -977,6 +984,13 @@ describe('articleSearch.service', () => {
       const recentIdx = result.itemIds.indexOf(articles.recent.id);
       const oldIdx = result.itemIds.indexOf(articles.old.id);
       expect(oldIdx).toBeLessThan(recentIdx);
+    });
+
+    it.each(['asc', 'quality', 'recommended', 'topStories'])('reports the effective %s sort for results and empty tags', async sort => {
+      for (const search of [`sort:${sort}`, `tag:missingtag sort:${sort}`]) {
+        const result = await searchArticles({ userId: user.id, search, sort: 'desc', status: '%' });
+        expect(result.query.sort).toBe(sort);
+      }
     });
 
     it('sorts Quality by combined article quality and feed trust', async () => {

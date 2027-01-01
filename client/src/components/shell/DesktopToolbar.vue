@@ -1007,10 +1007,6 @@ export default {
     selectedViewMode() {
       return this.currentSelection.viewMode;
     },
-    // This function returns the selected article sort order.
-    selectedSort() {
-      return this.currentSelection.sort;
-    },
     // This function builds the configured view, show, and sort dropdowns.
     toolbarDropdowns() {
       // This function filters configured options against the active desktop capabilities.

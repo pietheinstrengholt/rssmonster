@@ -38,8 +38,8 @@ export function smartFolderCountLabel(folder) {
 }
 
 // Resolves the same last-token-wins presentation used by article search.
-export function smartFolderPresentation(query) {
-  const presentation = { sort: 'desc', grouping: 'none', includeDevelopingEvents: false };
+export function smartFolderPresentation(query, defaultSort = 'desc') {
+  const presentation = { sort: defaultSort, grouping: 'none', includeDevelopingEvents: false };
   for (const token of tokenizeSmartFolderQuery(query)) {
     const cleaned = token.replace(/[.,;]+$/, '');
     const sort = cleaned.match(/^sort:(desc|asc|topStories|recommended|quality)$/i);

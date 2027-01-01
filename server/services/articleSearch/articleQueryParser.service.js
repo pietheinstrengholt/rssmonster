@@ -565,6 +565,7 @@ export const parseArticleQuery = ({ search = '', defaultSort = 'desc', strict = 
   return {
     text,
     textMode,
+    ...(textMode === 'exact' && remainingTokens.length ? { additionalTerms: remainingTokens } : {}),
     filters,
     sort,
     limit,

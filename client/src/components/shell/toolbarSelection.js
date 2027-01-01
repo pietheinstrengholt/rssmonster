@@ -1,3 +1,5 @@
+import { smartFolderPresentation } from '../../services/smartFolderPresentation.js';
+
 // Both toolbar layouts consume the same selection and UI stores.
 // Keep search interaction, option visibility and settings labels in the layout.
 export const toolbarSelectionComputed = {
@@ -13,6 +15,10 @@ export const toolbarSelectionComputed = {
   // This function returns the currently active article selection from the store.
   currentSelection() {
     return this.selectionStore.currentSelection;
+  },
+  selectedSort() {
+    const { search, sort } = this.currentSelection;
+    return smartFolderPresentation(search, sort).sort;
   },
   // This function closes open toolbar menus when the active article view changes.
   selectionCloseKey() {

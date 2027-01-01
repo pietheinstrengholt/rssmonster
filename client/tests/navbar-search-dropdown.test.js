@@ -52,10 +52,50 @@ it.each([
   await input.setValue('');
   await vi.advanceTimersByTimeAsync(300);
   expect(store.currentSelection.status).toBe('unread');
-  expect(store.currentSelection.search).toBe('');
+  expect(store.currentSelection).toMatchObject({ search: '', grouping: 'none', includeDevelopingEvents: false });
 
   store.setSelectedStatus('briefing');
   expect(store.currentSelection.search).toBe('briefing:true unread:true @lastweek sort:recommended');
+});
+
+it.each([
+  ['none', false],
+  ['event', false],
+  ['event', true]
+])('restores grouping %s and developing coverage %s after a developing search', (grouping, includeDevelopingEvents) => {
+  mountToolbar();
+  search.mockRestore();
+  const store = useSelectionStore();
+  vi.spyOn(useOverviewStore(), 'fetchTopTags').mockResolvedValue([]);
+  store.setCurrentSelection({ grouping, includeDevelopingEvents });
+  store.setSelectedSearch('developing:true');
+  store.setSelectedSearch('developing:true title:updates');
+  expect(store.currentSelection).toMatchObject({ grouping: 'event', includeDevelopingEvents: true });
+  store.setSelectedSearch('title:updates');
+  expect(store.currentSelection).toMatchObject({ grouping, includeDevelopingEvents });
+  store.setSelectedSearch('developing:true');
+  store.selectCategory(2);
+  expect(store.currentSelection).toMatchObject({ grouping, includeDevelopingEvents });
+});
+
+it('shows the last explicit search sort and restores the ordinary sort on clear', async () => {
+  const input = mountToolbar();
+  search.mockRestore();
+  const store = useSelectionStore();
+  store.setCurrentSelection({ sort: 'asc', AIEnabled: true });
+  const sortLabel = () => wrapper.get('#sortDropdown .toolbar-filter-value').text();
+
+  await input.setValue('news sort:quality sort:topStories');
+  await input.trigger('keydown.enter');
+  expect(sortLabel()).toBe('Top Stories');
+  expect(store.currentSelection.sort).toBe('asc');
+
+  await input.setValue('title:"news sort:quality today"');
+  await vi.advanceTimersByTimeAsync(300);
+  expect(sortLabel()).toBe('Oldest');
+  await input.setValue('');
+  await vi.advanceTimersByTimeAsync(300);
+  expect(sortLabel()).toBe('Oldest');
 });
 
 it('opens on shortcut focus and click; Escape and outside press preserve the query', async () => {

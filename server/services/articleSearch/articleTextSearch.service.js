@@ -48,22 +48,15 @@ export const buildTextSearchWhereClause = ({
     // Handles the case where quoted phrase is available.
     if (quotedPhrase) {
       appendAndCondition(textWhereClause, ciLike('contentText', quotedPhrase));
-    // Handles the case where remaining tokens count exceeds value.
-    } else if (remainingTokens.length > 0) {
+    }
+    if (remainingTokens.length > 0) {
       // Title-filter body terms retain their existing OR semantics.
       appendOrGroup(textWhereClause, remainingTokens.map(token => ciLike('contentText', token)));
     }
-  // Handles the case where quoted phrase is available.
-  } else if (quotedPhrase) {
-    appendOrGroup(textWhereClause, [
-      ciLike('title', quotedPhrase),
-      ciLike('contentText', quotedPhrase)
-    ]);
-  // Handles the case where remaining tokens count exceeds value.
-  } else if (remainingTokens.length > 0) {
-
+  } else {
+    const terms = quotedPhrase ? [quotedPhrase, ...remainingTokens] : remainingTokens;
     // Deterministic predicates preserve the public requirement that every term must occur.
-    for (const token of remainingTokens) {
+    for (const token of terms) {
       appendOrGroup(textWhereClause, [
         ciLike('title', token),
         ciLike('contentText', token)
