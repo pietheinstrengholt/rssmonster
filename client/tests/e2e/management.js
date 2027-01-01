@@ -153,6 +153,36 @@ test('Smart Folder validation, editing and deletion propagate to the peer', asyn
   assert.equal(await peer.locator('.sidebar-scroll').getByText('Windows 11', { exact: true }).count(), 1);
 });
 
+test('Official Sources stays editable after validation and server errors', async t => {
+  const { page } = await session(t);
+  await settings(page, 'Official Sources');
+  const organization = page.getByLabel('Organization 1');
+  const domain = page.getByLabel('Domain 1');
+  await button(page, 'Add Source').click();
+  await domain.fill('example.org');
+  await button(page, 'Save Changes').click();
+  await page.getByText('Enter an organization and domain for each official source.').waitFor();
+  assert.equal(await domain.inputValue(), 'example.org');
+  await organization.fill('Example');
+  await button(page, 'Save Changes').click();
+  await page.getByText('Official sources saved.').waitFor();
+
+  await organization.fill('Edited');
+  await page.route('**/api/setting/official-sources', route => route.fulfill({ status: 503 }), { times: 1 });
+  await button(page, 'Save Changes').click();
+  await page.getByText('Could not save official sources. Please try again.').waitFor();
+  assert.equal(await organization.inputValue(), 'Edited');
+  await button(page, 'Add Source').click();
+  await page.getByLabel('Organization 2').fill('Second');
+  await page.getByLabel('Domain 2').fill('second.example');
+  await button(page, 'Retry').click();
+  await page.getByText('Official sources saved.').waitFor();
+  await page.reload();
+  await settings(page, 'Official Sources');
+  assert.equal(await organization.inputValue(), 'Edited');
+  assert.equal(await page.getByLabel('Domain 2').inputValue(), 'second.example');
+});
+
 test('consecutive Smart Folder edits save without closing Settings', async t => {
   const { page, peer } = await session(t);
   await settings(page, 'Smart Folders');

@@ -67,20 +67,27 @@ describe('official-source administration', () => {
 
   it('shows a load failure without presenting an empty collection', async () => {
     const internalError = new Error('database unavailable');
-    fetchOfficialSources.mockRejectedValue(internalError);
+    fetchOfficialSources.mockRejectedValueOnce(internalError);
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const wrapper = mountOfficialSources();
     await flushPromises();
 
-    expect(wrapper.get('.official-sources-message--error').text())
-      .toBe('Failed to load official sources.');
+    expect(wrapper.get('[role="alert"]').text())
+      .toContain('Failed to load official sources.');
     expect(wrapper.text()).not.toContain('No official sources yet.');
-    expect(wrapper.vm.loading).toBe(false);
+    for (const label of ['Add Source', 'Save Changes']) {
+      expect(wrapper.findAll('button').find(button => button.text() === label).element.disabled).toBe(true);
+    }
     expect(console.error).toHaveBeenCalledWith(
       'Failed to fetch official sources:',
       internalError
     );
+
+    await wrapper.get('[role="alert"] button').trigger('click');
+    await flushPromises();
+    expect(wrapper.text()).toContain('No official sources yet.');
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
   });
 
   it('treats a malformed load response as an empty source collection', async () => {
@@ -196,10 +203,11 @@ describe('official-source administration', () => {
     await wrapper.get('.official-sources-save-button').trigger('click');
     await flushPromises();
 
-    expect(wrapper.get('.official-sources-message--error').text())
-      .toBe('Could not save official sources. Please try again.');
+    expect(wrapper.get('[role="alert"]').text())
+      .toContain('Could not save official sources. Please try again.');
     expect(wrapper.text()).not.toContain(internalError.message);
-    expect(wrapper.vm.sources).toHaveLength(1);
+    expect(wrapper.get('[aria-label="Organization 1"]').element.value).toBe('Example');
+    expect(wrapper.get('[aria-label="Domain 1"]').element.value).toBe('example.org');
     expect(console.error).toHaveBeenCalledWith(
       'Error saving official sources:',
       internalError

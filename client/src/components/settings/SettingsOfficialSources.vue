@@ -19,14 +19,14 @@
           <h3 id="official-sources-list-title">Sources</h3>
           <p>{{ sources.length }} configured domains</p>
         </div>
-        <button type="button" class="app-button settings-add-button" @click="addSource">
+        <button type="button" class="app-button settings-add-button" :disabled="!canEdit" @click="addSource">
           <BootstrapIcon icon="plus-circle-fill" aria-hidden="true" />
           Add Source
         </button>
       </header>
 
       <div v-if="loading" class="official-sources-state settings-state">Loading official sources…</div>
-      <div v-else-if="error" class="official-sources-message official-sources-message--error">{{ error }}</div>
+      <InlineActionError v-else-if="loadError" :message="loadError" @retry="loadOfficialSources" />
       <div v-else-if="sources.length" class="official-sources-table-wrap">
         <table class="official-sources-table">
           <thead>
@@ -83,10 +83,11 @@
       </p>
     </section>
 
+    <InlineActionError v-if="saveError" :message="saveError" :busy="saving" @retry="save" />
     <div v-if="message" class="official-sources-message official-sources-message--success">{{ message }}</div>
 
     <div class="settings-action-footer">
-      <button type="button" class="official-sources-save-button app-button app-button--primary" :disabled="saving" @click="save">
+      <button type="button" class="official-sources-save-button app-button app-button--primary" :disabled="!canEdit" @click="save">
         {{ saving ? 'Saving…' : 'Save Changes' }}
       </button>
     </div>
@@ -217,11 +218,6 @@
   color: var(--settings-success-text);
 }
 
-.official-sources-message--error {
-  background: var(--settings-danger-bg);
-  color: var(--settings-danger-text);
-}
-
 :global(:root[data-theme='dark'] .official-sources-header),
 :global(:root[data-theme='dark'] .official-sources-list) {
   background: var(--bg-modal);
@@ -249,22 +245,30 @@
 
 <script>
 import { fetchOfficialSources, saveOfficialSources } from '../../api/settings';
+import InlineActionError from '../shared/InlineActionError.vue';
 
 export default {
   name: 'SettingsOfficialSources',
+  components: { InlineActionError },
   emits: ['saved'],
   data() {
     return {
       sources: [],
       loading: false,
       saving: false,
-      error: '',
+      loadError: '',
+      saveError: '',
       message: '',
       nextLocalId: 1
     };
   },
   async created() {
     await this.loadOfficialSources();
+  },
+  computed: {
+    canEdit() {
+      return !this.loading && !this.loadError && !this.saving;
+    }
   },
   methods: {
     // This function creates a stable local row object for editing.
@@ -283,7 +287,7 @@ export default {
     // This function retrieves the current official source rows.
     async loadOfficialSources() {
       this.loading = true;
-      this.error = '';
+      this.loadError = '';
 
       try {
         const response = await fetchOfficialSources();
@@ -294,7 +298,7 @@ export default {
         this.sources = officialSources.map(source => this.toEditableSource(source));
       } catch (err) {
         console.error('Failed to fetch official sources:', err);
-        this.error = 'Failed to load official sources.';
+        this.loadError = 'Failed to load official sources.';
       } finally {
         this.loading = false;
       }
@@ -312,7 +316,7 @@ export default {
       this.sources.splice(index, 1);
     },
 
-    // This function keeps only complete rows before overwriting the server list.
+    // Ignore blank rows and let the server validate partially filled rows.
     buildPayload() {
       return this.sources
         .map(source => ({
@@ -325,7 +329,6 @@ export default {
 
     async save() {
       this.saving = true;
-      this.error = '';
       this.message = '';
 
       try {
@@ -335,11 +338,14 @@ export default {
           : [];
 
         this.sources = officialSources.map(source => this.toEditableSource(source));
+        this.saveError = '';
         this.message = 'Official sources saved.';
         this.$emit('saved');
       } catch (err) {
         console.error('Error saving official sources:', err);
-        this.error = 'Could not save official sources. Please try again.';
+        this.saveError = err.response?.status === 400
+          ? 'Enter an organization and domain for each official source.'
+          : 'Could not save official sources. Please try again.';
       } finally {
         this.saving = false;
       }
