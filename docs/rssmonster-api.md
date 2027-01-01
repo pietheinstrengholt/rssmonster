@@ -408,9 +408,9 @@ same JWT bearer authentication. See [Assistant and MCP]({% link assistant.md %})
   endpoints and multipart OPML uploads.
 - Cross-origin API requests may use `GET`, `POST`, `PUT`, `PATCH`, and `DELETE`
   with the `Content-Type` and `Authorization` headers.
-- The default API limit is 600 requests per 15 minutes. Configure it with
-  `API_RATE_LIMIT_WINDOW_MS` and `API_RATE_LIMIT_MAX`; the health endpoint and
-  preflight requests are excluded. MCP has an additional, lower configurable
+- The default general API limit is 10,000 requests per client IP every 15 minutes.
+  Configure it with `API_RATE_LIMIT_WINDOW_MS` and `API_RATE_LIMIT_MAX`. The health
+  endpoint and preflight requests are excluded. MCP has an additional, lower configurable
   limit.
 - Article-list loading (`GET /api/articles`), detail loading (`POST
   /api/articles/details`), read/seen updates (`markasread`, `markallasread`,

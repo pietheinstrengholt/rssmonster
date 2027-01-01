@@ -1,7 +1,7 @@
 import { rateLimit } from 'express-rate-limit';
 
 const DEFAULT_WINDOW_MS = 15 * 60 * 1000;
-const DEFAULT_API_LIMIT = 600;
+const DEFAULT_API_LIMIT = 10_000;
 const DEFAULT_ARTICLE_INTERACTION_LIMIT = 3000;
 const DEFAULT_MCP_LIMIT = 100;
 const DEFAULT_PASSWORD_RESET_WINDOW_MS = 60 * 60 * 1000;

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import request from 'supertest';
 import {
@@ -35,6 +35,20 @@ const createTestApp = ({ apiLimit = 2, mcpLimit = 1, articleInteractionLimit = 4
 };
 
 describe('rate limiting middleware', () => {
+  it('defaults to 10,000 general API requests per IP every 15 minutes', async ({ onTestFinished }) => {
+    vi.stubEnv('API_RATE_LIMIT_MAX', undefined);
+    vi.stubEnv('API_RATE_LIMIT_WINDOW_MS', undefined);
+    onTestFinished(() => vi.unstubAllEnvs());
+    vi.resetModules();
+    const { apiRateLimiter } = await import('../../middleware/rateLimit.js');
+    const app = express();
+    app.get('/api/data', apiRateLimiter, (_req, res) => res.sendStatus(200));
+
+    await request(app).get('/api/data')
+      .expect(200)
+      .expect('RateLimit-Policy', /"api"; q=10000; w=900;/);
+  });
+
   it('limits API requests and returns standard headers', async () => {
     const app = createTestApp();
 
