@@ -2,14 +2,19 @@ import SwiftUI
 
 @main
 struct RSSMonsterApp: App {
+  @StateObject private var offline = OfflineStore()
   @UIApplicationDelegateAdaptor(Notifications.self) private var notifications
 
   var body: some Scene {
-    WindowGroup { ConnectionView().environmentObject(notifications) }
+    WindowGroup { ConnectionView().environmentObject(notifications).environmentObject(offline) }
+      .backgroundTask(.appRefresh(OfflineStore.taskID)) { [offline] in
+        await offline.backgroundRefresh()
+      }
   }
 }
 
 struct ConnectionView: View {
+  @EnvironmentObject private var offline: OfflineStore
   @EnvironmentObject private var notifications: Notifications
   @AppStorage("server") private var server = ""
   @AppStorage("username") private var username = ""
@@ -76,6 +81,7 @@ struct ConnectionView: View {
     do {
       try store.clear()
       if let api {
+        offline.disconnect(purge: !expired)
         notifications.signOut(api)
         api.clearFirstPage()
         try? FileManager.default.removeItem(at: api.offlineURL)

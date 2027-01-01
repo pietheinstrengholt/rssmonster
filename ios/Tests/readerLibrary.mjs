@@ -57,6 +57,16 @@ async function verify(device) {
 
 try {
   for (const device of ['phone', 'pad']) {
+    if (process.argv[3] === 'offline') {
+      const user = await db.User.findOne({ where: { username: 'walk' + run + device } });
+      const row = await db.Article.findOne({ where: { userId: user.id, title: 'Sky notes 001' } });
+      assert.equal(row.status, 'unread');
+      assert.equal(row.savedInd, 0);
+      const receipts = await db.ArticleSyncAction.findAll({ where: { userId: user.id, articleId: row.id } });
+      assert.deepEqual(receipts.map(r => r.kind).sort(), ['set-saved', 'set-saved', 'set-status', 'set-status']);
+      console.log(device, 'verified all four offline actions');
+      continue;
+    }
     if (['verify', 'crawl'].includes(process.argv[3])) {
       await verify(device);
       continue;

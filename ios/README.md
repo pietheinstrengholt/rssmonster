@@ -25,9 +25,15 @@ reload stored results. Category and Feed counts follow Event grouping and the
 developing coverage preference. They do not reflect temporary list filters.
 Swipe right to mark read or unread, or left to save or unsave. The Reader
 toolbar offers the same actions. Opening an Article leaves it unread unless you enable Mark as read on open.
-Changes require a connection. The app applies the confirmed server state and
-refreshes counts. Undo is available for seven seconds for the latest confirmed
+Online, the app applies the confirmed server state and refreshes counts.
+Offline, it queues changes locally until the next successful sync.
+Undo is available for seven seconds for the latest
 read or save action. It reverses only the changes applied by that action.
+
+## 0.5 · Offline & Sync
+
+Choose **Downloads** to read and search on this device. Configure automatic
+downloads in **Settings → Sync & Offline**. See [sync behavior and limits](#offline--sync-05).
 
 ## 0.4 · Reading Experience & Accessibility
 
@@ -183,9 +189,35 @@ The server detects conflicting saves from another device.
 exclude subscriptions and check duplicates. Export to Files or the share sheet.
 Only share OPML with trusted parties because Feed URLs can contain private tokens.
 
-Offline reading
-downloads up to 20 recent Saved Articles on request. Open this read-only
-snapshot from Settings. Images need a connection. iOS may evict the cache.
+## Offline & Sync (0.5)
+
+Use **Settings → Sync & Offline** with an updated server (migration 0011).
+By default the app keeps up to 500 recent Articles from the last 14 days
+plus up to 1,000 Saved Articles. Saved Articles take priority within the
+512 MB default budget for Article payloads and images. Database overhead is
+separate. Adjust the limits and tap **Sync Now** to apply them immediately.
+Wi-Fi downloads only also allows Ethernet and does not block small state updates.
+
+**Downloads** in the Library switches to local reading until **Reconnect**.
+If the network fails, an existing local Library also works automatically.
+Offline counts, searches and bulk actions cover individual downloaded Articles,
+newest first. Recommended, Event grouping and Smart Folders need the server.
+Thumbnails and Feed icons can be cached. External links and embedded web
+resources are not mirrored. The older read-only snapshot of 20 Saved Articles
+remains available under **Sync details → Saved snapshot**.
+
+Each server and account has its own SwiftData store. A saved overview and
+first page can appear before the network responds. On sync the app compares
+IDs and versions from the bounded offline manifest, removes missing entries
+and fetches changed bodies in batches of 20. Automatic sync is throttled for
+five minutes when online with no pending changes. Background refresh requests
+a slot at least 30 minutes ahead. iOS determines if and when it runs.
+
+Read, unread, save and unsave changes persist locally and replay in order with
+stable action IDs. A retry uses the server's current state for acknowledged
+actions. Unavailable Articles are removed and counted in Sync details. Reader
+position uses a fraction of scrollable height, with the newest timestamp winning.
+Explicit sign-out removes local downloads and prompts before discarding pending changes.
 
 ## Simulator test
 
@@ -249,6 +281,14 @@ read, performs Undo, and attaches screenshots to the Xcode test result.
 
 
 ## Device Hub reader journeys
+
+With the disposable setup below, run `bash Tests/run-reader-journeys.sh --offline`
+to check local read and bookmark actions, relaunch, search, Saved and reconciliation
+on both devices. The script verifies all four action receipts per account, including unsave and mark unread, in PostgreSQL.
+It selects offline mode in the UI. To also simulate an outage, pause the disposable
+API after both Ready attachments and restore it after both LocalSearch attachments.
+Use `RSS_TEST_PORT` to override the default loopback port 18762.
+
 
 The native scenarios adapt the [browser suite](../docs/prompt/end-to-end-testing.md),
 [iOS PWA suite](../docs/prompt/ios-pwa-end-to-end-testing.md) and

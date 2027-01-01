@@ -21,7 +21,7 @@ final class BrowsingTests: XCTestCase {
     }
     func tap(_ name: String) {
       let button = app.buttons[name].firstMatch
-      if ["Manage feeds", "Smart Folders", "Offline reading", "Sign out"].contains(name),
+      if ["Manage feeds", "Smart Folders", "Sync & Offline", "Sign out"].contains(name),
         !button.isHittable, app.buttons["Reader appearance"].isHittable
       {
         app.buttons["Reader appearance"].swipeUp()
@@ -98,7 +98,10 @@ final class BrowsingTests: XCTestCase {
       tap("Smart Folders")
       shot("21-Folders")
       back()
-      tap("Offline reading")
+      tap("Sync & Offline")
+      app.switches["Automatic downloads"].firstMatch.swipeUp()
+      if !app.buttons["Saved snapshot"].isHittable { app.staticTexts["Storage"].firstMatch.swipeUp() }
+      tap("Saved snapshot")
       tap("Download Saved")
       XCTAssertTrue(app.buttons["Remove download"].waitForExistence(timeout: 8))
       shot("22-Offline")

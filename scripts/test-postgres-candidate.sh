@@ -48,7 +48,7 @@ if denied=$(DB_DATABASE=rssmonster_candidate npm run db 2>&1) ||
   echo 'Expected migration to fail without CREATE permission on the public schema.' >&2
   exit 1
 fi
-DB_DATABASE=rssmonster_candidate npm run db:status -- --json | grep -F '"applied":0,"pending":10'
+DB_DATABASE=rssmonster_candidate npm run db:status -- --json | grep -F '"applied":0,"pending":11'
 
 RSSMONSTER_TEST_MIGRATIONS=1 npm test -- tests/migrations/postgres.test.js
 npm run db
@@ -100,8 +100,8 @@ SQL
     test "$keys" = "$(psql_upgrade -c 'SELECT "accountKey" FROM users ORDER BY id')"
   )
   echo 'export const sql = "CREATE TABLE forward_probe (id integer PRIMARY KEY)";' > "$fixture/migrations/9999-test-only.mjs"
-  node "$fixture/scripts/databaseStatus.js" --json | grep -F '"applied":10,"pending":1'
+  node "$fixture/scripts/databaseStatus.js" --json | grep -F '"applied":11,"pending":1'
   node "$fixture/scripts/migrateDatabase.js"
   node "$fixture/scripts/migrateDatabase.js"
-  node "$fixture/scripts/databaseStatus.js" --json | grep -F '"applied":11,"pending":0'
+  node "$fixture/scripts/databaseStatus.js" --json | grep -F '"applied":12,"pending":0'
 )

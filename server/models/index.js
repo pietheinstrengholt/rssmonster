@@ -52,6 +52,7 @@ import FeedCrawlResultModel from './feedCrawlResult.js';
 import ProcessingFailureModel from './processingFailure.js';
 import BriefingPreferenceModel from './briefingPreference.js';
 import FeedUrlAliasModel from './feedUrlAlias.js';
+import ReadingPositionModel from './readingPosition.js';
 import ApplePushSubscriptionModel from './applePushSubscription.js';
 import PushSubscriptionModel from './pushSubscription.js';
 import ProcessingJobModel from './processingJob.js';
@@ -92,6 +93,7 @@ const FeedCrawlResult = FeedCrawlResultModel(sequelize);
 const ProcessingFailure = ProcessingFailureModel(sequelize);
 const BriefingPreference = BriefingPreferenceModel(sequelize);
 const FeedUrlAlias = FeedUrlAliasModel(sequelize);
+const ReadingPosition = ReadingPositionModel(sequelize);
 const ApplePushSubscription = ApplePushSubscriptionModel(sequelize);
 const PushSubscription = PushSubscriptionModel(sequelize);
 const ProcessingJob = ProcessingJobModel(sequelize);
@@ -131,6 +133,8 @@ User.hasMany(FeedUrlAlias, {
 });
 FeedUrlAlias.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 
+ReadingPosition.belongsTo(User, { foreignKey: 'userId', onDelete: 'CASCADE' });
+ReadingPosition.belongsTo(Article, { foreignKey: 'articleId', onDelete: 'CASCADE' });
 User.hasMany(ApplePushSubscription, { foreignKey: 'userId', onDelete: 'CASCADE' });
 ApplePushSubscription.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 User.hasMany(PushSubscription, {
@@ -361,6 +365,7 @@ export default {
   ProcessingFailure,
   BriefingPreference,
   FeedUrlAlias,
+  ReadingPosition,
   ApplePushSubscription,
   PushSubscription,
   ProcessingJob,

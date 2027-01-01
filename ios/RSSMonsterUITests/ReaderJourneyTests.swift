@@ -27,7 +27,7 @@ final class ReaderJourneyTests: XCTestCase {
     XCTAssertEqual(app.textFields["Username"].value as? String, username)
     password.tap()
     if pad { _ = app.keyboards.firstMatch.waitForExistence(timeout: 2) }
-    password.typeText("fixture")
+    password.typeText(pad ? "fixture" : "fixture\n")
     tap("Connect", app)
     let decline = app.buttons["Not Now"].firstMatch
     if decline.waitForExistence(timeout: 3) {
@@ -209,8 +209,11 @@ final class ReaderJourneyTests: XCTestCase {
     if scrollSetting.value as? String == "1" {
       scrollSetting.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
     }
-    if !app.buttons["Offline reading"].isHittable { app.buttons["Reader appearance"].swipeUp() }
-    tap("Offline reading", app)
+    if !app.buttons["Sync & Offline"].isHittable { app.buttons["Reader appearance"].swipeUp() }
+    tap("Sync & Offline", app)
+    app.switches["Automatic downloads"].firstMatch.swipeUp()
+    if !app.buttons["Saved snapshot"].isHittable { app.staticTexts["Storage"].firstMatch.swipeUp() }
+    tap("Saved snapshot", app)
     tap("Download Saved", app)
     XCTAssertTrue(first.waitForExistence(timeout: 6))
     capture("Offline")
@@ -314,6 +317,68 @@ final class ReaderJourneyTests: XCTestCase {
       XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 6))
       capture("LandscapeSearch")
     }
+  }
+
+  @MainActor func testOfflineSync() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["RSS_OFFLINE_TEST"] == "1")
+    let app = try start("walk")
+    let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sky notes 001'")).firstMatch
+    tap("Settings", app)
+    if !app.buttons["Sync & Offline"].isHittable { app.buttons["Reader appearance"].swipeUp() }
+    tap("Sync & Offline", app)
+    let complete = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '206 articles'")).firstMatch
+    XCTAssertTrue(complete.waitForExistence(timeout: 30))
+    capture("Ready")
+    app.navigationBars.buttons.firstMatch.tap()
+    tap("Done", app)
+    tap("Downloads", app)
+    XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    first.tap()
+    XCTAssertTrue(app.webViews.staticTexts["Sky notes 001"].waitForExistence(timeout: 5))
+    tap("Save", app)
+    tap("Mark read", app)
+    capture("OfflineEdits")
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(app.buttons["Unsave"].firstMatch.waitForExistence(timeout: 8))
+    XCTAssertTrue(app.buttons["Mark unread"].firstMatch.exists)
+    capture("OfflineRelaunch")
+    back(app)
+    back(app)
+    tap("Search articles", app)
+    let search = app.textFields["Search articles"].firstMatch
+    search.tap()
+    search.typeText("constellations\n")
+    XCTAssertTrue(first.waitForExistence(timeout: 6))
+    capture("LocalSearch")
+    back(app)
+    tap("Saved", app)
+    XCTAssertTrue(first.waitForExistence(timeout: 5))
+    capture("LocalSaved")
+    back(app)
+    tap("Reconnect", app)
+    XCTAssertTrue(app.buttons["Downloads"].firstMatch.waitForExistence(timeout: 12))
+    tap("Saved", app)
+    XCTAssertTrue(first.waitForExistence(timeout: 6))
+    XCTAssertEqual(first.value as? String, "read, saved")
+    capture("Synced")
+    back(app)
+    tap("Downloads", app)
+    XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    first.tap()
+    tap("Unsave", app)
+    tap("Mark unread", app)
+    XCTAssertTrue(app.buttons["Save"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Mark read"].firstMatch.exists)
+    capture("ReversedOffline")
+    back(app)
+    back(app)
+    tap("Reconnect", app)
+    XCTAssertTrue(app.buttons["Downloads"].firstMatch.waitForExistence(timeout: 12))
+    tap("Observatory", app)
+    XCTAssertTrue(first.waitForExistence(timeout: 6))
+    XCTAssertEqual(first.value as? String, "unread")
+    capture("ReversedOnline")
   }
 
   @MainActor func testNotifications() throws {

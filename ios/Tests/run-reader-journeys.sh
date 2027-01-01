@@ -13,6 +13,7 @@ xcodebuild -scheme RSSMonster -derivedDataPath "$out/build" \
 files=("$out"/build/Build/Products/RSSMonster*.xctestrun)
 file=${files[0]}
 plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_READER_RUN -string "$run" "$file"
+plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_TEST_PORT -string "${RSS_TEST_PORT:-18762}" "$file"
 run_device() {
   local name=$1 device=$2
   shift 2
@@ -48,9 +49,14 @@ if [[ ${1:-} == --management ]]; then
   exit 0
 fi
 node Tests/readerLibrary.mjs "$run"
+if [[ ${1:-} == --offline ]]; then
+  plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_OFFLINE_TEST -string 1 "$file"
+  run_pair "" -only-testing:"$suite/testOfflineSync"
+  node Tests/readerLibrary.mjs "$run" offline
+  exit 0
+fi
 if [[ ${1:-} == --notifications ]]; then
   plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_NOTIFICATION_TEST -string 1 "$file"
-  plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_TEST_PORT -string "${RSS_TEST_PORT:-18762}" "$file"
   deliver() {
     local name=$1 device=$2
     for ((i=0; i<120; i++)); do

@@ -3,6 +3,7 @@ import SwiftUI
 struct Library: View {
   let api: API
   let signOut: (Bool) -> Void
+  @EnvironmentObject private var offline: OfflineStore
   @EnvironmentObject private var notifications: Notifications
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var phase
@@ -14,6 +15,7 @@ struct Library: View {
   @State private var overview: Overview?
   @State private var countsGrouped = false
   @State private var returnToRow: Int?
+  @State private var confirmSignOut = false
   @State private var onboardingImport: ManagementStore?
   @State private var selection: Selection?
   @State private var articleID: Int?
@@ -210,12 +212,16 @@ struct Library: View {
       }
     }
     .task {
+      offline.connect(api)
       notifications.connect(api)
+      if let saved = offline.snapshot {
+        overview = offline.local ? offline.localOverview() : saved
+      }
       let previous = UserDefaults.standard.data(forKey: defaultsKey).flatMap {
         try? JSONDecoder().decode(Selection.self, from: $0)
       }
       let last = UserDefaults.standard.integer(forKey: defaultsKey + ".last")
-      let cached = previous.flatMap { api.cachedPage(for: $0) }
+      let cached = offline.local ? nil : previous.flatMap { api.cachedPage(for: $0) }
       if let cached {
         overview = cached.overview
         countsGrouped = cached.style.events
@@ -225,7 +231,15 @@ struct Library: View {
         resumeID = last > 0 ? last : nil
         selection = cached.selection
       }
-      let settings = try? await api.readingSettings()
+      if offline.snapshot != nil && cached == nil && selection == nil {
+        if case .folder = previous {
+          if offline.local { selection = .all }
+        } else {
+          resumeID = last > 0 ? last : nil
+          selection = previous ?? (regular ? .unread : nil)
+        }
+      }
+      let settings = offline.local ? nil : try? await api.readingSettings()
       guard !Task.isCancelled else { return }
       if cached == nil || selection == previous {
         if let settings { intelligent = settings.aiEnabled }
@@ -244,7 +258,7 @@ struct Library: View {
       await loadCounts()
       let stored = UserDefaults.standard.array(forKey: defaultsKey + ".collapsed") as? [Int]
       collapsed = Set(stored ?? overview?.categories.dropFirst().map(\.id) ?? [])
-      if cached == nil, let previous {
+      if cached == nil, selection == nil, let previous {
         resumeID = last > 0 ? last : nil
         if case .folder(let id, _) = previous {
           await loadFolders()
@@ -258,8 +272,22 @@ struct Library: View {
         }
       }
       if regular && selection == nil { selection = .unread }
-      if currentFolder == nil { await loadFolders() }
+      if currentFolder == nil && !offline.local { await loadFolders() }
       openNotification()
+      await offline.sync(automatic: true)
+    }
+    .onChange(of: offline.local) {
+      if offline.local {
+        overview = offline.localOverview()
+        countsGrouped = false
+        if currentFolder != nil { selection = .all }
+      } else {
+        overview = offline.snapshot
+        Task { await loadCounts(); await loadFolders() }
+      }
+    }
+    .onChange(of: offline.revision) {
+      if offline.local { overview = offline.localOverview(); revision += 1 }
     }
     .onChange(of: notifications.openUnread) { openNotification() }
     .task(id: search) {
@@ -280,12 +308,17 @@ struct Library: View {
       arrivals = 0
       rows = []
       previewing = false
-      if let selection, filter.search.isEmpty, !filter.unreadOnly, filter.hours == 0,
+      if !offline.local, let selection, filter.search.isEmpty, !filter.unreadOnly, filter.hours == 0,
         let cached = api.cachedPage(for: selection),
         cached.style == filter.style, cached.quality == filter.quality
       {
         rows = cached.articles
         previewing = true
+      }
+      if !offline.local, rows.isEmpty, let active, filter.search.isEmpty, offline.count > 0,
+        currentFolder == nil, selection != .search {
+        rows = offline.page(active, filter: filter, cursor: nil).articles
+        previewing = !rows.isEmpty
       }
       relatedID = nil
       next = nil
@@ -318,7 +351,7 @@ struct Library: View {
       }
     }
     .onChange(of: phase) {
-      if phase == .background { backgrounded = true }
+      if phase == .background { backgrounded = true; offline.schedule() }
       if phase == .active { notifications.refreshPermissions() }
       if phase == .active && backgrounded {
         backgrounded = false
@@ -372,7 +405,7 @@ struct Library: View {
   }
 
   private var query: Query {
-    Query(selection: selection, scope: scope, filter: filter, revision: revision)
+    Query(selection: selection, scope: scope, filter: filter, revision: revision, local: offline.local)
   }
 
   private struct Query: Hashable {
@@ -380,6 +413,7 @@ struct Library: View {
     let scope: Selection
     let filter: ArticleFilter
     let revision: Int
+    let local: Bool
   }
 
   private var libraryHeader: some View {
@@ -456,7 +490,20 @@ struct Library: View {
         libraryLink(.saved) {
           libraryLabel("Saved", symbol: "bookmark", count: overview.savedCount)
         }
-        if !folders.isEmpty {
+        Button {
+          let entering = !offline.local
+          offline.setManual(entering)
+          if entering { selection = .all }
+        } label: {
+          HStack(spacing: 12) {
+            Image(systemName: offline.local ? "arrow.triangle.2.circlepath" : "arrow.down.circle")
+              .foregroundStyle(.orange).frame(width: 24)
+            Text(offline.local ? "Reconnect" : "Downloads").font(.body.weight(.semibold))
+            Spacer()
+            Text(offline.count.formatted()).font(.subheadline).foregroundStyle(.secondary)
+          }.foregroundStyle(.primary)
+        }.accessibilityLabel(offline.local ? "Reconnect" : "Downloads")
+        if !offline.local && !folders.isEmpty {
           Text("Smart Folders").textCase(.uppercase).tracking(1).font(.footnote.bold())
             .foregroundStyle(.secondary).listRowSeparator(.hidden)
           ForEach(folders) { folder in
@@ -625,6 +672,9 @@ struct Library: View {
           }
         }
         Section {
+          NavigationLink { SyncPreferences(api: api) } label: {
+            Label("Sync & Offline", systemImage: "arrow.triangle.2.circlepath.icloud")
+          }
           NavigationLink {
             NotificationPreferences()
           } label: {
@@ -646,15 +696,13 @@ struct Library: View {
               }.foregroundStyle(Color.primary)
             }
           }
-          NavigationLink {
-            OfflineReading(api: api)
-          } label: {
-            Label("Offline reading", systemImage: "arrow.down.circle")
-          }
         }
         Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-          signOut(false)
+          if offline.pending > 0 { confirmSignOut = true } else { signOut(false) }
         }.disabled(writing)
+          .confirmationDialog("Discard unsynced changes and downloads?", isPresented: $confirmSignOut) {
+            Button("Discard and sign out", role: .destructive) { signOut(false) }
+          }
       }.navigationTitle("Settings")
         .toolbar { Button("Done") { showingSettings = false } }
         .fullScreenCover(item: $manager) { tab in
@@ -744,7 +792,7 @@ struct Library: View {
     let isSearch = selection == .search || localSearch
     return VStack(spacing: 0) {
       if isSearch { searchControls }
-      if intelligent && !choosing && currentFolder == nil && !(isSearch && compactSearch)
+      if !offline.local && intelligent && !choosing && currentFolder == nil && !(isSearch && compactSearch)
         && !textSize.isAccessibilitySize {
         Button {
           showingFilter = true
@@ -761,7 +809,14 @@ struct Library: View {
         }.buttonStyle(.plain).accessibilityLabel("Reading order").accessibilityValue(
           "\(filter.style.order.label), \(filter.style.events ? "Events" : "All articles")")
       }
-      if previewing {
+      if offline.local {
+        HStack {
+          Label("Offline · \(offline.count) downloaded", systemImage: "icloud.slash")
+          Spacer()
+          Text("\(offline.pending) pending")
+        }.font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+          .padding(.horizontal).padding(.vertical, 8).background(.orange.opacity(0.09))
+      } else if previewing {
         if loading {
           ProgressView("Refreshing articles…").controlSize(.small).font(.footnote)
         } else {
@@ -898,7 +953,7 @@ struct Library: View {
       if choosing {
         Button("Done") { endSelection() }
       } else {
-        if currentFolder == nil {
+        if !offline.local && currentFolder == nil {
           Button(
             "Filter & Sort",
             systemImage: filter.unreadOnly
@@ -972,7 +1027,7 @@ struct Library: View {
           NavigationLink(value: row.id) { label }.navigationLinkIndicatorVisibility(.hidden)
         }
       }.accessibilityValue("\(row.status)\(row.savedInd == 1 ? ", saved" : "")")
-      if intelligent, !choosing, let event = row.event, event.articleCount > 1 {
+      if !offline.local, intelligent, !choosing, let event = row.event, event.articleCount > 1 {
         CoverageButton(event: event) { coverage = row }.padding(.leading, 12)
       }
     }
@@ -1120,7 +1175,7 @@ struct Library: View {
     let unread = article.status == "unread"
     return Button(
       unread
-        ? (filter.style.events && (article.event?.articleCount ?? 0) > 1
+        ? (!offline.local && filter.style.events && (article.event?.articleCount ?? 0) > 1
           ? "Mark event read" : "Mark read") : "Mark unread",
       systemImage: unread ? "checkmark.circle" : "circle"
     ) {
@@ -1152,8 +1207,10 @@ struct Library: View {
           .disabled(range == .older && row.publicationDate == nil)
       }
     }.disabled(writing || loading)
-    Button("Delete article", systemImage: "trash", role: .destructive) { deleting = row }
-      .disabled(writing || loading)
+    if !offline.local {
+      Button("Delete article", systemImage: "trash", role: .destructive) { deleting = row }
+        .disabled(writing || loading)
+    }
   }
 
   private func originalButton(_ article: Article, _ url: URL) -> some View {
@@ -1211,8 +1268,9 @@ struct Library: View {
         var ids = range?.targets(in: visible.filter { $0.id != relatedID }, relativeTo: anchor) ?? selected
         var cursor = next
         while let range, range != .above, let token = cursor {
-          let page = try await api.articles(
-            in: active, cursor: token, filter: request.filter, since: since, headlinesOnly: true)
+          let page = offline.local ? offline.page(active, filter: request.filter, cursor: token)
+            : try await api.articles(
+              in: active, cursor: token, filter: request.filter, since: since, headlinesOnly: true)
           guard query == request, snapshot == boundary else { return }
           ids += (range == .below ? ReadRange.all : range).targets(
             in: page.articles, relativeTo: anchor)
@@ -1220,10 +1278,10 @@ struct Library: View {
         }
         var seen = Set<Int>()
         let targets = ids.filter { seen.insert($0).inserted }
-        let grouped = request.filter.style.events
+        let grouped = !offline.local && request.filter.style.events
         let expanded = grouped ? try await api.previewEventRead(targets) : nil
         guard query == request, snapshot == boundary else { return }
-        var context = title ?? "this list"
+        var context = (offline.local ? "Downloads · " : "") + (title ?? "this list")
         if selection == .search {
           context += scope == .saved ? " · Saved" : scope == .unread ? " · Unread" : " · All Feeds"
         }
@@ -1256,9 +1314,21 @@ struct Library: View {
       let grouped = filter.style.events && action == .read(true) && !undoing
       for start in stride(from: 0, to: ids.count, by: 50) {
         let batch = Array(ids[start..<min(start + 50, ids.count)])
-        let result = try await grouped
-          ? api.markRead(batch, expandEvents: confirmed?.expandEvents ?? true)
-          : api.synchronize(action, ids: batch)
+        let keys = batch.map { _ in UUID().uuidString.lowercased() }
+        let result: API.Batch
+        if offline.local {
+          result = try offline.enqueue(action, ids: batch, keys: keys)
+        } else {
+          do {
+            result = try await grouped
+              ? api.markRead(batch, expandEvents: confirmed?.expandEvents ?? true)
+              : api.synchronize(action, ids: batch, actionIDs: keys)
+          } catch {
+            guard offline.unavailable(error) else { throw error }
+            result = try offline.enqueue(action, ids: batch, keys: keys)
+          }
+          try offline.accept(result.states)
+        }
         applied += result.applied
         let states = Dictionary(uniqueKeysWithValues: result.states.map { ($0.id, $0) })
         for i in rows.indices {
@@ -1280,7 +1350,7 @@ struct Library: View {
     await loadCounts()
     savePreview(visible)
     if currentFolder != nil && !automatic { await loadFolders() }
-    if undoing, visible.isEmpty, !Set(ids).isSubset(of: rows.map(\.id)), let active,
+    if !offline.local, undoing, visible.isEmpty, !Set(ids).isSubset(of: rows.map(\.id)), let active,
       selection != .search || !filter.search.isEmpty
     {
       let request = query
@@ -1341,6 +1411,8 @@ struct Library: View {
   }
 
   private func checkForChanges() async {
+    if offline.local { await offline.sync(automatic: true); return }
+    Task { await offline.sync(automatic: true) }
     guard !loading, !writing, !choosing, !userScrolling, undo == nil, pendingRead == nil,
       deleting == nil
     else { return }
@@ -1350,6 +1422,7 @@ struct Library: View {
     do {
       let counts = try await api.overview(filter.style)
       guard id == checkID, request == query, !Task.isCancelled else { return }
+      offline.remember(counts)
       overview = counts
       countsGrouped = request.filter.style.events
       notifications.updateBadge(counts, for: api)
@@ -1386,12 +1459,15 @@ struct Library: View {
         try await reconcile(active, request: request, id: id)
       }
     } catch {
+      if offline.unavailable(error) { return }
       // Transient polling failures should not interrupt reading.
       if case APIError.expired = error { signOut(true) }
     }
   }
 
   private func refresh(showNew: Bool = false) async {
+    if offline.local { await offline.sync(); return }
+    Task { await offline.sync() }
     guard !writing, !loading else { return }
     let request = query
     let id = UUID()
@@ -1456,10 +1532,16 @@ struct Library: View {
   }
 
   private func loadCounts() async {
+    if offline.local {
+      overview = offline.localOverview()
+      countsGrouped = false
+      return
+    }
     do {
       let style = filter.style
       let counts = try await api.overview(style)
       if style == filter.style {
+        offline.remember(counts)
         overview = counts
         countsGrouped = style.events
         notifications.updateBadge(counts, for: api)
@@ -1467,12 +1549,12 @@ struct Library: View {
       updated = Date()
       if title == nil { selection = nil }
     } catch {
-      if !previewing || error is APIError { report(error) }
+      if !offline.unavailable(error) && (!previewing || error is APIError) { report(error) }
     }
   }
 
   private func savePreview(_ articles: [Article]) {
-    guard !Task.isCancelled, let selection, let overview, filter.quality == defaultQuality,
+    guard !offline.local, !Task.isCancelled, let selection, let overview, filter.quality == defaultQuality,
       !previewing, relatedID == nil
     else { return }
     api.cachePage(articles, overview: overview, selection: selection, filter: filter)
@@ -1497,8 +1579,8 @@ struct Library: View {
     loading = true
     defer { if id == loadID && request == query { loading = false } }
     do {
-      let page = try await api.articles(
-        in: selection, cursor: cursor, filter: filter, since: cutoff)
+      let page = offline.local ? offline.page(selection, filter: filter, cursor: cursor)
+        : try await api.articles(in: selection, cursor: cursor, filter: filter, since: cutoff)
       guard !Task.isCancelled, id == loadID, request == query else { return }
       if cursor == nil {
         boundary = page.boundary
@@ -1507,10 +1589,19 @@ struct Library: View {
         rows = page.articles
         savePreview(rows)
         if let last = resumeID {
+          if offline.local {
+            // Let the compact split view present the list before restoring its detail.
+            await Task.yield()
+            guard !Task.isCancelled, id == loadID, request == query else { return }
+          }
           resumeID = nil
           if rows.contains(where: { $0.id == last }) {
             articleID = last
-          } else if let saved = try await api.detail(last), id == loadID, request == query,
+          } else if offline.local, let saved = offline.article(last) {
+            relatedID = last
+            rows.insert(saved, at: 0)
+            articleID = last
+          } else if !offline.local, let saved = try await api.detail(last), id == loadID, request == query,
             articleID == nil
           {
             // Keep the open Article accessible without permanently changing the server order.
@@ -1539,7 +1630,7 @@ struct Library: View {
       await load()
     } catch {
       guard id == loadID, request == query else { return }
-      if !previewing || error is APIError { report(error) }
+      if !offline.unavailable(error) && (!previewing || error is APIError) { report(error) }
     }
   }
 

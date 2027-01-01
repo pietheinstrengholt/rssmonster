@@ -7,13 +7,29 @@ func imageURL(_ address: String?) -> URL? {
   return url
 }
 
+private struct StoredImage<Content: View>: View {
+  let url: URL?
+  @ViewBuilder let content: (AsyncImagePhase) -> Content
+  @EnvironmentObject private var offline: OfflineStore
+
+  var body: some View {
+    if let url, let path = offline.cachedImage(url), let image = UIImage(contentsOfFile: path.path) {
+      content(.success(Image(uiImage: image)))
+    } else if offline.local {
+      content(.failure(URLError(.notConnectedToInternet)))
+    } else {
+      AsyncImage(url: url, content: content)
+    }
+  }
+}
+
 struct FeedIcon: View {
   let address: String?
   let size: CGFloat
   var crop = false
 
   var body: some View {
-    AsyncImage(url: imageURL(address)) { phase in
+    StoredImage(url: imageURL(address)) { phase in
       if let image = phase.image {
         image.resizable().aspectRatio(contentMode: crop ? .fill : .fit)
       } else {
@@ -56,7 +72,7 @@ struct ArticleRow: View {
   @ViewBuilder private var thumbnail: some View {
     if thumbnails, !typeSize.isAccessibilitySize, let url = imageURL(article.imageUrl) {
       let size: CGFloat = featured ? (width == .regular ? 98 : 118) : (compact ? 62 : 82)
-      AsyncImage(url: url) { phase in
+      StoredImage(url: url) { phase in
         if let image = phase.image {
           image.resizable().scaledToFill().frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: featured ? 13 : 9))

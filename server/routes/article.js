@@ -1,4 +1,5 @@
 import express from 'express';
+import { offlineManifest, readingPosition } from '../controllers/offline.js';
 import articleController from '../controllers/article.js';
 import userMiddleware from "../middleware/users.js";
 
@@ -16,6 +17,8 @@ router.post('/:articleId/tags', userMiddleware.isLoggedIn, articleController.art
 router.delete('/:articleId/tags/:tagId', userMiddleware.isLoggedIn, articleController.articleRemoveTag);
 router.post('/markasread/preview', userMiddleware.isLoggedIn, articleController.previewMarkAsRead);
 router.post('/markasread', userMiddleware.isLoggedIn, articleController.markAsRead);
+router.post('/offline', userMiddleware.isLoggedIn, userMiddleware.requireAccountKey, offlineManifest);
+router.post('/position', userMiddleware.isLoggedIn, userMiddleware.requireAccountKey, readingPosition);
 router.post('/sync-actions', userMiddleware.isLoggedIn, userMiddleware.requireAccountKey, articleController.syncActions);
 router.post('/mark-opened-original', userMiddleware.isLoggedIn, articleController.markOpenedOriginal);
 router.post('/mark-opened-original/:articleId', userMiddleware.isLoggedIn, articleController.markOpenedOriginal);

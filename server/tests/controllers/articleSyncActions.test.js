@@ -259,3 +259,42 @@ describe('receipt-backed article synchronization', () => {
     expect(await db.ArticleSyncAction.count({ where: { userId: user.id } })).toBe(0);
   });
 });
+
+describe('offline library and reading progress', () => {
+  const send = (owner, route, body) => request(app).post('/api/articles/' + route)
+    .set('Authorization', 'Bearer ' + owner.token).send({ accountKey: owner.user.accountKey, ...body });
+
+  it('limits visible membership and retains older Saved Articles independently', async () => {
+    const owner = await fixture();
+    const peer = await fixture();
+    const options = { limit: 1, days: 7, saved: true };
+    const props = { userId: owner.user.id, feedId: owner.feed.id, title: 'Archived', savedInd: 1 };
+    const saved = await db.Article.create({ ...props, publishedAt: new Date(0) });
+    await db.Article.create({ ...props, filteredInd: true, publishedAt: new Date() });
+    await send(owner, 'offline', { ...options, limit: 1001 }).expect(400);
+    await send(owner, 'offline', { ...options, accountKey: peer.user.accountKey }).expect(401);
+    const { body } = await send(owner, 'offline', options).expect(200);
+    expect(body.items.map(row => row.id)).toEqual([saved.id, owner.article.id]);
+    expect(body.items[0].updatedAt).toBeTruthy();
+    expect((await send(owner, 'offline', { ...options, saved: false })).body.items).toHaveLength(1);
+    await owner.article.destroy();
+    expect((await send(owner, 'offline', options)).body.items.map(row => row.id)).toEqual([saved.id]);
+  });
+
+  it('isolates positions and rejects stale updates, even when scrolling back', async () => {
+    const owner = await fixture();
+    const peer = await fixture();
+    const articleId = owner.article.id;
+    const write = { articleId, progress: 6300, changedAt: Date.now() - 5000 };
+    await send(peer, 'position', write).expect(404);
+    await send(owner, 'position', { ...write, progress: 10001 }).expect(400);
+    await send(owner, 'position', write).expect(200);
+    await send(peer, 'position', { articleId }).expect(404);
+    const newer = { progress: 1300, changedAt: write.changedAt + 1 };
+    await send(owner, 'position', { articleId, ...newer }).expect(200, newer);
+    await send(owner, 'position', write).expect(200, newer);
+    await send(owner, 'position', { articleId }).expect(200, newer);
+    await owner.article.destroy();
+    expect(await db.ReadingPosition.count({ where: { articleId } })).toBe(0);
+  });
+});

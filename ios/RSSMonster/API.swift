@@ -100,6 +100,7 @@ struct Article: Codable, Identifiable {
   let descriptionHtml: String?
   let contentText: String?
   let descriptionText: String?
+  let author: String?
   let readerPreview: String?
   let bodyDeferred: Bool?
   let url: String?
@@ -128,7 +129,7 @@ enum APIError: LocalizedError {
   }
 }
 
-enum ArticleAction: Equatable {
+enum ArticleAction: Equatable, Codable {
   case read(Bool)
   case save(Bool)
 
@@ -378,6 +379,7 @@ struct API: Codable {
     let states: [State]
     let applied: [Int]
     let rejected: Bool
+    var retry = false
   }
 
   // Older servers have no preview route. Never probe the write endpoint for support.
@@ -407,7 +409,7 @@ struct API: Codable {
   }
 
   // The sync endpoint accepts up to 50 assignments. Only applied changes can be undone.
-  func synchronize(_ action: ArticleAction, ids: [Int]) async throws -> Batch {
+  func synchronize(_ action: ArticleAction, ids: [Int], actionIDs: [String]? = nil) async throws -> Batch {
     struct Response: Decodable {
       struct Receipt: Decodable {
         let actionId: String
@@ -416,7 +418,7 @@ struct API: Codable {
       let results: [Receipt]
       let articles: [State]
     }
-    let keys = ids.map { _ in UUID().uuidString.lowercased() }
+    let keys = actionIDs ?? ids.map { _ in UUID().uuidString.lowercased() }
     let assignments = zip(keys, ids).map { key, id -> [String: Any] in
       var assignment: [String: Any] = ["actionId": key, "articleId": id]
       switch action {
@@ -444,7 +446,39 @@ struct API: Codable {
       }
       if receipt.outcome == "applied" { applied.append(id) }
     }
-    return Batch(states: result.articles, applied: applied, rejected: rejected)
+    return Batch(states: result.articles, applied: applied, rejected: rejected,
+                 retry: result.results.contains { $0.outcome == "retry" } || result.results.count != ids.count)
+  }
+
+  struct Manifest: Decodable {
+    struct Item: Decodable {
+      let id: Int
+      let updatedAt: String
+      let status: String
+      let savedInd: Int
+    }
+    let items: [Item]
+    let moreSaved: Bool
+  }
+
+  func manifest(limit: Int, days: Int, saved: Bool) async throws -> Manifest {
+    try await request(base.appending(path: "articles/offline"), body: [
+      "accountKey": accountKey, "limit": limit, "days": days, "saved": saved,
+    ])
+  }
+
+  struct Position: Codable, Equatable {
+    let progress: Int
+    let changedAt: Int64
+  }
+
+  func position(_ id: Int, update: Position? = nil) async throws -> Position {
+    var body: [String: Any] = ["accountKey": accountKey, "articleId": id]
+    if let update {
+      body["progress"] = update.progress
+      body["changedAt"] = update.changedAt
+    }
+    return try await request(base.appending(path: "articles/position"), body: body)
   }
 
   private func request<T: Decodable>(_ url: URL, body: [String: Any]? = nil) async throws -> T {

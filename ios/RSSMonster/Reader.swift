@@ -17,13 +17,14 @@ extension Article {
   }
 
   func document(
-    size: Double, serif: Bool, paper: Paper, spacing: Double, measure: Double, pad: Bool
+    size: Double, serif: Bool, paper: Paper, spacing: Double, measure: Double, pad: Bool, cached: [String: String]? = nil
   ) -> String {
     let html = [contentHtml, descriptionHtml].compactMap { $0 }.first { !$0.isEmpty }
     let fallback = escaped(text.isEmpty ? "No preview available." : text)
     func picture(_ address: String?, _ kind: String) -> String {
       guard let url = imageURL(address) else { return "" }
-      let src = escaped(url.absoluteString).replacingOccurrences(of: "\"", with: "&quot;")
+      if let cached, cached[url.absoluteString] == nil { return "" }
+      let src = escaped(cached?[url.absoluteString] ?? url.absoluteString).replacingOccurrences(of: "\"", with: "&quot;")
       return "<img class='\(kind)' alt='' src=\"\(src)\">"
     }
     let hero =
@@ -35,6 +36,7 @@ extension Article {
       else { return nil }
       return "http://\(host):\(port)"
     }.joined(separator: " ")
+    let imageSources = cached == nil ? "https: data: " + localImages : "data:"
     let palette =
       switch paper {
       case .system: "color-scheme:light dark"
@@ -46,7 +48,7 @@ extension Article {
       <!doctype html><html><head>
       <meta name="viewport" content="width=device-width,initial-scale=1">
       <meta name="referrer" content="no-referrer">
-      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data: \(localImages); style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src \(imageSources); style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
       <style>
       :root { font: -apple-system-body; \(palette); }
       body { margin:auto; padding: 10px 20px 56px; max-width:\(measure)px; overflow-wrap:anywhere; }
@@ -90,6 +92,7 @@ extension Article {
 
 struct Reader: UIViewRepresentable {
   let article: Article
+  @EnvironmentObject private var offline: OfflineStore
   var positionKey: String?
   @AppStorage("readerSize") private var size = 19.0
   @AppStorage("serif") private var serif = true
@@ -112,13 +115,29 @@ struct Reader: UIViewRepresentable {
       let coordinator = context.coordinator
       let saved = UserDefaults.standard.double(forKey: positionKey)
       if saved > 0 { coordinator.offset = CGPoint(x: 0, y: saved) }
+      let id = article.id
+      let store = offline
+      coordinator.fraction = store.progress(id)
+      if !store.local {
+        Task { @MainActor [weak view, weak coordinator] in
+          await store.exchangePosition(id)
+          guard let view, let coordinator, !coordinator.touched,
+            let progress = store.progress(id), progress != coordinator.fraction else { return }
+          coordinator.fraction = progress
+          if !view.isLoading { coordinator.restore(view) }
+        }
+      }
       coordinator.observation = view.scrollView.observe(\.contentOffset, options: [.new]) {
         [weak coordinator] scroll, _ in
         MainActor.assumeIsolated {
           guard let coordinator else { return }
           guard scroll.isDragging || scroll.isDecelerating else { return }
           coordinator.restoreTask?.cancel()
-          coordinator.remember(scroll.contentOffset.y, key: positionKey)
+          coordinator.touched = true
+          let height = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+          coordinator.remember(scroll.contentOffset.y, key: positionKey) {
+            if height > 0 { store.record(id, progress: $0 / height) }
+          }
         }
       }
     }
@@ -128,9 +147,18 @@ struct Reader: UIViewRepresentable {
   // State-only changes must preserve scroll position.
   func updateUIView(_ view: WKWebView, context: Context) {
     context.coordinator.openURL = openURL
+    if offline.local && context.coordinator.images == nil {
+      var images: [String: String] = [:]
+      for address in [article.feed?.favicon, article.imageUrl] {
+        guard let url = imageURL(address), let path = offline.cachedImage(url),
+          let data = try? Data(contentsOf: path) else { continue }
+        images[url.absoluteString] = "data:image/jpeg;base64," + data.base64EncodedString()
+      }
+      context.coordinator.images = images
+    }
     let document = article.document(
       size: size, serif: serif, paper: paper, spacing: spacing, measure: measure,
-      pad: width == .regular)
+      pad: width == .regular, cached: offline.local ? context.coordinator.images : nil)
     view.isOpaque = false
     view.backgroundColor = UIColor(paper.background)
     guard context.coordinator.document != document else { return }
@@ -146,19 +174,30 @@ struct Reader: UIViewRepresentable {
   final class Coordinator: NSObject, WKNavigationDelegate {
     var openURL: OpenURLAction?
     var document: String?
+    var images: [String: String]?
     var offset: CGPoint?
+    var fraction: Double?
+    var touched = false
     var observation: NSKeyValueObservation?
     var saveTask: Task<Void, Never>?
     var restoreTask: Task<Void, Never>?
-    @MainActor func remember(_ y: CGFloat, key: String) {
+    @MainActor func remember(_ y: CGFloat, key: String, save: @escaping @MainActor (CGFloat) -> Void) {
       saveTask?.cancel()
       saveTask = Task {
         do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
         UserDefaults.standard.set(max(0, y), forKey: key)
+        save(max(0, y))
       }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-      guard let target = offset else { return }
+      restore(webView)
+    }
+    @MainActor func restore(_ webView: WKWebView) {
+      guard offset != nil || fraction != nil else { return }
+      restoreTask?.cancel()
+      let target = offset ?? .zero
+      let ratio = fraction
+      fraction = nil
       offset = nil
       // WebKit can reset its scroll view after didFinish, before the first layout commits.
       restoreTask = Task { @MainActor [weak webView] in
@@ -167,8 +206,9 @@ struct Reader: UIViewRepresentable {
           guard let scroll = webView?.scrollView, !scroll.isDragging else { return }
           let limit =
             scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
-          guard scroll.bounds.height > 0, limit >= target.y || attempt == 19 else { continue }
-          scroll.setContentOffset(CGPoint(x: 0, y: min(target.y, max(0, limit))), animated: false)
+          let y = ratio.map { $0 * max(0, limit) } ?? target.y
+          guard scroll.bounds.height > 0, (limit > 0 && limit >= y) || attempt == 19 else { continue }
+          scroll.setContentOffset(CGPoint(x: 0, y: min(y, max(0, limit))), animated: false)
           return
         }
       }
@@ -224,6 +264,7 @@ struct ArticleLinks: ViewModifier {
 
 // Keep the full body local to the open Reader so list refreshes cannot discard it.
 struct OnlineReader: View {
+  @EnvironmentObject private var offline: OfflineStore
   let api: API
   let article: Article
   let positionKey: String
@@ -236,6 +277,8 @@ struct OnlineReader: View {
       Reader(article: article, positionKey: positionKey)
     } else if let full {
       Reader(article: full, positionKey: positionKey)
+    } else if let cached = offline.article(article.id) {
+      Reader(article: cached, positionKey: positionKey)
     } else if let failure {
       VStack {
         Text(failure)
