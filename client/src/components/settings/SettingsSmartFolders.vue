@@ -522,6 +522,26 @@ export default {
         }
     },
     methods: {
+        // Keep the editable folders and their revision together across cached Settings visits.
+        async refreshFolderSnapshot() {
+            const loaded = await this.overviewStore.fetchSmartFolders();
+            if (loaded === false || !Array.isArray(this.overviewStore.smartFolders)) {
+                throw new Error('Invalid Smart Folders response');
+            }
+            this.revision = this.overviewStore.smartFoldersRevision;
+            this.conflict = false;
+            this.saveError = '';
+            this.cancelSmartFolderConfig();
+            this.smartFolders = this.overviewStore.smartFolders.map((smartFolder, index) => ({
+                localId: smartFolder.id || `local-${index}-${Date.now()}`,
+                id: smartFolder.id,
+                name: smartFolder.name,
+                query: smartFolder.query,
+                limitCount: smartFolder.limitCount || 50,
+                markAsReadOnScroll: effectiveSmartFolderMarkAsReadOnScroll(smartFolder)
+            }));
+            this.savedSmartFolders = JSON.stringify(this.smartFolders);
+        },
         // This function refreshes the store from the server before taking an editable snapshot.
         async fetchSmartFolders() {
             if (this.loading || this.saving) return;
@@ -531,24 +551,7 @@ export default {
             this.loadError = '';
 
             try {
-                const loaded = await this.overviewStore.fetchSmartFolders();
-                if (loaded === false || !Array.isArray(this.overviewStore.smartFolders)) {
-                    throw new Error('Invalid Smart Folders response');
-                }
-
-                this.revision = this.overviewStore.smartFoldersRevision;
-                this.conflict = false;
-                this.saveError = '';
-                this.cancelSmartFolderConfig();
-                this.smartFolders = this.overviewStore.smartFolders.map((smartFolder, index) => ({
-                    localId: smartFolder.id || `local-${index}-${Date.now()}`,
-                    id: smartFolder.id,
-                    name: smartFolder.name,
-                    query: smartFolder.query,
-                    limitCount: smartFolder.limitCount || 50,
-                    markAsReadOnScroll: effectiveSmartFolderMarkAsReadOnScroll(smartFolder)
-                }));
-                this.savedSmartFolders = JSON.stringify(this.smartFolders);
+                await this.refreshFolderSnapshot();
                 this.loaded = true;
             } catch (err) {
                 console.error('Error loading Smart Folders:', err);
@@ -687,13 +690,15 @@ export default {
                             effectiveSmartFolderMarkAsReadOnScroll(smartFolder)
                     }));
                 const saved = await this.overviewStore.saveSmartFolders(filteredSmartFolders, this.revision);
-                this.smartFolders = saved.map(folder => ({ ...folder, localId: folder.id }));
-                this.savedSmartFolders = JSON.stringify(this.smartFolders);
                 try {
-                    await this.overviewStore.fetchSmartFolders();
+                    await this.refreshFolderSnapshot();
                 } catch (refreshError) {
+                    this.smartFolders = saved.map(folder => ({ ...folder, localId: folder.id }));
+                    this.savedSmartFolders = JSON.stringify(this.smartFolders);
+                    this.loaded = false;
+                    this.loadError = 'Smart Folders were saved. Reload them before editing again.';
                     notifyActionError('Smart Folders were saved, but the sidebar couldn’t refresh. Try again.',
-                        refreshError, () => this.overviewStore.fetchSmartFolders());
+                        refreshError, () => this.loadError && this.fetchSmartFolders());
                 }
                 notifyActionSuccess('Smart Folders saved.');
 

@@ -153,6 +153,22 @@ test('Smart Folder validation, editing and deletion propagate to the peer', asyn
   assert.equal(await peer.locator('.sidebar-scroll').getByText('Windows 11', { exact: true }).count(), 1);
 });
 
+test('consecutive Smart Folder edits save without closing Settings', async t => {
+  const { page, peer } = await session(t);
+  await settings(page, 'Smart Folders');
+  const rename = async (original, updated) => {
+    await page.getByRole('article').getByText(original, { exact: true }).click();
+    await page.getByPlaceholder('e.g. Hot AI Articles').fill(updated);
+    await button(page, 'Save and close').click();
+    await peer.locator('.sidebar-scroll').getByText(updated, { exact: true }).waitFor();
+  };
+
+  await rename('Silksong', 'Game coverage');
+  await button(page.getByLabel('Settings navigation'), 'Smart Folders').click();
+  await rename('Windows 11', 'Windows news');
+  assert.equal(await peer.locator('.sidebar-scroll').getByText('Game coverage', { exact: true }).count(), 1);
+});
+
 test('concurrent Smart Folder updates preserve the stale editor draft', async t => {
   const { page, peer } = await session(t);
   for (const tab of [page, peer]) {

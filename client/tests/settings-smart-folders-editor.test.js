@@ -284,6 +284,20 @@ describe('SettingsSmartFolders coordinator', () => {
       'Smart Folders were saved, but the sidebar couldn’t refresh. Try again.',
       expect.any(Error), expect.any(Function)
     );
+
+    await context.save();
+    expect(saveSmartFolders).toHaveBeenCalledOnce();
+
+    context.overviewStore.fetchSmartFolders.mockImplementation(async () => {
+      context.overviewStore.smartFoldersRevision = 'refreshed';
+      context.overviewStore.smartFolders = [saved];
+    });
+    const retry = notifyActionError.mock.calls[0][2];
+    await retry();
+    await context.save();
+    expect(saveSmartFolders).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ id: 42 })], 'refreshed'
+    );
   });
 
   it('blocks invalid editor state and reports persistence failures', async () => {
