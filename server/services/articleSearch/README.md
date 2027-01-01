@@ -577,6 +577,9 @@ Quality. Both are product-level judgments rather than synonyms for recency.
 
 Recommended search loads one plain ranking row per eligible Article. A scoped
 existence check supplies the rule Tag boost even when several rules match.
+When the Quality weight is zero, ordinary Recommended ranking skips the Feed
+join and unused Quality fields. It retains writing quality for affinity ties.
+Quality filters, diagnostics and nonzero Quality weights keep the full inputs.
 Search uses one freshness timestamp for the candidate list and the same decay
 formula as the Article model. Ranking diagnostics reuse the scores used for
 ordering. Article details are loaded separately for the requested page.

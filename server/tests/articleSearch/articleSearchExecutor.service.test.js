@@ -70,6 +70,18 @@ describe('articleSearchExecutor.service', () => {
     mocked.sequelizeWhere.mockClear();
   });
 
+  it('keeps Recommended tie-breakers while avoiding unused Feed and quality inputs', () => {
+    const query = buildQuery({ sortRecommended: true });
+    expect(query.attributes).toContain('qualityScore');
+    expect(query.attributes).not.toContain('toneScore');
+    expect(query.include.map(input => input.as)).toEqual(['event']);
+    for (const options of [{ qualityFilter: { operator: '>=', value: 0.8 } }, { onEligibilityStage: vi.fn() }]) {
+      const full = buildQuery({ sortRecommended: true, ...options });
+      expect(full.attributes).toContain('toneScore');
+      expect(full.include.some(input => input.model.name === 'Feed')).toBe(true);
+    }
+  });
+
   it('loads shared event and Quality inputs for Top Stories without Interest Islands or rule tags', () => {
     const query = buildQuery({ sortTopStories: true });
 

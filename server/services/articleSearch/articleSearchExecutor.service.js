@@ -1,5 +1,6 @@
 // Builds and executes Sequelize article search queries from normalized filters.
 // It keeps database predicate construction separate from higher-level search orchestration.
+import { RECOMMENDED_WEIGHTS } from '../../config/recommended.js';
 import db from '../../models/index.js';
 import { Op } from 'sequelize';
 import { applyBriefingEligibility } from './briefingEligibility.service.js';
@@ -60,11 +61,13 @@ export const buildArticleSearchQuery = ({
   languageFilter,
   onEligibilityStage
 }) => {
-  // Collects the query attributes while building article search query.
-  const queryAttributes = ['id', 'feedId', 'aiAnalysisStatus'];
+  // Affinity tie-breaking still uses writing quality even with zero Quality weight.
+  const leanRecommended = sortRecommended && !RECOMMENDED_WEIGHTS.quality && !qualityFilter
+    && !onEligibilityStage && process.env.NODE_ENV !== 'development';
+  const queryAttributes = ['id', 'feedId', leanRecommended ? 'qualityScore' : 'aiAnalysisStatus'];
 
   // Derives the needs quality required while building article search query.
-  const needsQuality = qualityFilter || sortRecommended || sortTopStories || sortQuality;
+  const needsQuality = qualityFilter || (sortRecommended && !leanRecommended) || sortTopStories || sortQuality;
   // Derives the needs freshness required while building article search query.
   const needsFreshness = freshnessFilter
     || sortRecommended
@@ -116,7 +119,7 @@ export const buildArticleSearchQuery = ({
 
   // Handles the case where sort recommended is available, quality is needed, or feed trust is needed.
   if (sortRecommended || needsQuality || needsFeedTrust) {
-    articleQuery.include = [
+    articleQuery.include = leanRecommended ? [] : [
       {
         model: Feed,
         attributes: sortRecommended ? ['feedTrust'] : ['id', 'feedTrust', 'feedDuplicationRate', 'feedAttentionSampleSize'],

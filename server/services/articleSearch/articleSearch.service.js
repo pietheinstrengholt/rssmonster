@@ -770,22 +770,25 @@ export const searchArticles = async ({
       };
     }
 
-    // Tracks distinct item id set while performing search articles.
-    const itemIdSet = new Set(itemIds.map(id => String(id)));
-    // Filters source values to the entries eligible while performing search articles.
-    const sourceCount = new Set(
-      articles
-        .filter(article => itemIdSet.has(String(articleValue(article, 'id'))))
-        .map(article => articleValue(article, 'feedId'))
-        .filter(feedId => feedId !== null && feedId !== undefined)
-    ).size;
-    const oldestPublishedAt = includeOldestPublishedAt
-      ? articles.reduce((oldest, article) => {
-          if (!itemIdSet.has(String(articleValue(article, 'id')))) return oldest;
-          const publishedAt = articleValue(article, 'publishedAt');
-          return publishedAt && (!oldest || new Date(publishedAt) < new Date(oldest)) ? publishedAt : oldest;
-        }, null)
-      : null;
+    // Limits above only truncate the ordered prefix. Read its metadata in one pass.
+    const sources = new Set();
+    let oldestPublishedAt = null;
+    let highestUnreadArticleId = 0;
+    for (let i = 0; i < itemIds.length; i++) {
+      const article = articles[i];
+      const feedId = articleValue(article, 'feedId');
+      if (feedId != null) sources.add(feedId);
+      if (includeOldestPublishedAt) {
+        const publishedAt = articleValue(article, 'publishedAt');
+        if (publishedAt && (!oldestPublishedAt || new Date(publishedAt) < new Date(oldestPublishedAt))) {
+          oldestPublishedAt = publishedAt;
+        }
+      }
+      if (status === 'unread' && article.status === 'unread') {
+        highestUnreadArticleId = Math.max(highestUnreadArticleId, Number(article.id));
+      }
+    }
+    const sourceCount = sources.size;
 
     // Handles the case where persist settings is available.
     if (persistSettings) {
@@ -822,12 +825,7 @@ export const searchArticles = async ({
         ...(funnel ? { diagnostics: await funnel.finish() } : {}),
         ...(snapshotMaxArticleId !== null ? { snapshot: {
           snapshotMaxArticleId,
-          ...(status === 'unread' ? {
-            highestUnreadArticleId: articles.reduce((max, article) => (
-              itemIdSet.has(String(article.id)) && article.status === 'unread'
-                ? Math.max(max, Number(article.id)) : max
-            ), 0)
-          } : {})
+          ...(status === 'unread' ? { highestUnreadArticleId } : {})
         } } : {})
     };
 };

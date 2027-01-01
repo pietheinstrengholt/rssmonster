@@ -7,17 +7,24 @@ import { createRequestPersonalization } from './requestPersonalization.js';
 const BATCH_SIZE = 200;
 
 // Keep one evidence clock for the job, but retain only one page of evaluations.
-export async function refreshExpiredUnreadInterests(userId, assertLease) {
+export async function refreshExpiredLibraryInterests(userId, assertLease) {
+  // All Feeds includes the read archive. Keep unread work first on a busy worker.
   const personalization = createRequestPersonalization(userId);
+  for (const status of ['unread', 'read']) {
+    await refreshStatus(userId, status, assertLease, personalization);
+  }
+}
+
+async function refreshStatus(userId, status, assertLease, personalization) {
   let afterId = 0;
   for (;;) {
     await assertLease();
     const articles = await db.Article.findAll({
-      where: { userId, status: 'unread', ...unfilteredCanonicalArticleWhere(), id: { [Op.gt]: afterId } },
+      where: { userId, status, ...unfilteredCanonicalArticleWhere(), id: { [Op.gt]: afterId } },
       attributes: ['id', 'interestScoredAt'], order: [['id', 'ASC']], limit: BATCH_SIZE, raw: true
     });
     if (!articles.length) return;
-    await refreshExpiredArticleInterests(userId, articles, personalization.now, personalization, { background: true });
+    await refreshExpiredArticleInterests(userId, articles, personalization.now, personalization, { backgroundStatus: status });
     if (articles.length < BATCH_SIZE) return;
     afterId = articles.at(-1).id;
   }
@@ -26,7 +33,7 @@ export async function refreshExpiredUnreadInterests(userId, assertLease) {
 // Cached scores cannot outlive their supporting Islands. Refresh only evaluations
 // that cross a lifecycle boundary and record them so later reads can reuse them.
 export async function refreshExpiredArticleInterests(userId, articles, now = Date.now(),
-  personalization = createRequestPersonalization(userId, now), { background = false } = {}) {
+  personalization = createRequestPersonalization(userId, now), { backgroundStatus = null } = {}) {
   personalization.assertUser(userId);
   now = personalization.now;
   if (!articles.length) return;
@@ -84,11 +91,11 @@ export async function refreshExpiredArticleInterests(userId, articles, now = Dat
   for (let start = 0; start < stale.length; start += BATCH_SIZE) {
     const batch = stale.slice(start, start + BATCH_SIZE);
     const valuesById = await db.sequelize.transaction({}, async transaction => {
-      const where = { userId, ...unfilteredCanonicalArticleWhere(), ...(background ? { status: 'unread' } : {}) };
+      const where = { userId, ...unfilteredCanonicalArticleWhere(), ...(backgroundStatus ? { status: backgroundStatus } : {}) };
       const rows = await db.Article.findAll({
         where: { ...where, id: batch.map(article => article.id) },
         attributes: ['id', 'interestScore', 'semanticAffinityScore', 'interestScoredAt'],
-        raw: true, transaction, lock: transaction.LOCK.UPDATE, skipLocked: background
+        raw: true, transaction, lock: transaction.LOCK.UPDATE, skipLocked: Boolean(backgroundStatus)
       });
       // Recheck after locking so a competing refresh can spare us the vector transfer.
       const staleIds = rows.filter(row => evaluationTime(row) <= boundary).map(row => row.id);
@@ -113,7 +120,7 @@ export async function refreshExpiredArticleInterests(userId, articles, now = Dat
         }
         // Behavioral contributions decay continuously. Leave even non-winning
         // qualifying signals for the request's own evidence clock.
-        if (background && (result.diagnostics.qualifyingFallbackSignals || result.diagnostics.qualifyingImplicitSignals)) continue;
+        if (backgroundStatus && (result.diagnostics.qualifyingFallbackSignals || result.diagnostics.qualifyingImplicitSignals)) continue;
         const refreshed = evaluationValues(result);
         values.set(String(row.id), refreshed);
         // Never overwrite a newer evaluation, including ambiguous same-second writes.
@@ -133,7 +140,7 @@ export async function refreshExpiredArticleInterests(userId, articles, now = Dat
           transaction
         });
       }
-      if (background) results.clear();
+      if (backgroundStatus) results.clear();
       return values;
     });
     for (const article of batch) {

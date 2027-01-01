@@ -4,10 +4,10 @@ import { enqueueProcessingJob } from './processingJobQueue.js';
 import { unfilteredCanonicalArticleWhere } from '../duplicates/articleDuplicates.js';
 import { scoreArticlesFromIslandsForUser } from '../score/scoreArticlesFromIslands.js';
 import { runIslandCalibrationForUser } from '../islands/runIslandCalibration.js';
-import { refreshExpiredUnreadInterests } from '../recommendations/refreshExpiredArticleInterests.js';
+import { refreshExpiredLibraryInterests } from '../recommendations/refreshExpiredArticleInterests.js';
 
 export const EXPIRED_INTEREST_REFRESH_TYPE = 'expired_interest_refresh';
-export const handleExpiredInterestRefresh = (job, { assertLease }) => refreshExpiredUnreadInterests(job.userId, assertLease);
+export const handleExpiredInterestRefresh = (job, { assertLease }) => refreshExpiredLibraryInterests(job.userId, assertLease);
 
 export const EXPLICIT_FEEDBACK_REFRESH_TYPE = 'explicit_feedback_refresh';
 export const isPersonalizationRefreshType = type => [PERSONALIZATION_REFRESH_TYPE, EXPLICIT_FEEDBACK_REFRESH_TYPE].includes(type);

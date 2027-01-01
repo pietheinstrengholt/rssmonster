@@ -60,7 +60,7 @@ export async function enqueueDuePersonalizationRefreshes({
     if (queued) queuedUserIds.push(candidate.id);
   }
   // Full calibrations take precedence. Spend only unused slots on deadlines
-  // crossed since the last full refresh or successful expiry scan.
+  // crossed since the last scan. Full calibration only covers unread Articles.
   const remaining = batchSize - users.length;
   const expired = remaining ? await enqueueExpiredInterests({ now, cutoff, remaining }) : [];
   return { checkedCount: users.length + expired.length, queuedUserIds: [...queuedUserIds, ...expired] };
@@ -70,20 +70,25 @@ async function enqueueExpiredInterests({ now, cutoff, remaining }) {
   return sequelize.transaction(async transaction => {
     const users = await sequelize.query(`SELECT u.id FROM users u
       LEFT JOIN processing_jobs j ON j."userId" = u.id AND j.type = $type AND j."dedupeKey" = 'current'
-      WHERE u."personalizationRefreshedAt" > $cutoff
+      CROSS JOIN LATERAL (
+        SELECT MAX(deadline) AS latest FROM (
+          SELECT LEAST(i."lastBehaviorAt" + $inactivityMs * INTERVAL '1 millisecond',
+            CASE WHEN i."archivedInd" THEN i."archivedAt" END) AS deadline
+          FROM islands i WHERE i."userId" = u.id
+        ) deadlines WHERE deadline <= $now
+      ) boundary
+      WHERE u."personalizationRefreshedAt" > $cutoff AND u."personalizationRefreshedAt" <= $now
         AND (j.id IS NULL OR j.status = 'succeeded')
         AND NOT EXISTS (SELECT 1 FROM processing_jobs p WHERE p."userId" = u.id
           AND p.type = $full AND p.status <> 'succeeded')
+        AND boundary.latest IS NOT NULL
+        AND (j."startedAt" IS NULL OR j.payload->>'scope' IS DISTINCT FROM 'library' OR boundary.latest > j."startedAt")
         AND EXISTS (
-          SELECT 1 FROM (
-            SELECT LEAST(i."lastBehaviorAt" + $inactivityMs * INTERVAL '1 millisecond',
-              CASE WHEN i."archivedInd" THEN i."archivedAt" END) AS deadline
-            FROM islands i WHERE i."userId" = u.id
-          ) deadlines
-          WHERE deadline > GREATEST(u."personalizationRefreshedAt", j."startedAt") AND deadline <= $now
+          SELECT 1 FROM articles a WHERE a."userId" = u.id
+            AND NOT a."filteredInd" AND a."duplicateOfArticleId" IS NULL
+            AND ((a.status = 'unread' AND boundary.latest > u."personalizationRefreshedAt")
+              OR (a.status = 'read' AND (a."interestScoredAt" IS NULL OR a."interestScoredAt" <= boundary.latest)))
         )
-        AND EXISTS (SELECT 1 FROM articles a WHERE a."userId" = u.id AND a.status = 'unread'
-          AND NOT a."filteredInd" AND a."duplicateOfArticleId" IS NULL)
       ORDER BY u.id LIMIT $remaining FOR UPDATE OF u SKIP LOCKED`, {
       bind: { type: EXPIRED_INTEREST_REFRESH_TYPE, full: PERSONALIZATION_REFRESH_TYPE,
         inactivityMs: ISLAND_INACTIVITY_DAYS * 86400000, cutoff, now, remaining },
@@ -92,7 +97,7 @@ async function enqueueExpiredInterests({ now, cutoff, remaining }) {
     const queued = [];
     for (const { id } of users) {
       const { created, reactivated } = await enqueueProcessingJob({
-        userId: id, type: EXPIRED_INTEREST_REFRESH_TYPE, dedupeKey: 'current', availableAt: now
+        userId: id, type: EXPIRED_INTEREST_REFRESH_TYPE, dedupeKey: 'current', availableAt: now, payload: { scope: 'library' }
       }, { transaction, reactivateTerminal: true });
       if (created || reactivated) queued.push(id);
     }

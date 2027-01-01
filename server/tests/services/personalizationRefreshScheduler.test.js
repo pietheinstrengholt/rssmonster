@@ -7,7 +7,7 @@ import { updateArticleBehavior } from '../../services/articles/updateArticleBeha
 import { claimProcessingJobs } from '../../services/jobs/processingJobQueue.js';
 import { executeClaimedProcessingJob } from '../../services/jobs/processingJobHandlers.js';
 import { ISLAND_INACTIVITY_DAYS } from '../../services/islands/islandDeadline.js';
-import { refreshExpiredArticleInterests, refreshExpiredUnreadInterests } from '../../services/recommendations/refreshExpiredArticleInterests.js';
+import { refreshExpiredArticleInterests, refreshExpiredLibraryInterests } from '../../services/recommendations/refreshExpiredArticleInterests.js';
 
 const DAY = 86400000;
 const start = Date.parse('2026-09-15T12:00:00Z');
@@ -132,6 +132,33 @@ describe('elapsed-time personalization refresh', () => {
     expect(decaying.interestScore).toBeGreaterThan(0);
   });
 
+  it('catches up stale read Articles missed by full calibration and legacy unread scans', async () => {
+    const { user, candidate, island, values } = await fixture();
+    await user.update({ personalizationRefreshedAt: at(-0.2) });
+    await island.update({ archivedInd: true, archivedAt: at(-0.5), lastBehaviorAt: at(-2) });
+    await candidate.update({ status: 'read', articleVector: [0, 1], interestScore: 0.8, interestScoredAt: at(-1) });
+    const read = { ...values, status: 'read', articleVector: [0, 1], interestScore: 0.6 };
+    const filtered = await db.Article.create({ ...read, filteredInd: true });
+    const duplicate = await db.Article.create({ ...read, duplicateOfArticleId: candidate.id });
+    const fresh = await db.Article.create({ ...read, interestScoredAt: at(-0.1) });
+    const other = await fixture();
+    await other.user.update({ personalizationRefreshedAt: at(-0.2) });
+    await other.candidate.update({ status: 'read', interestScore: 0.6 });
+    const old = await db.ProcessingJob.create({
+      userId: user.id, type: 'expired_interest_refresh', dedupeKey: 'current',
+      status: 'succeeded', startedAt: at(-0.1), payload: {}
+    });
+    expect((await enqueueDuePersonalizationRefreshes()).queuedUserIds).toEqual([user.id]);
+    expect((await old.reload()).payload.scope).toBe('library');
+    expect((await execute(user.id)).status).toBe('succeeded');
+    expect((await candidate.reload()).interestScore).toBe(0);
+    expect(candidate.interestScoredAt).toEqual(at(0));
+    for (const untouched of [filtered, duplicate, fresh, other.candidate]) {
+      expect((await untouched.reload()).interestScore).toBe(0.6);
+    }
+    expect((await enqueueDuePersonalizationRefreshes()).queuedUserIds).toEqual([]);
+  });
+
   it('leaves interrupted pages for Recommended and preserves completed pages', async () => {
     const { user, island, candidate, values } = await fixture();
     await island.update({ archivedInd: true, archivedAt: at(-0.1) });
@@ -140,7 +167,7 @@ describe('elapsed-time personalization refresh', () => {
       ...values, title: `Unread ${i}`, status: 'unread', articleVector: [0, 1], interestScore: 0.6
     })));
     const lease = vi.fn().mockResolvedValueOnce().mockRejectedValueOnce(new Error('lease lost'));
-    await expect(refreshExpiredUnreadInterests(user.id, lease)).rejects.toThrow('lease lost');
+    await expect(refreshExpiredLibraryInterests(user.id, lease)).rejects.toThrow('lease lost');
     const first = await candidate.reload();
     const last = await articles.at(-1).reload();
     expect(first.interestScoredAt).toEqual(at(0));
