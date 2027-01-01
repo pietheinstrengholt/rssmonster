@@ -149,7 +149,7 @@ describe('Webhook ingestion and delivery', () => {
       expect(sent.options.headers['X-RSSMonster-Event']).toBe('article.matched');
       expect(sent.options.headers['X-RSSMonster-Delivery']).toBe(String(delivery.id));
       expect(sent.redirects).toBe(0);
-      expect(sent.lifecycle.allowPrivateAddresses).toBe(true);
+      expect(sent.lifecycle.allowPrivateAddresses).not.toBe(true);
       const body = sent.options.body;
       expect(JSON.parse(body)).toMatchObject({ version: 1, event: 'article.matched',
         deliveryId: delivery.id, article: { id: article.id, feed: { id: feed.id, title: 'Example Feed' },
@@ -244,7 +244,7 @@ describe('Webhook ingestion and delivery', () => {
     }
   });
 
-  it('posts to a LAN endpoint and refuses redirects without contacting the target', async () => {
+  it('blocks private destinations without contacting the receiving service', async () => {
     const requests = [];
     const server = createServer(async (req, res) => {
       const body = [];
@@ -261,15 +261,13 @@ describe('Webhook ingestion and delivery', () => {
       const port = server.address().port;
       const webhook = { endpointUrl: `http://127.0.0.1:${port}/hook`, secret: null };
       const payload = { deliveryId: 31, event: 'article.matched' };
-      expect(await sendWebhookRequest({ webhook, payload })).toBe(204);
-      expect(requests[0]).toMatchObject({ method: 'POST' });
-      expect(JSON.parse(requests[0].body)).toEqual(payload);
-      expect(requests[0].headers['x-rssmonster-event']).toBe('article.matched');
-      expect(requests[0].headers).not.toHaveProperty('x-rssmonster-signature');
-      await expect(sendWebhookRequest({
-        webhook: { ...webhook, endpointUrl: `http://127.0.0.1:${port}/redirect` }, payload
-      })).rejects.toMatchObject({ code: 'REDIRECT_LIMIT_EXCEEDED' });
-      expect(requests).toHaveLength(2);
+      for (const endpointUrl of [webhook.endpointUrl, 'http://[::1]/hook',
+        'http://10.0.0.1/hook', 'http://192.168.1.1/hook', 'http://[fc00::1]/hook']) {
+        await expect(sendWebhookRequest({
+          webhook: { ...webhook, endpointUrl }, payload
+        })).rejects.toMatchObject({ code: 'SSRF_BLOCKED' });
+      }
+      expect(requests).toHaveLength(0);
     } finally {
       server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));

@@ -117,8 +117,7 @@ export const sendWebhookRequest = async ({
   const response = await transport(endpointUrl, {
     method: 'POST', headers, body, signal: requestSignal
   }, 0, undefined, undefined, {
-    connectTimeoutMs: timeoutMs,
-    allowPrivateAddresses: true
+    connectTimeoutMs: timeoutMs
   });
   try {
     return response.status;

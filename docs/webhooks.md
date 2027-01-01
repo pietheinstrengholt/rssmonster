@@ -19,6 +19,10 @@ Each webhook belongs to your account and matches articles from your subscription
 2. Select **New webhook** in **Configured webhooks**.
 3. Enter a descriptive **Name** and the receiving service's **Endpoint URL**.
    Use an HTTP or HTTPS URL without embedded credentials.
+   Destinations must be publicly routable by default; loopback, private-network,
+   and link-local addresses are blocked at delivery, including DNS resolutions.
+   Existing private endpoints will stop delivering unless explicitly permitted
+   by the operator's outbound destination policy.
 4. Leave **Enabled** checked to start matching new articles after saving.
 5. Optionally enter a **Signing secret** or select **Generate**. Configure the
    receiver with the same secret to verify deliveries as described below.
@@ -96,6 +100,11 @@ the HMAC-SHA256 digest over the exact request body bytes using that secret.
 the API. Leave the secret field blank when editing to retain it, or enter a new
 value to replace it. Use the same `ENCRYPTION_KEY` for the web and webhook
 worker processes so the worker can decrypt saved secrets.
+
+For a trusted internal integration, the server operator can permit an exact
+hostname/address and port using `RSSMONSTER_INTERNAL_HOST_ALLOWLIST` in the
+webhook worker's environment. Ordinary users cannot configure this policy.
+Redirects remain disabled, and unapproved private destinations are rejected.
 
 Successful `2xx` responses complete a delivery. Timeouts, network failures,
 and HTTP `408`, `425`, `429`, and `5xx` responses are retried with increasing

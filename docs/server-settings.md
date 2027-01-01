@@ -9,8 +9,8 @@ nav_order: 0
 
 **Settings → Server settings** lets administrators configure options that apply
 to everyone on the server. It is the last entry in the Settings sidebar. The
-first registered account becomes an administrator; regular users cannot view or
-change these settings.
+initial administrator is created with the [local setup command]({% link first-login.md %}#initial-administrator);
+regular users cannot view or change these settings.
 
 ![Server settings showing the Account options tab, public registration control, and the five configuration tabs](assets/server-settings.png)
 

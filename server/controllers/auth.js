@@ -17,14 +17,6 @@ import {
 } from '../config/email.js';
 import { requestUserEmailVerification } from '../services/email/emailVerification.js';
 
-// Reports whether another registration won the unique first-admin claim.
-const isBootstrapAdminClaimConflict = error =>
-  error?.name === 'SequelizeUniqueConstraintError' &&
-  (
-    error?.fields?.bootstrapAdminClaim !== undefined ||
-    error?.errors?.some(item => item.path === 'bootstrapAdminClaim')
-  );
-
 const isEmailConflict = error =>
   error?.name === 'SequelizeUniqueConstraintError' &&
   (
@@ -56,33 +48,15 @@ const register = async (req, res, _next) => {
     const feverApiKey = createFeverApiKey(username, password);
     const feverCredentialHash = createFeverCredentialHash(feverApiKey);
     
-    // Check if this is the first user (will be admin)
-    const userCount = await User.count();
-    const isAdminCandidate = userCount === 0;
-    const values = {
+    // Administrator creation requires the operator's local setup command.
+    const user = await User.create({
       username,
       email,
       password: hashedPassword,
       feverCredentialHash,
-      role: isAdminCandidate ? 'admin' : 'user',
-      bootstrapAdminClaim: isAdminCandidate ? true : null
-    };
-
-    // The unique bootstrap claim makes concurrent first-user decisions deterministic.
-    let user;
-    try {
-      user = await User.create(values);
-    } catch (error) {
-      if (!isAdminCandidate || !isBootstrapAdminClaimConflict(error)) {
-        throw error;
-      }
-
-      user = await User.create({
-        ...values,
-        role: 'user',
-        bootstrapAdminClaim: null
-      });
-    }
+      role: 'user',
+      bootstrapAdminClaim: null
+    });
 
     if (email && (await isEmailEnabled())) {
       try {

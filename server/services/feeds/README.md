@@ -446,9 +446,16 @@ include:
 The shared service normalizes inputs, enforces user/category ownership, resolves
 known aliases, prevents duplicate subscriptions, and registers identity evidence
 transactionally. Regular additions perform guarded discovery before creation.
-OPML input has its own 1 MiB document limit and creates selected subscriptions
+OPML input has its own 1 MiB document and 500-feed limit and creates selected subscriptions
 from the declared URL and metadata without requiring the remote feed to be
 available or parseable during import.
+
+OPML previews reserve one job per user before preparation, with sixteen running
+or retained jobs per process. Completed results expire after ten minutes or are
+replaced by the owner's next preview. Expanded metadata and individual results
+are bounded at 8 MiB, and retained results at 32 MiB in total. Running slots stay
+reserved until work settles; a deadline cannot free a slot while requests are
+still active. The preview route applies its own rate limit before upload parsing.
 
 `rediscoverRssUrl.js` itself only produces a suggested replacement URL. It does
 not prove or persist feed identity. The update dialog presents the suggestion as

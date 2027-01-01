@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import db from '../../models/index.js';
+import { resetDatabase } from '../helpers/resetDb.js';
 import {
   createFeverApiKey,
   createFeverCredentialHash
@@ -160,26 +161,19 @@ describe('auth controller', () => {
     expect(duplicate.body).toEqual({ message: 'This email address is already in use.' });
   });
 
-  it('registers a concurrent bootstrap loser as a normal user', async () => {
-    const username = uniqueName('bootstrap-loser');
+  it('never grants administrator access to the first public registration', async () => {
+    await resetDatabase();
+    const username = uniqueName('first-public-user');
     const password = 'correct-password';
-    const originalCreate = User.create.bind(User);
-    const claimConflict = Object.assign(new Error('Bootstrap claim already exists'), {
-      name: 'SequelizeUniqueConstraintError',
-      fields: { bootstrapAdminClaim: true }
-    });
-
-    vi.spyOn(User, 'count').mockResolvedValue(0);
-    vi.spyOn(User, 'create')
-      .mockRejectedValueOnce(claimConflict)
-      .mockImplementation(values => originalCreate(values));
 
     const registerRes = await request(app)
       .post('/api/auth/register')
       .send({
         username,
         password,
-        password_repeat: password
+        password_repeat: password,
+        role: 'admin',
+        bootstrapAdminClaim: true
       });
 
     expect(registerRes.status).toBe(201);

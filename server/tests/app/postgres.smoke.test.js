@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { expect, it, vi } from 'vitest';
 import db from '../../models/index.js';
+import { createInitialAdministrator } from '../../services/auth/bootstrap.js';
 import { prepareOpmlSubscriptions, buildOpmlPreview } from '../../services/feeds/opmlImport.js';
 import { parseFeedSource } from '../../services/feeds/feedsmith/parseFeed.js';
 import { claimProcessingJobs, completeProcessingJob, enqueueProcessingJob } from '../../services/jobs/processingJobQueue.js';
@@ -23,8 +24,9 @@ it.runIf(process.env.RSSMONSTER_TEST_MIGRATIONS === '1')('keeps subscriptions, r
     return { user, auth: 'Bearer ' + login.body.token };
   };
   expect(await db.User.count()).toBe(0);
+  await createInitialAdministrator({ username: 'owner', password: randomUUID() });
   const { user, auth } = await register('first-reader');
-  expect(user.role).toBe('admin');
+  expect(user.role).toBe('user');
   const userId = user.id;
   const content = Buffer.from('<opml version="2.0"><body><outline text="News"><outline type="rss" text="Daily" xmlUrl="https://example.org/daily.xml"/></outline></body></opml>');
   const preview = buildOpmlPreview(await prepareOpmlSubscriptions({ userId, content }));

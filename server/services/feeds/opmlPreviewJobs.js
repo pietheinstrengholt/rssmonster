@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import {
   OPML_PREVIEW_TIMEOUT_MS,
+  OPML_PREVIEW_JSON_MAX_BYTES,
+  OpmlImportError,
   buildOpmlPreview,
   markOpmlConnectionStatus,
   prepareOpmlSubscriptions
 } from './opmlImport.js';
 
 export const OPML_PREVIEW_RESULT_TTL_MS = 10 * 60 * 1000;
-const OPML_PREVIEW_MAX_AGE_MS = OPML_PREVIEW_TIMEOUT_MS + 60 * 1000;
+export const OPML_PREVIEW_MAX_JOBS = 16;
+export const OPML_PREVIEW_MAX_RETAINED_BYTES = 32 * 1024 * 1024;
 const jobs = new Map();
 
 const schedule = (callback, delayMs) => {
@@ -30,6 +33,17 @@ const jobSnapshot = job => ({
 });
 
 const finishJob = (job, updates) => {
+  if (jobs.get(job.id) !== job) return;
+  if (updates.preview) {
+    const previewBytes = Buffer.byteLength(JSON.stringify(updates.preview));
+    const retainedBytes = [...jobs.values()].reduce((sum, item) => sum + (item.previewBytes || 0), 0);
+    if (previewBytes > OPML_PREVIEW_JSON_MAX_BYTES ||
+        retainedBytes + previewBytes > OPML_PREVIEW_MAX_RETAINED_BYTES) {
+      updates = { status: 'failed', error: 'OPML preview storage limit reached. Try a smaller file later.' };
+    } else {
+      job.previewBytes = previewBytes;
+    }
+  }
   Object.assign(job, updates);
   clearTimeout(job.cleanupTimer);
   job.cleanupTimer = schedule(() => {
@@ -45,21 +59,41 @@ export const startOpmlPreviewJob = async ({ userId, content }, {
   markConnections = markOpmlConnectionStatus,
   buildPreview = buildOpmlPreview
 } = {}) => {
+  const ownedJob = [...jobs.values()].find(job => job.userId === userId);
+  if (ownedJob?.status === 'running') {
+    throw new OpmlImportError('An OPML preview is already running for this account');
+  }
+  if (ownedJob) {
+    clearTimeout(ownedJob.cleanupTimer);
+    jobs.delete(ownedJob.id);
+  }
+  if (jobs.size >= OPML_PREVIEW_MAX_JOBS) {
+    throw new OpmlImportError('OPML preview capacity reached. Try again later.');
+  }
   const deadlineAt = clock() + OPML_PREVIEW_TIMEOUT_MS;
-  const prepared = await prepare({ userId, content });
-  const subscriptions = prepared.subscriptions;
   const id = idFactory();
   const job = {
     id,
     userId,
     status: 'running',
     checkedFeeds: 0,
-    totalFeeds: connectionCandidates(subscriptions).length,
+    totalFeeds: 0,
     preview: null,
     error: null,
-    cleanupTimer: schedule(() => jobs.delete(id), OPML_PREVIEW_MAX_AGE_MS)
+    cleanupTimer: null
   };
+  // Reserve admission before parsing or database work, including simultaneous requests.
+  // Running slots are released only after work settles, never while requests still run.
   jobs.set(id, job);
+  let prepared;
+  try {
+    prepared = await prepare({ userId, content });
+  } catch (error) {
+    jobs.delete(id);
+    throw error;
+  }
+  const subscriptions = prepared.subscriptions;
+  job.totalFeeds = connectionCandidates(subscriptions).length;
 
   void Promise.resolve()
     .then(async () => {

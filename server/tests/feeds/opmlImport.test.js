@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   OPML_IMPORT_MAX_BYTES,
+  OPML_IMPORT_MAX_FEEDS,
   OPML_PREVIEW_JSON_MAX_BYTES,
   OPML_PREVIEW_TIMEOUT_MS,
   OpmlImportError,
@@ -12,6 +13,19 @@ import {
 } from '../../services/feeds/opmlImport.js';
 
 describe('importOpmlSubscriptions', () => {
+  it('rejects category metadata expansion before connection checks', async () => {
+    const content = Buffer.from(`<opml><body><outline text="${'x'.repeat(250_000)}">${'<outline xmlUrl="https://example.test/feed" />'.repeat(40)}</outline></body></opml>`);
+    expect(content.length).toBeLessThan(OPML_IMPORT_MAX_BYTES);
+    await expect(previewOpmlSubscriptions({ userId: 1, content })).rejects.toThrow('preview is too large');
+  });
+  it('rejects excessive feed counts before database or connection work', async () => {
+    const content = Buffer.from(`<opml><body>${'<outline xmlUrl="https://example.test/feed" />'.repeat(OPML_IMPORT_MAX_FEEDS + 1)}</body></opml>`);
+    await expect(previewOpmlSubscriptions({ userId: 1, content }))
+      .rejects.toThrow(`at most ${OPML_IMPORT_MAX_FEEDS} feeds`);
+    await expect(importOpmlPreview({ userId: 1, preview: {
+      subscriptions: Array(OPML_IMPORT_MAX_FEEDS + 1).fill({ inputUrl: 'https://example.test/feed', selectedForImport: true })
+    } })).rejects.toThrow('Invalid OPML preview');
+  });
   // This operation verifies parameter tampering cannot substitute text or arrays for upload bytes.
   it.each([
     ['string', '<opml><body /></opml>'],

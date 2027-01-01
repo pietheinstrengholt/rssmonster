@@ -40,8 +40,8 @@ statistics, processing jobs, score settings, automation, generated feeds, and
 semantic insights. [Webhooks]({% link webhooks.md %}) are user-owned and use a
 separate delivery worker. **Manage Users** provides administrator-only account management.
 **Server settings** contains server-wide configuration, including SMTP status
-and connection testing. The first registered
-account becomes the administrator. See [First Login]({% link first-login.md %}).
+and connection testing. The operator creates the initial administrator with the
+local setup command. See [First Login]({% link first-login.md %}#initial-administrator).
 
 [Feeds and Categories]({% link feeds-and-categories.md %}) explains per-feed processing,
 retry, and official sources. [Account and Email]({% link account.md %}) covers self-service

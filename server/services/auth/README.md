@@ -1,5 +1,14 @@
 # Authentication
 
+Public registration always creates a regular user, including in an empty database.
+The operator creates the initial administrator with `npm run setup:admin -- <new-username>`
+from `server/`, supplying the password on standard input. This command uses the
+configured database and credentials, refuses existing usernames and installations
+with an administrator or bootstrap claim, and relies on the unique claim to
+serialize concurrent setup. It works with public registration disabled. Existing
+accounts and roles are unchanged; later administrators are managed by an administrator.
+See [first login](../../../docs/first-login.md#initial-administrator) for commands.
+
 Local and OIDC sign-in share `session.js`, including the existing JWT payload,
 expiry, last-login update and email-enrollment response. OIDC never forwards
 provider tokens to the browser or uses provider email to find an account.

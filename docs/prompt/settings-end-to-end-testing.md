@@ -102,8 +102,9 @@ items for new inputs to an Action.
 
 ## 1. Users and baseline
 
-Create the first administrator and register five regular users through the
-supported UI. Check empty states, initial counts, duplicate and invalid names,
+Create the initial administrator with the local `setup:admin` command and
+register five regular users through the supported UI. Check empty states,
+initial counts, duplicate and invalid names,
 email validation, password confirmation, login and account edits. Keep six
 independent sessions. Open every available Settings section, including lazy
 loads. Check that regular users lack administrator controls and see no other

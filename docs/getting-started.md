@@ -135,8 +135,8 @@ includes all four processes and the optional inference service. The production
 ### 1. Log In
 
 Navigate to `http://localhost:8080` (development) or `http://localhost:3000` (production).
-Create your first account if you have not already done so, then log in with
-those credentials. See [First Login]({% link first-login.md %}) for the registration flow
+Create the initial administrator with the local setup command, then log in with
+those credentials. See [First Login]({% link first-login.md %}) for setup and registration
 and the optional development-login configuration.
 
 ### 2. Add Your First Feed

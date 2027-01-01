@@ -17,6 +17,7 @@ const { Category, Feed, FeedUrlAlias } = db;
 
 // Defines the opml import max bytes enforced by this service.
 export const OPML_IMPORT_MAX_BYTES = 1024 * 1024;
+export const OPML_IMPORT_MAX_FEEDS = 500;
 export const OPML_PREVIEW_JSON_MAX_BYTES = OPML_IMPORT_MAX_BYTES * 8;
 export const OPML_PREVIEW_TIMEOUT_MS = 4 * 60 * 1000 + 45 * 1000;
 const OPML_CONNECTION_CONCURRENCY = 4;
@@ -43,27 +44,38 @@ const outlineAttribute = (outline, name) => {
 };
 
 // This function collects feed imports while preserving OPML category nesting.
-const collectFeedImports = (outlines, inheritedCategory = '') =>
-  outlineArray(outlines).flatMap(outline => {
+const collectFeedImports = (outlines, inheritedCategory = '', state = { subscriptions: [], bytes: 0 }) => {
+  for (const outline of outlineArray(outlines)) {
     // Derives the xml url through outline attribute while collecting feed imports.
     const xmlUrl = outlineAttribute(outline, 'xmlUrl');
     // Derives the title required while collecting feed imports.
     const title = outlineAttribute(outline, 'text') ||
       outlineAttribute(outline, 'title');
-    // Returns an empty result when xml url is available.
+    // Bound expanded category metadata as well as the uploaded document.
     if (xmlUrl) {
-      return [{
+      if (state.subscriptions.length >= OPML_IMPORT_MAX_FEEDS) {
+        throw new OpmlImportError(`OPML files may contain at most ${OPML_IMPORT_MAX_FEEDS} feeds`);
+      }
+      const subscription = {
         inputUrl: xmlUrl,
         title: title || undefined,
         description: outlineAttribute(outline, 'description') || undefined,
         categoryName: inheritedCategory || undefined
-      }];
+      };
+      state.bytes += Buffer.byteLength(JSON.stringify(subscription));
+      if (state.bytes > OPML_PREVIEW_JSON_MAX_BYTES) {
+        throw new OpmlImportError('OPML preview is too large');
+      }
+      state.subscriptions.push(subscription);
+      continue;
     }
 
     // Derives the category name required while collecting feed imports.
     const categoryName = title || inheritedCategory;
-    return collectFeedImports(outline?.outline, categoryName);
-  });
+    collectFeedImports(outline?.outline, categoryName, state);
+  }
+  return state.subscriptions;
+};
 
 // This function marks subscriptions already owned or repeated within the OPML file.
 const markSubscriptionState = async ({ userId, subscriptions }) => {
@@ -310,7 +322,7 @@ const previewSubscriptions = preview => {
   if (!preview || typeof preview !== 'object' || !Array.isArray(preview.subscriptions)) {
     throw new OpmlImportError('Invalid OPML preview');
   }
-  if (preview.subscriptions.length === 0) {
+  if (preview.subscriptions.length === 0 || preview.subscriptions.length > OPML_IMPORT_MAX_FEEDS) {
     throw new OpmlImportError('Invalid OPML preview');
   }
 

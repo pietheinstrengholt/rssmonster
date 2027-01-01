@@ -175,8 +175,9 @@ docker compose build rssmonster
 docker compose up -d --wait --pull never --no-build
 ```
 
-Open [http://localhost:3000](http://localhost:3000) and create the administrator
-account before exposing the service. PostgreSQL persists in the project's
+Create the administrator using the [local setup command](docs/first-login.md#initial-administrator),
+then sign in at [http://localhost:3000](http://localhost:3000). Public registration
+creates regular users only. PostgreSQL persists in the project's
 `postgres-data` volume. `docker compose down` preserves the data. Adding `-v`
 deletes the volume. See [Getting Started](docs/getting-started.md) and
 [Backup and Restore](docs/backup-restore.md).

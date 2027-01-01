@@ -582,6 +582,9 @@ from administrator-only server configuration. Roles include `user` and `admin`.
 **Local authentication** uses RSSMonster credentials; **provider sign-in** uses
 OpenID Connect (OIDC). Linking a provider, provisioning an account, email
 verification, password replacement, and deleting an account are separate flows.
+Public registration always creates a regular user. The operator creates the
+initial administrator using the local `setup:admin` command; account order does
+not confer administrator authority.
 
 ### Inference, capabilities, and assistant
 

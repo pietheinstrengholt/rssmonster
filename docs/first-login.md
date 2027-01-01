@@ -25,8 +25,8 @@ installation is available at `http://localhost:3000`.
 4. If email verification is required, follow the link sent to that mailbox.
 5. Return to the sign-in form and enter the credentials you just created.
 
-The first account registered in a new RSSMonster database receives the `admin`
-role. Later registrations create regular user accounts. Each person should
+Public registration always creates regular user accounts. Create the initial
+administrator using the server-side command below. Each person should
 register and use their own credentials so that subscriptions, articles,
 reading state, preferences, and other user data remain scoped correctly.
 
@@ -41,6 +41,37 @@ fall back to. When email is enabled, existing users without a verified address
 complete email enrollment on their next sign-in. See [Account and Email]({% link account.md %})
 for password recovery, address changes, and briefing delivery.
 
+## Initial Administrator
+
+On a new installation, create the administrator from the server host. Public
+registration never grants administrator access, even to the first account.
+Use a new username; this command never promotes or overwrites an existing account.
+Existing installations keep their administrator accounts and need no setup change.
+
+With Docker Compose, run from the project directory in Bash:
+
+```bash
+read -rs -p 'Administrator password: ' admin_password; echo
+printf '%s' "$admin_password" | docker compose exec -T rssmonster npm run setup:admin -- owner
+unset admin_password
+```
+
+For a manual installation, run from `server/` with the usual database and
+authentication environment (including `FEVER_CREDENTIAL_SECRET`):
+
+```bash
+read -rs -p 'Administrator password: ' admin_password; echo
+printf '%s' "$admin_password" | npm run setup:admin -- owner
+unset admin_password
+```
+
+Replace `owner` with your chosen username. The password stays out of command-line
+arguments and shell history. Sign in normally afterward; if email is enabled,
+complete email enrollment. Setup works with `ALLOW_REGISTRATION=false`, and
+refuses to create another initial administrator once an administrator or bootstrap
+claim exists. Keep local authentication enabled until setup and any OIDC linking
+are complete. Use account recovery for an existing administrator.
+
 ## Disable Public Registration
 
 For a private installation, open **Settings → Server settings** as an administrator
@@ -50,12 +81,9 @@ registration removes **Create an account** from the sign-in page and
 rejects direct registration API requests with HTTP 403. Existing users can still
 sign in and recover their passwords as before. Registration is enabled by default.
 
-On a new installation, keep access restricted to a trusted network while you
-leave registration enabled and create the first account using the steps above.
-That account becomes the administrator. Create any other required accounts,
-then disable registration before making the installation more widely accessible.
-There is no first-user exception: if registration is disabled with an empty
-database, no account can be created until you enable it again.
+On a new installation, create the administrator with the local setup command
+above. Public registration may stay disabled throughout setup. Enable it only
+when other people need to create their own accounts.
 
 For a manual installation, add `ALLOW_REGISTRATION=false` to `server/.env` and
 restart the server. For Docker Compose, add the setting to the existing service:

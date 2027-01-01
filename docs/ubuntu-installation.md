@@ -137,8 +137,8 @@ and runs the dedicated crawl, processing and webhook workers. All four processes
 show `online`.
 
 Open [http://localhost:3000](http://localhost:3000) on the Ubuntu machine, or
-your configured domain. Create your first account, then add feeds or import an
-OPML file. The first account becomes the administrator; see
+your configured domain. Create the initial administrator with the local setup
+command, then sign in and add feeds or import an OPML file; see
 [First Login]({% link first-login.md %}).
 
 Inspect startup or crawl errors with:

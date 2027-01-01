@@ -16,7 +16,12 @@ Both actions are available from **Settings → Feeds**.
 ## Import Subscriptions
 
 Choose **Import OPML**, then select an `.opml` or `.xml` file exported by your
-previous RSS reader. The file may be up to 1 MiB.
+previous RSS reader. The file may be up to 1 MiB and contain at most 500 feeds.
+Only one preview may run per account. A completed preview is replaced when you
+start another, and expires after ten minutes. Preview creation is limited to ten
+requests per fifteen minutes per IP. The server admits at most sixteen previews
+across accounts and retains at most 32 MiB of completed previews (8 MiB each).
+If capacity is reached, wait for a preview to finish or expire and retry.
 
 RSSMonster opens the preview dialog immediately. It parses the file, finds its
 categories and subscriptions, compares the feed URLs with your existing
