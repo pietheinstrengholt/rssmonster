@@ -34,6 +34,7 @@ vi.mock('../src/services/actionNotifications.js', () => ({
 // Creates a complete read-state context with observable store reconciliation.
 const createContext = (overrides = {}, overview) => {
   const stores = createFocusedStores({
+    auth: { token: 'active' },
     overview: overview ?? {
       increaseReadCount: vi.fn(),
       decreaseBriefingCount: vi.fn(),

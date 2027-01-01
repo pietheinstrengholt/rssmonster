@@ -223,6 +223,8 @@ export const articleFeedVisibilityMethods = {
   },
 
   async flushReadingTime(newExposures) {
+    // Logout clears the token before the feed unmounts and finalizes reading time.
+    if (this.authStore?.token === null) return;
     if (this.offlineReadingStore?.readOnly || navigator.onLine === false) return;
     const durations = this.persistedVisibleDuration;
     const selection = { ...this.selectionStore.currentSelection };

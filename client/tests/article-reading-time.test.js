@@ -448,6 +448,20 @@ describe('eligible reading time', () => {
     expect(context.markArticleSeen.mock.calls.map(call => call[1])).toEqual([10, 20]);
     expect(context.persistedVisibleDuration.size).toBe(0);
   });
+  it('discards unsaved reading time when logout precedes feed teardown', async () => {
+    context.authStore = { token: 'active' };
+    article(1);
+    refreshAt(0);
+    now = 5000;
+
+    context.authStore.token = null;
+    context.teardownObservers();
+    await context.seenPersistenceQueue;
+
+    expect(context.visibleDuration.get(1)).toBe(5000);
+    expect(context.markArticleSeen).not.toHaveBeenCalled();
+  });
+
   it('removes timers and listeners on unmount', () => {
     context.$nextTick = callback => callback();
     context.observeArticles = vi.fn(); context.observeLoadMoreSentinel = vi.fn();
