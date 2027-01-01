@@ -136,7 +136,8 @@ export function handleReadingChange(offline, event) {
   void offline.refreshSynchronizationState().catch(error => {
     if (offline.sessionId === sessionId) offline.syncError = error.message;
   });
-  if (event.detail.sent?.some(action => action.automatic)) overview.scheduleCountProgress();
+  // Peers can miss the server event while the writer waits for its own counts.
+  if (event.detail.sent?.some(action => event.detail.remote || action.automatic)) overview.scheduleCountProgress();
   if (event.detail.synchronized) overview.cancelCountProgress();
   if (event.detail.remote && event.detail.synchronized) {
     // The writer already batched these reads. Coalesce only same-turn notices.

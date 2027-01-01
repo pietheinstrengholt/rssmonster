@@ -617,8 +617,7 @@ export const useOverviewStore = defineStore('overview', {
       if (runtime.progressTimer !== null) return;
       const timer = setTimeout(async () => {
         try {
-          const pending = (await articleStateActions.pendingActions()).filter(action =>
-            action.kind === 'set-status' && action.state !== 'failed');
+          const pending = (await articleStateActions.pendingActions()).filter(action => action.state !== 'failed');
           if (timer !== runtime.progressTimer || navigator.onLine === false ||
             pending.some(action => !action.automatic || action.nextAttemptAt > Date.now())) return;
           // Only the initiating tab applied these deltas. When it stops scrolling,

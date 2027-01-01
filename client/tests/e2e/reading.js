@@ -459,6 +459,32 @@ test('peer recovers queued read when writer closes before delivery', async t => 
   assert.equal(await s.receipts(), 1);
 });
 
+test('peer updates Saved while the writer is still refreshing counts', { timeout: 20000 }, async t => {
+  const s = await session(t, { scroll: false });
+  // A missed server event must not prevent same-account tabs from reconciling.
+  await s.peer.route('**/api/manager/overview-events', route => route.fulfill({ status: 404 }));
+  await s.peer.reload();
+  await row(s.peer, 0).waitFor();
+  await check(s);
+  const captured = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  await s.page.route('**/api/manager/overview-counts', async route => {
+    const response = await route.fetch();
+    captured.resolve(await response.json());
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  try {
+    await action(s.page, 'Save article');
+    assert.equal((await captured.promise).savedCount, 1);
+    await check(s, [], [s.articles[0].id]);
+  } finally {
+    release.resolve();
+  }
+  await action(s.page, 'Remove from saved');
+  await check(s);
+});
+
 test('delayed peer overview cannot restore a previous count', { timeout: 20000 }, async t => {
   const s = await session(t);
   await check(s);

@@ -948,13 +948,39 @@ describe('data store overview and count behavior', () => {
     fetchSmartFolderCounts.mockResolvedValue({ data: { smartFolders: [] } });
     const detail = { account, remote: true, synchronized: true };
     const revision = store.articleAvailabilityRevision;
+    handleReadingChange(offline, { detail: { account, remote: true, sent: [{ kind: 'set-status', value: 'read' }] } });
     for (let i = 0; i < 3; i++) handleReadingChange(offline, { detail });
     await vi.advanceTimersByTimeAsync(0);
+    expect(fetchOverviewCounts).toHaveBeenCalledOnce();
+    expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1000);
     expect(fetchOverviewCounts).toHaveBeenCalledOnce();
     expect(fetchSmartFolderCounts).toHaveBeenCalledOnce();
     expect(store.articleAvailabilityRevision).toBe(revision);
     await store.fetchOverviewCounts();
     expect(store.articleAvailabilityRevision).toBe(revision + 1);
+  });
+
+  it('waits for a newer save before refreshing counts from a peer acknowledgement', async () => {
+    vi.useFakeTimers();
+    const store = createStore();
+    const offline = useOfflineReadingStore();
+    const account = { userId: 1, apiOrigin: 'https://reader.example' };
+    offline.account = account;
+    store.updateOverview(createOverview({ savedCount: 1 }));
+    const save = { kind: 'set-saved', articleId: 42, value: true };
+    const pending = vi.spyOn(articleStateActions, 'pendingActions').mockResolvedValue([{ ...save, value: false }]);
+    fetchOverviewCounts.mockResolvedValue({ data: createOverview({ savedCount: 0 }) });
+    try {
+      handleReadingChange(offline, { detail: { account, remote: true, sent: [save] } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fetchOverviewCounts).not.toHaveBeenCalled();
+      pending.mockResolvedValue([]);
+      handleReadingChange(offline, { detail: { account, remote: true, sent: [{ ...save, value: false }] } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(fetchOverviewCounts).toHaveBeenCalledOnce();
+      expect(store.savedCount).toBe(0);
+    } finally { pending.mockRestore(); }
   });
 
   it('refreshes peer counts during continuous scroll acknowledgements without waiting for an empty queue', async () => {
