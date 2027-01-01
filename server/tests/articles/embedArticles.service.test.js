@@ -76,7 +76,7 @@ describe('embedArticles', () => {
         attributes: [],
         required: true,
         where: {
-          generateEmbeddings: true
+          userId: { [Op.col]: 'articles.userId' }, generateEmbeddings: true
         }
       }]
     }));

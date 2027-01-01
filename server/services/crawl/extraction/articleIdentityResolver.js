@@ -45,6 +45,18 @@ export const isCompleteArticleIdentity = identity =>
 export const isStableArticleIdentity = identity =>
   isCompleteArticleIdentity(identity) && STABLE_EXTERNAL_ID_TYPES.has(identity.externalIdType);
 
+// A publisher homepage can identify many releases. Scope both unique URL keys to
+// the stable entry ID while keeping the actual links available to readers.
+export function articleUrlHashes(url, normalizedUrl, identity) {
+  const sharedHomepage = isStableArticleIdentity(identity) && /^https?:\/\/[^/?#]+\/?$/i.test(normalizedUrl);
+  const hash = value => {
+    if (!value) return null;
+    const key = sharedHomepage ? JSON.stringify([value, identity.externalIdType, identity.externalId]) : value;
+    return createHash('sha256').update(key).digest('hex');
+  };
+  return { urlHash: hash(url), normalizedUrlHash: hash(normalizedUrl) };
+}
+
 // This function resolves a complete canonical URL identity without using collision-prone suffixes.
 const resolveUrlIdentity = entry => {
   // Selects the article url from normalized and legacy caller shapes.

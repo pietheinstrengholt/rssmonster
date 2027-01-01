@@ -239,7 +239,7 @@ export default {
   gap: var(--space-1);
   border: 0;
   border-radius: var(--radius-compact);
-  background: transparent;
+  background: var(--color-transparent);
   color: inherit;
   font: inherit;
 }

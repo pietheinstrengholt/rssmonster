@@ -15,6 +15,7 @@ dotenv.config();
 
 import { Op } from 'sequelize';
 import db from '../models/index.js';
+import { embeddingFeedInclude } from '../services/articles/embedArticles.js';
 import { getEmbeddingInfo } from '../services/embeddings/embeddingService.js';
 import { markDuplicateArticlesForUser } from '../services/duplicates/articleDuplicates.js';
 import {
@@ -79,6 +80,7 @@ async function inspectScope(users, models = { Article, Event, Island, IslandTaxo
       models.Article.count({ where: userWhere }),
       models.Article.count({ where: { ...userWhere, articleVector: { [Op.ne]: null } } }),
       models.Article.count({
+        include: [embeddingFeedInclude],
         where: {
           ...userWhere,
           [Op.or]: [

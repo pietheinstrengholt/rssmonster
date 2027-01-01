@@ -71,11 +71,11 @@ feeds will be checked twice.
 | --- | --- |
 | `npm run semantic:repair` | Repair the recent semantic window for all users, or one user with `--userId=<id>`. It repairs Events and refreshes interest scores without rebuilding all history. |
 | `npm run semantic:all` | Run a full historical semantic rebuild for all users. Supports `--userId=<id>` and `--batchSize=<count>`. This is substantially heavier than a recent repair. |
-| `npm run semantic:model-rebuild` | Clear incompatible vectors and semantic state after changing embedding models, then rebuild vectors only for saved or openedOriginal articles. Requires `--dry-run` or explicit `--confirm`; see [Model Usage]({% link model-usage.md %}#reset-and-rebuild-an-existing-environment). |
+| `npm run semantic:model-rebuild` | Clear incompatible vectors and semantic state after changing embedding models, then rebuild vectors only for saved or openedOriginal articles in Feeds with Generate embeddings enabled. Requires `--dry-run` or explicit `--confirm`; see [Model Usage]({% link model-usage.md %}#reset-and-rebuild-an-existing-environment). |
 | `npm run events` | Re-evaluate recent Event assignment independently of scoring. The default scope is `recent-repair`; pass `--scope=incremental` for only currently unassigned recent articles and optionally `--userId=<id>`. |
 | `npm run events:backfill` | Backfill missing Events from historical vectorized articles. The package command accepts additional `--userId=<id>` or `--batchSize=<count>` arguments. |
 | `npm run islands` | Recalibrate Interest Islands for users and refresh article interest scores. |
-| `npm run backfill:engaged-vectors` | Generate missing embeddings for engaged articles. Supports `--dry-run`, `--userId=<id>`, `--batchSize=<count>`, and `--limit=<count>`. This can call the embedding provider. |
+| `npm run backfill:engaged-vectors` | Generate missing embeddings for engaged Articles in Feeds with Generate embeddings enabled. Supports `--dry-run`, `--userId=<id>`, `--batchSize=<count>`, and `--limit=<count>`. This can call the embedding provider. |
 | `npm run taxonomy:vectors` | Reload the Interest Island taxonomy from its seed definition and generate taxonomy vectors. `--force` forces regeneration. This changes taxonomy data and requires an embedding provider. |
 | `npm run reset:semantic` | Delete derived semantic state while retaining feeds and articles. Supports `--userId=<id>` and `--dry-run`. This is destructive and intended for testing, debugging, or a deliberate rebuild. |
 

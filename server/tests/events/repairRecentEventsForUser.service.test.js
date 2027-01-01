@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import bcrypt from 'bcryptjs';
 import db from '../../models/index.js';
+import { embedArticles } from '../../services/articles/embedArticles.js';
+import * as embeddings from '../../services/embeddings/embeddingService.js';
+import { backfillEngagedArticleVectors } from '../../scripts/backfillEngagedArticleVectors.js';
 import assignArticleToEvent, { EventCache } from '../../services/events/assignArticleToEvent.js';
 import { assignArticleToExistingEvent } from '../../services/events/updateEvents.js';
 import { markDuplicateArticlesForUser } from '../../services/duplicates/articleDuplicates.js';
@@ -54,6 +57,43 @@ function articlePayload(user, feed, index, overrides = {}) {
 function recentDateWithOffset(offsetMs = 0) {
   return new Date(Date.now() - 2 * 60 * 60 * 1000 + offsetMs);
 }
+
+describe('Feed embedding preference', () => {
+  it.each([
+    ['post-crawl embedding', embedArticles],
+    ['incremental assignment', runIncrementalEventsForUser],
+    ['recent repair', repairRecentEventsForUser],
+    ['engaged Article backfill', userId => backfillEngagedArticleVectors({ userId })]
+  ])('only generates missing vectors when enabled during %s', async (_label, run) => {
+    const { user, feed } = await createUserGraph('embedding-preference');
+    const article = await Article.create(articlePayload(user, feed, 1, {
+      publishedAt: recentDateWithOffset(), savedInd: 1, articleVector: null, embedding_model: null,
+      contentText: 'The regional transport authority published its new passenger rail timetable for next year.'
+    }));
+    const provider = vi.spyOn(embeddings, 'embedTexts').mockResolvedValue({
+      embeddings: [[1, 0, 0]], model: 'test-model'
+    });
+    try {
+      await feed.update({ generateEmbeddings: false });
+      await run(user.id);
+      expect(provider).not.toHaveBeenCalled();
+      expect((await article.reload()).articleVector).toBeNull();
+
+      await feed.update({ generateEmbeddings: true });
+      await run(user.id);
+      expect(provider).toHaveBeenCalledOnce();
+      expect((await article.reload()).articleVector).toEqual([1, 0, 0]);
+
+      await feed.update({ generateEmbeddings: false });
+      await run(user.id);
+      expect(provider).toHaveBeenCalledOnce();
+      expect((await article.reload()).articleVector).toEqual([1, 0, 0]);
+    } finally {
+      provider.mockRestore();
+      await user.destroy();
+    }
+  });
+});
 
 describe('repairRecentEventsForUser', () => {
   it.each([1, 2])('atomically repairs %s outside-window survivors when recent membership is detached', async survivors => {

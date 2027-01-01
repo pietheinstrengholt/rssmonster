@@ -136,7 +136,7 @@ describe('semantic pipeline scopes orchestration', () => {
       userId: 7,
       embedding_model: 'test-model', articleVector: null,
       eventId: null,
-      Feed: { generateEmbeddings: false },
+      feed: { userId: 7, generateEmbeddings: false },
       publishedAt: new Date('2026-07-20T10:01:00.000Z')
     };
     const missingVectorArticle = {
@@ -144,7 +144,7 @@ describe('semantic pipeline scopes orchestration', () => {
       userId: 7,
       embedding_model: 'test-model', articleVector: null,
       eventId: null,
-      Feed: { generateEmbeddings: true },
+      feed: { userId: 7, generateEmbeddings: true },
       publishedAt: new Date('2026-07-20T10:02:00.000Z')
     };
     const generatedArticle = {
@@ -152,7 +152,7 @@ describe('semantic pipeline scopes orchestration', () => {
       userId: 7,
       embedding_model: 'test-model', articleVector: null,
       eventId: null,
-      Feed: { generateEmbeddings: true },
+      feed: { userId: 7, generateEmbeddings: true },
       publishedAt: new Date('2026-07-20T10:03:00.000Z')
     };
     const firstEvent = { id: 10, articleCount: 9, update: vi.fn() };
@@ -208,18 +208,23 @@ describe('semantic pipeline scopes orchestration', () => {
     });
   });
 
-  it('returns the Event summary when every candidate lacks an event vector', async () => {
+  it.each([
+    ['disabled', { userId: 9, generateEmbeddings: false }],
+    ['missing', null],
+    ['foreign', { userId: 10, generateEmbeddings: true }]
+  ])('skips inference for a %s Feed and returns the Event summary', async (_label, feed) => {
     const article = {
       id: 8,
       userId: 9,
       embedding_model: 'test-model', articleVector: null,
       eventId: null,
-      Feed: { generateEmbeddings: false }
+      feed
     };
     mocked.Article.findAll.mockResolvedValueOnce([article]);
 
     const result = await runIncrementalEventsForUser(9, {  });
 
+    expect(mocked.embedArticle).not.toHaveBeenCalled();
     expect(mocked.assignArticleToEvent).not.toHaveBeenCalled();
     expect(mocked.reconcileTouchedEvents).not.toHaveBeenCalled();
     expect(mocked.logEventProcessingSummary).toHaveBeenCalledOnce();

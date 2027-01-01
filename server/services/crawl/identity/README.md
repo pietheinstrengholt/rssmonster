@@ -11,6 +11,11 @@ match feed-scoped exact or normalized URLs where appropriate;
 include filtered articles in identity matching;
 identify publisher revisions before duplicate detection.
 
+When a stable publisher ID accompanies a bare homepage URL, both URL hashes
+include the ID and its type. This lets separate releases share a landing page
+without changing the original link. Paths and meaningful query parameters
+continue to identify Articles by URL.
+
 ## Manual deletions
 
 Check parsed entries in batches against `deleted_articles` for the same user
@@ -26,6 +31,10 @@ use conservative title fallback;
 exclude filtered articles from content and title suppression;
 return an existing article ID or duplicate result;
 never persist or mutate articles.
+
+A description-only entry with a single label of up to 20 characters (for
+example, “Comments”) retains its visible text and hash. That label alone
+cannot suppress another entry during ingestion.
 
 ## Duplicate cache
 index feed-scoped URL identities;

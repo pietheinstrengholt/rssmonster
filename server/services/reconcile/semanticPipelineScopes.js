@@ -156,7 +156,7 @@ function hasStoredArticleVector(article) {
 
 // This function checks whether an article's feed allows new embeddings.
 function canGenerateEmbeddingForArticle(article) {
-  return article?.Feed?.generateEmbeddings !== false;
+  return article.feed?.generateEmbeddings === true && article.feed.userId === article.userId;
 }
 
 // This function creates a fresh event assignment run context.
@@ -179,40 +179,26 @@ async function embedArticlesForEventAssignment(articles, scope, processingContex
   let reusedEmbeddingCount = 0;
   let generatedEmbeddingCount = 0;
 
-  // Derives the vectors by index through all while performing embed articles for event assignment.
-  const vectorsByIndex = await Promise.all(
-    articles.map(async article => {
-      // Handles the case where has stored article vector succeeds.
-      if (hasStoredArticleVector(article)) {
-        reusedEmbeddingCount++;
+  // Keep the assignment order and limit fallback inference to one request at a time.
+  const vectorsByIndex = Array(articles.length).fill(null);
+  for (const [index, article] of articles.entries()) {
+    if (hasStoredArticleVector(article)) {
+      reusedEmbeddingCount++;
+      vectorsByIndex[index] = {
+        eventVector: article.articleVector,
+        embedding_model: article.embedding_model || null
+      };
+      continue;
+    }
+    if (!canGenerateEmbeddingForArticle(article)) continue;
 
-        return {
-          eventVector: article.articleVector,
-          embedding_model: article.embedding_model || null
-        };
-      }
-
-      // Returns no result when can generate embedding for article is unavailable.
-      if (!canGenerateEmbeddingForArticle(article)) {
-        return null;
-      }
-
-      // Derives the vectors through embed article while performing embed articles for event assignment.
-      const vectors = await embedArticle(article, {
-        persist: true,
-        ...(processingContext ? { processingContext } : {})
-      });
-
-      // Returns early when event vector is unavailable.
-      if (!vectors?.eventVector) {
-        return vectors;
-      }
-
-      generatedEmbeddingCount++;
-
-      return vectors;
-    })
-  );
+    const vectors = await embedArticle(article, {
+      persist: true,
+      ...(processingContext ? { processingContext } : {})
+    });
+    if (vectors?.eventVector) generatedEmbeddingCount++;
+    vectorsByIndex[index] = vectors;
+  }
 
   // Handles the case where reused embedding count is available or generated embedding count is available.
   if (reusedEmbeddingCount || generatedEmbeddingCount) {

@@ -1,5 +1,5 @@
 import { DataTypes } from 'sequelize';
-import { createHash } from 'node:crypto';
+import { articleUrlHashes } from '../services/crawl/extraction/articleIdentityResolver.js';
 import normalizeUrl from '../services/crawl/content/normalizeUrl.js';
 import { computeArticleFreshness } from '../services/articles/articleFreshness.js';
 import { computeArticleQuality } from '../services/articles/articleQuality.js';
@@ -13,19 +13,15 @@ export const ARTICLE_AI_ANALYSIS_STATUSES = Object.freeze([
   'failed'
 ]);
 
-// This function returns the stable SHA-256 identity for text content.
-const hashValue = value => createHash('sha256').update(value || '').digest('hex');
-
 // This function derives stable database identities for article URLs and content.
 const populateArticleHashes = article => {
-  if (article.url && !article.urlHash) {
-    article.urlHash = hashValue(article.url);
-  }
   if (article.url && !article.normalizedUrl) {
     article.normalizedUrl = normalizeUrl(article.url);
   }
-  if (article.normalizedUrl && !article.normalizedUrlHash) {
-    article.normalizedUrlHash = hashValue(article.normalizedUrl);
+  if ((article.url && !article.urlHash) || (article.normalizedUrl && !article.normalizedUrlHash)) {
+    const hashes = articleUrlHashes(article.url, article.normalizedUrl, article);
+    article.urlHash ||= hashes.urlHash;
+    article.normalizedUrlHash ||= hashes.normalizedUrlHash;
   }
   if (!article.contentTextHash && article.contentText) {
     article.contentTextHash = hashVisibleText(article.contentText);

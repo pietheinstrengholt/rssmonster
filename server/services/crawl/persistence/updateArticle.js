@@ -526,6 +526,8 @@ const buildResolvedSourceValues = (feed, article, data) => {
 // This function maps stored article source state through the canonical persistence mapper.
 const buildStoredSourceValues = (feed, article) => selectMutableArticleSourceValues(
   buildArticlePersistenceValues(feed, {
+    externalId: storedValue(article, 'externalId'),
+    externalIdType: storedValue(article, 'externalIdType'),
     link: storedValue(article, 'url'),
     normalizedUrl: storedValue(article, 'normalizedUrl'),
     leadImage: {

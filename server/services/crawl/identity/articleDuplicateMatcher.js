@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { articleUrlHashes } from '../extraction/articleIdentityResolver.js';
 import normalizeUrl from '../content/normalizeUrl.js';
 import { findDuplicateHashIds, findFeedTitleCandidates } from './findExistingArticle.js';
 
@@ -6,9 +6,6 @@ import { findDuplicateHashIds, findFeedTitleCandidates } from './findExistingArt
 const MIN_TITLE_FALLBACK_LENGTH = 20;
 // Defines the title fallback window days enforced by this service.
 const TITLE_FALLBACK_WINDOW_DAYS = 7;
-
-// This function hashes stable article identity fields for duplicate lookups.
-const hashValue = value => createHash('sha256').update(value || '').digest('hex');
 
 // This function determines whether a URL can safely identify an article.
 const isStrongHttpUrl = url => {
@@ -27,6 +24,8 @@ const isStrongHttpUrl = url => {
 // This function builds the duplicate identity used by cache and database matchers.
 export function buildArticleIdentity({
   feed,
+  externalId,
+  externalIdType,
   title,
   link,
   normalizedUrl = null,
@@ -50,8 +49,8 @@ export function buildArticleIdentity({
     contentTextHash,
     publishedAt,
     hasStrongUrl,
-    urlHash: hasStrongUrl ? hashValue(link) : null,
-    normalizedUrlHash: hasStrongUrl ? hashValue(resolvedNormalizedUrl) : null
+    ...(hasStrongUrl ? articleUrlHashes(link, resolvedNormalizedUrl, { externalId, externalIdType })
+      : { urlHash: null, normalizedUrlHash: null })
   };
 }
 

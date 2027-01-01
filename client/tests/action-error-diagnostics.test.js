@@ -74,7 +74,7 @@ describe('shareable action error diagnostics', () => {
   });
   // The report preserves the failure while excluding transport payloads and credentials.
   it('captures browser and storage errors without request bodies, URL parameters or credentials', () => {
-    const error = Object.assign(new Error('Storage failed at https://reader.example/api?token=private#secret Bearer private-auth password=private-password'), {
+    const error = Object.assign(new Error('Storage failed at https://reader.example/api?token=private-token#secret Bearer private-auth password=private-password'), {
       code: 8, response: { status: 503, data: { secret: 'private-response' } },
       config: { headers: { Authorization: 'private-header' }, data: 'private-body' }
     });
@@ -85,7 +85,8 @@ describe('shareable action error diagnostics', () => {
     expect(parsed.browser).toMatchObject({ online: true, viewport: { width: 1024, height: 768 } });
     expect(parsed.context.operation).toBe('reconcile-local-article-changes');
     expect(Number.isNaN(Date.parse(parsed.capturedAt))).toBe(false);
-    for (const secret of ['private', '#secret']) expect(report).not.toContain(secret);
+    const secrets = ['private-token', '#secret', 'private-auth', 'private-password', 'private-response', 'private-header', 'private-body'];
+    for (const secret of secrets) expect(report).not.toContain(secret);
   });
 
   // Notifications and console logs carry the identical snapshot of the failure.

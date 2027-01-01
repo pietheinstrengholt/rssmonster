@@ -283,11 +283,13 @@ const buildArticleCandidate = async ({
     actionArticle: buildActionArticle(articleData),
     identityInput: {
       feed,
+      ...externalIdentity,
       title: fields.title,
       link: fields.link,
       normalizedUrl,
       contentSourceHash,
-      contentTextHash,
+      // A single description label such as “Comments” cannot establish equivalent content.
+      contentTextHash: !contentOriginal && /^\S{1,20}$/u.test(descriptionText) ? null : contentTextHash,
       publishedAt: fields.publishedAt
     },
     hotlinkUrls

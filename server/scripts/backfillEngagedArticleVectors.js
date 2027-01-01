@@ -15,6 +15,7 @@ dotenv.config();
 
 import { Op } from 'sequelize';
 import db from '../models/index.js';
+import { embeddingFeedInclude } from '../services/articles/embedArticles.js';
 import embedArticle from '../services/articles/embedArticle.js';
 
 const { Article, sequelize } = db;
@@ -105,6 +106,7 @@ export function buildEngagedVectorTargetWhere({
 // This function fetches the next stable id-ordered page of target articles.
 async function fetchBatch({ userId, afterId, batchSize, includeFeedbackSignals }) {
   return Article.findAll({
+    include: [embeddingFeedInclude],
     where: buildEngagedVectorTargetWhere({ userId, afterId, includeFeedbackSignals }),
     order: [['id', 'ASC']],
     limit: batchSize,
@@ -137,6 +139,7 @@ export async function backfillEngagedArticleVectors(options = {}) {
   await sequelize.authenticate();
 
   const targetCount = await Article.count({
+    include: [embeddingFeedInclude],
     where: buildEngagedVectorTargetWhere({ userId, includeFeedbackSignals })
   });
 

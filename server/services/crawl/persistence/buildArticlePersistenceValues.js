@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { articleUrlHashes } from '../extraction/articleIdentityResolver.js';
 
 import normalizeUrl from '../content/normalizeUrl.js';
 import { hashOriginalContent, hashVisibleText } from '../../../utils/articleContentHashes.js';
@@ -32,11 +32,6 @@ const MUTABLE_ARTICLE_SOURCE_FIELDS = [
   'contentTextHash',
   'contentSourceHash'
 ];
-
-// This function returns the stable SHA-256 identity for an article URL.
-export const hashArticleUrl = value => value
-  ? createHash('sha256').update(value).digest('hex')
-  : null;
 
 // Compare publisher timestamps at the same whole-second precision across revisions.
 export const normalizeArticleDate = value => {
@@ -98,9 +93,8 @@ export default function buildArticlePersistenceValues(feed, data = {}) {
     hotInd: Number(data.hotInd ?? data.hotlinkInd ?? 0),
     hotlinks: data.hotlinks ?? data.hotlinkCount,
     url,
-    urlHash: hashArticleUrl(url),
     normalizedUrl,
-    normalizedUrlHash: hashArticleUrl(normalizedUrl),
+    ...articleUrlHashes(url, normalizedUrl, data),
     imageUrl: leadImage?.url || null,
     imageWidth: leadImage?.width ?? null,
     imageHeight: leadImage?.height ?? null,

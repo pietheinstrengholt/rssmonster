@@ -21,6 +21,15 @@ import { shouldSkipArticleEmbeddings } from '../../config/intelligentFeatures.js
 
 // Provides the shared dependencies used by this service.
 const { Article, Feed } = db;
+
+// Apply the same Feed permission to ingestion, engaged Article backfills and their counts.
+export const embeddingFeedInclude = {
+  model: Feed,
+  attributes: [],
+  required: true,
+  where: { userId: { [Op.col]: 'articles.userId' }, generateEmbeddings: true }
+};
+
 // Defines the default batch size enforced by this service.
 const DEFAULT_BATCH_SIZE = Number.parseInt(process.env.ARTICLE_EMBED_BATCH_SIZE || '200', 10);
 // Defines the default max age days enforced by this service.
@@ -86,14 +95,7 @@ async function embedArticlesOperation(userId, options = {}) {
         articleVector: { [Op.is]: null },
         ...(createdAtFrom ? { createdAt: { [Op.gte]: createdAtFrom } } : {})
       },
-      include: [{
-        model: Feed,
-        attributes: [],
-        required: true,
-        where: {
-          generateEmbeddings: true
-        }
-      }],
+      include: [embeddingFeedInclude],
       order: [['id', 'ASC']],
       limit: batchSize,
       attributes: [

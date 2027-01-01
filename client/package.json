@@ -61,7 +61,8 @@
   },
   "overrides": {
     "workbox-build": {
-      "glob": "14.0.9"
+      "glob": "14.0.9",
+      "source-map@^0.8.0-beta.0": "0.7.6"
     },
     "js-beautify": {
       "glob": "14.0.9",

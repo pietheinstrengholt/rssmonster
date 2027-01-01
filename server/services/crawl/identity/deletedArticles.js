@@ -1,8 +1,7 @@
 import { literal, QueryTypes } from 'sequelize';
 import db from '../../../models/index.js';
 import normalizeUrl from '../content/normalizeUrl.js';
-import articleIdentityResolver from '../extraction/articleIdentityResolver.js';
-import { hashArticleUrl } from '../persistence/buildArticlePersistenceValues.js';
+import articleIdentityResolver, { articleUrlHashes } from '../extraction/articleIdentityResolver.js';
 
 // Use the same Feed-scoped publisher IDs and full URL hashes as ingestion.
 // A shared legacy URL suffix, title or similar content cannot prove identity.
@@ -21,8 +20,9 @@ const fields = '"externalIdType" text, "externalId" text, "normalizedUrlHash" te
 
 export const rememberDeletedArticle = (article, transaction) => {
   const { userId, feedId, externalIdType, externalId, url, normalizedUrl } = article;
-  const urlHash = article.urlHash || hashArticleUrl(url);
-  const normalizedUrlHash = article.normalizedUrlHash || hashArticleUrl(normalizedUrl || (url && normalizeUrl(url)));
+  const hashes = articleUrlHashes(url, normalizedUrl || (url && normalizeUrl(url)), article);
+  const urlHash = article.urlHash || hashes.urlHash;
+  const normalizedUrlHash = article.normalizedUrlHash || hashes.normalizedUrlHash;
   if (!urlHash && !normalizedUrlHash && !(externalIdType && externalId)) return;
   return db.DeletedArticle.create({
     userId, feedId, externalIdType, externalId, normalizedUrlHash, urlHash
@@ -34,11 +34,11 @@ export const deletedEntries = async (feed, entries) => {
   for (let start = 0; start < entries.length; start += 100) {
     const batch = entries.slice(start, start + 100).map((entry, offset) => {
       const normalizedUrl = entry.url ? normalizeUrl(entry.url) : null;
+      const identity = articleIdentityResolver({ ...entry, normalizedUrl });
       return {
         position: start + offset,
-        ...articleIdentityResolver({ ...entry, normalizedUrl }),
-        normalizedUrlHash: hashArticleUrl(normalizedUrl),
-        urlHash: hashArticleUrl(entry.url)
+        ...identity,
+        ...articleUrlHashes(entry.url, normalizedUrl, identity)
       };
     });
     const rows = await db.sequelize.query(`

@@ -20,6 +20,7 @@ export const PRECACHE_GLOB_PATTERNS = Object.freeze([
   'assets/authenticatedShell-*.js',
   'assets/Sidebar-*.js',
   'assets/Sidebar-*.css',
+  'assets/feedCrawl-*.js',
   'assets/DesktopToolbar-*.js',
   'assets/DesktopToolbar-*.css',
   'assets/ArticleReaderLayout-*.js',
