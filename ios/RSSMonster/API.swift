@@ -3,6 +3,7 @@ import Foundation
 struct Overview: Codable {
   let categories: [Category]
   let unreadCount: Int
+  let individualUnreadCount: Int?
   let savedCount: Int
 }
 
@@ -180,6 +181,23 @@ struct API: Codable {
     ])
     let login: Login = try await send(request)
     return API(accountKey: login.user.accountKey, base: base, token: login.token)
+  }
+
+  func setApplePush(installation: String, token: String?, alerts: Bool, badge: Bool) async throws {
+    struct Result: Decodable { let subscribed: Bool }
+    var body: [String: Any] = [
+      "accountKey": accountKey, "installation": installation, "alerts": alerts, "badge": badge
+    ]
+    if let token {
+      body["token"] = token
+      #if DEBUG
+        body["sandbox"] = true
+      #else
+        body["sandbox"] = false
+      #endif
+    }
+    let result: Result = try await request(base.appending(path: "push/apple"), body: body)
+    guard result.subscribed == (alerts || badge) else { throw APIError.sync }
   }
 
   func readingSettings() async throws -> ReadingSettings {
@@ -362,12 +380,29 @@ struct API: Codable {
     let rejected: Bool
   }
 
-  // Grouped reads return exactly the unread Event members changed by the server.
-  func readEvents(_ ids: [Int]) async throws -> Batch {
+  // Older servers have no preview route. Never probe the write endpoint for support.
+  func previewEventRead(_ ids: [Int]) async throws -> [Int]? {
+    struct Preview: Decodable { let articleIds: [Int] }
+    var seen = Set<Int>()
+    var targets: [Int] = []
+    do {
+      for start in stride(from: 0, to: ids.count, by: 1000) {
+        let response: Preview = try await request(
+          base.appending(path: "articles/markasread/preview"),
+          body: ["articleIds": Array(ids[start..<min(start + 1000, ids.count)])])
+        targets += response.articleIds.filter { seen.insert($0).inserted }
+      }
+      return targets
+    } catch APIError.response(404) {
+      return nil
+    }
+  }
+
+  func markRead(_ ids: [Int], expandEvents: Bool) async throws -> Batch {
     struct Response: Decodable { let articles: [State] }
     let result: Response = try await request(
       base.appending(path: "articles/markasread"),
-      body: ["articleIds": ids, "grouping": "event"])
+      body: ["articleIds": ids, "grouping": expandEvents ? "event" : "none"])
     return Batch(states: result.articles, applied: result.articles.map(\.id), rejected: false)
   }
 

@@ -60,6 +60,15 @@ const readScope = async (userId, itemIds, grouping) => {
   };
 };
 
+// Freeze the visible unread membership so confirmation cannot sweep in later arrivals.
+export const previewEventRead = async (userId, articleIds) => {
+  const { where } = await readScope(userId, articleIds, 'event');
+  const rows = await Article.findAll({
+    where, attributes: ['id'], include: [{ model: Feed, attributes: [], required: true }], raw: true
+  });
+  return rows.map(row => row.id);
+};
+
 const markSelectionRead = async (userId, itemIds, grouping, readAt) => {
   if (!itemIds.length) return { updatedCount: 0, matchedCount: 0, expandedEventCount: 0 };
   const { where, eventIds } = await readScope(userId, itemIds, grouping);

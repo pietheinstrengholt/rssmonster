@@ -3,12 +3,18 @@ import SwiftUI
 struct Library: View {
   let api: API
   let signOut: (Bool) -> Void
+  @EnvironmentObject private var notifications: Notifications
   @Environment(\.colorScheme) private var colorScheme
   @Environment(\.scenePhase) private var phase
   @Environment(\.horizontalSizeClass) private var widthClass
+  @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(\.verticalSizeClass) private var heightClass
   @State private var portrait = false
   @State private var columns = NavigationSplitViewVisibility.all
   @State private var overview: Overview?
+  @State private var countsGrouped = false
+  @State private var returnToRow: Int?
+  @State private var onboardingImport: ManagementStore?
   @State private var selection: Selection?
   @State private var articleID: Int?
   @State private var rows: [Article] = []
@@ -152,6 +158,7 @@ struct Library: View {
     .onChange(of: selection) {
       if selection != nil && portrait && regular { columns = .doubleColumn }
       localSearch = false
+      let previousGrouping = filter.style.events
       if let currentFolder {
         priorStyle = priorStyle ?? filter.style
         let rules = FolderRules(currentFolder)
@@ -162,6 +169,7 @@ struct Library: View {
         priorStyle = nil
         folderStatus = nil
       }
+      if filter.style.events != previousGrouping { Task { await loadCounts() } }
       search = ""
       scope = .all
       if selection != .search {
@@ -173,11 +181,17 @@ struct Library: View {
     }
     .tint(.orange)
     .sheet(isPresented: $showingSettings) { settings }
+    .sheet(isPresented: Binding(
+      get: { onboardingImport != nil },
+      set: { if !$0 { onboardingImport = nil } }
+    ), onDismiss: { Task { await refresh() } }) {
+      if let onboardingImport { TransferSheet(store: onboardingImport, action: .upload) }
+    }
     .sheet(isPresented: $adding) {
       AddFeed(categories: overview?.categories ?? [], createCategory: createCategory) {
         address, category in
         try await api.subscribe(url: address, category: category)
-        await loadCounts()
+        await refresh()
       }
     }
   }
@@ -196,6 +210,7 @@ struct Library: View {
       }
     }
     .task {
+      notifications.connect(api)
       let previous = UserDefaults.standard.data(forKey: defaultsKey).flatMap {
         try? JSONDecoder().decode(Selection.self, from: $0)
       }
@@ -203,6 +218,7 @@ struct Library: View {
       let cached = previous.flatMap { api.cachedPage(for: $0) }
       if let cached {
         overview = cached.overview
+        countsGrouped = cached.style.events
         intelligent = cached.quality != nil
         defaultQuality = cached.quality
         filter = ArticleFilter(style: cached.style, quality: cached.quality)
@@ -243,7 +259,9 @@ struct Library: View {
       }
       if regular && selection == nil { selection = .unread }
       if currentFolder == nil { await loadFolders() }
+      openNotification()
     }
+    .onChange(of: notifications.openUnread) { openNotification() }
     .task(id: search) {
       guard selection == .search || localSearch else { return }
       do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
@@ -251,6 +269,7 @@ struct Library: View {
     }
     .task(id: query) {
       endSelection()
+      returnToRow = nil
       pendingRead = nil
       undo = nil
       scrollStart = nil
@@ -300,6 +319,7 @@ struct Library: View {
     }
     .onChange(of: phase) {
       if phase == .background { backgrounded = true }
+      if phase == .active { notifications.refreshPermissions() }
       if phase == .active && backgrounded {
         backgrounded = false
         Task { await checkForChanges() }
@@ -323,17 +343,13 @@ struct Library: View {
       presenting: pendingRead
     ) { request in
       if !request.ids.isEmpty {
-        Button("Mark read") { Task { await apply(.read(true), ids: request.ids) } }
+        Button("Mark read") {
+          Task { await apply(.read(true), ids: request.ids, confirmed: request) }
+        }
       }
       Button("Cancel", role: .cancel) {}
     } message: { request in
-      Text(
-        request.ids.isEmpty
-          ? "No unread articles in this range."
-          : filter.style.events
-            ? "This will also mark unread coverage of the selected Events as read."
-            : "\(request.range.rawValue) · \(request.ids.count) in \(title ?? "this list")."
-      )
+      Text(request.message)
     }
     .alert(
       "RSSMonster", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })
@@ -343,6 +359,16 @@ struct Library: View {
     } message: {
       Text(failure ?? "")
     }
+  }
+
+  private func openNotification() {
+    guard notifications.openUnread, overview != nil else { return }
+    notifications.openUnread = false
+    resumeID = nil
+    showingSettings = false
+    articleID = nil
+    selection = .unread
+    revision += 1
   }
 
   private var query: Query {
@@ -380,10 +406,32 @@ struct Library: View {
       .accessibilityHidden(true)
   }
 
+  private var emptyLibrary: Bool {
+    overview?.categories.allSatisfy { $0.feeds.isEmpty } == true && !previewing
+  }
+
+  private var firstSubscription: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Text("Start your library").font(.title2.bold())
+      Text("Add a feed by URL or bring your subscriptions from another reader.")
+        .font(.subheadline).foregroundStyle(.secondary)
+      Button { adding = true } label: {
+        Label("Add Feed", systemImage: "plus").frame(maxWidth: .infinity)
+      }.buttonStyle(.borderedProminent).controlSize(.large)
+      Button {
+        onboardingImport = ManagementStore(
+          api: api, tab: .transfer, categories: overview?.categories ?? [], intelligent: intelligent)
+      } label: {
+        Label("Import OPML", systemImage: "square.and.arrow.down").frame(maxWidth: .infinity)
+      }.buttonStyle(.bordered).controlSize(.large)
+    }.padding(.vertical, 12).listRowSeparator(.hidden)
+  }
+
   private var sidebar: some View {
     List(selection: regular ? nil : $selection) {
       libraryHeader
       if let overview {
+        if emptyLibrary && !regular { firstSubscription }
         libraryLink(.search) {
           HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
@@ -402,7 +450,8 @@ struct Library: View {
         }
         libraryLink(.unread) {
           libraryLabel(
-            "Unread", symbol: regular ? "circle.fill" : "circle", count: overview.unreadCount)
+            "Unread", symbol: regular ? "circle.fill" : "circle", count: overview.unreadCount,
+            unit: countsGrouped ? "Grouped by event" : "Individual articles")
         }
         libraryLink(.saved) {
           libraryLabel("Saved", symbol: "bookmark", count: overview.savedCount)
@@ -446,18 +495,23 @@ struct Library: View {
           Text("Updated \(updated, style: .time)").font(.caption).foregroundStyle(.secondary)
         }
         Spacer()
-        Button("Add Feed", systemImage: "plus") { adding = true }
+        if !emptyLibrary || regular {
+          Button("Add Feed", systemImage: "plus") { adding = true }
+        }
       }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal, 22)
         .frame(minHeight: 50).background(.bar)
     }
     .refreshable { await refresh() }
   }
 
-  private func libraryLabel(_ name: String, symbol: String, count: Int = 0) -> some View {
+  private func libraryLabel(_ name: String, symbol: String, count: Int = 0, unit: String? = nil) -> some View {
     HStack(spacing: 12) {
       Image(systemName: symbol).frame(width: 24)
         .foregroundStyle(symbol.hasPrefix("circle") ? Color.orange : Color.secondary)
-      Text(name).font(.body.weight(.semibold))
+      VStack(alignment: .leading, spacing: 2) {
+        Text(name).font(.body.weight(.semibold))
+        if let unit { Text(unit).font(.caption).foregroundStyle(.secondary) }
+      }
       Spacer(minLength: 2)
       if count > 0 {
         Text(count.formatted()).font(.subheadline.bold()).monospacedDigit()
@@ -470,7 +524,7 @@ struct Library: View {
     }.padding(.vertical, 4)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(name)
-      .accessibilityValue(count > 0 ? count.formatted() : "")
+      .accessibilityValue(unit.map { count.formatted() + ", " + $0 } ?? (count > 0 ? count.formatted() : ""))
   }
 
   @ViewBuilder private func libraryLink<Content: View>(
@@ -570,6 +624,13 @@ struct Library: View {
             Label("Open links", systemImage: "arrow.up.right.square")
           }
         }
+        Section {
+          NavigationLink {
+            NotificationPreferences()
+          } label: {
+            Label("Notifications & Badges", systemImage: "bell.badge")
+          }
+        }
         Section("Library") {
           ForEach(ManagementTab.allCases) { tab in
             Button {
@@ -622,50 +683,69 @@ struct Library: View {
         }
     }.tint(.orange)
   }
-  private var articleList: some View {
-    VStack(spacing: 0) {
-      if selection == .search || localSearch {
+  private var compactSearch: Bool {
+    heightClass == .compact || textSize.isAccessibilitySize
+  }
+
+  private var searchScope: some View {
+    Picker("Scope", selection: $scope) {
+      Text("All").tag(Selection.all)
+      Text("Unread").tag(Selection.unread)
+      Text("Saved").tag(Selection.saved)
+    }
+  }
+
+  private var searchControls: some View {
+    VStack(spacing: 8) {
+      HStack(spacing: 4) {
+        Menu {
+          Picker("Search field", selection: $filter.field) {
+            ForEach(SearchField.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+          }
+        } label: {
+          Image(systemName: filter.field.icon).font(.system(size: 22)).frame(width: 44, height: 44)
+        }.accessibilityLabel("Search field").accessibilityValue(filter.field.rawValue)
+          .foregroundStyle(filter.field == .any ? Color.secondary : Color.orange)
         TextField("Search articles", text: $search)
-          .padding(.vertical, 10).padding(.leading, 36).padding(.trailing, 34)
-          .background(.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
-          .overlay(alignment: .leading) {
-            Menu {
-              Picker("Search field", selection: $filter.field) {
-                ForEach(SearchField.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-              }
-            } label: {
-              Image(systemName: filter.field.icon).frame(width: 40, height: 40)
-            }.accessibilityLabel("Search field").accessibilityValue(filter.field.rawValue)
-              .foregroundStyle(filter.field == .any ? Color.secondary : Color.orange)
-          }
-          .overlay(alignment: .trailing) {
-            if !search.isEmpty {
-              Button("Clear", systemImage: "xmark.circle.fill") {
-                search = ""
-                searching = true
-              }
-              .labelStyle(.iconOnly).tint(.secondary).padding(.trailing, 10)
-            }
-          }
-          .padding(.horizontal).focused($searching)
-          .onAppear { searching = true }.submitLabel(.search).onSubmit { searching = false }
+          .focused($searching).onAppear { searching = true }
+          .submitLabel(.search).onSubmit { searching = false }
           .autocorrectionDisabled().textInputAutocapitalization(.never)
-        if localSearch {
-          Button("Close search") {
-            localSearch = false
+          .padding(.vertical, 6)
+        if !search.isEmpty {
+          Button {
             search = ""
-            filter.search = ""
-            filter.field = .any
-          }.padding(8)
-        } else {
-          Picker("Scope", selection: $scope) {
-            Text("All").tag(Selection.all)
-            Text("Unread").tag(Selection.unread)
-            Text("Saved").tag(Selection.saved)
-          }.pickerStyle(.segmented).padding()
+            searching = true
+          } label: {
+            Image(systemName: "xmark.circle.fill").font(.system(size: 22)).frame(width: 44, height: 44)
+          }.accessibilityLabel("Clear").tint(.secondary)
+        }
+        if compactSearch && !localSearch {
+          Menu { searchScope } label: {
+            Image(systemName: "line.3.horizontal.decrease.circle" + (scope == .all ? "" : ".fill"))
+              .font(.system(size: 22)).frame(width: 44, height: 44)
+          }.accessibilityLabel("Scope").accessibilityValue(scope == .all ? "All" : scope == .saved ? "Saved" : "Unread")
         }
       }
-      if intelligent && !choosing && currentFolder == nil {
+      .background(.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+      if localSearch {
+        Button("Close search") {
+          localSearch = false
+          search = ""
+          filter.search = ""
+          filter.field = .any
+        }
+      } else if !compactSearch {
+        searchScope.pickerStyle(.segmented)
+      }
+    }.padding(.horizontal).padding(.bottom, 6)
+  }
+
+  private var articleList: some View {
+    let isSearch = selection == .search || localSearch
+    return VStack(spacing: 0) {
+      if isSearch { searchControls }
+      if intelligent && !choosing && currentFolder == nil && !(isSearch && compactSearch)
+        && !textSize.isAccessibilitySize {
         Button {
           showingFilter = true
         } label: {
@@ -754,7 +834,11 @@ struct Library: View {
             }
 
           } else if articles.isEmpty && (selection != .search || !search.isEmpty) {
-            ContentUnavailableView("No articles", systemImage: "tray")
+            if emptyLibrary && (selection == .all || selection == .unread) && !localSearch {
+              firstSubscription
+            } else {
+              ContentUnavailableView("No articles", systemImage: "tray")
+            }
           }
         }.listStyle(.plain)
           .id(query)
@@ -789,7 +873,9 @@ struct Library: View {
           .onChange(of: articleID) { previous, current in
             // A new list already starts at the top. Only follow Reader navigation.
             if regular, previous != nil, let current { proxy.scrollTo(current) }
+            if current == nil { restorePosition(proxy) }
           }
+          .onAppear { restorePosition(proxy) }
           .refreshable { await refresh() }
       }
     }
@@ -797,8 +883,12 @@ struct Library: View {
       if choosing {
         SelectionBar(count: checked.count) { action in
           let ids = visible.filter { checked.contains($0.id) && action.changes($0) }.map(\.id)
-          endSelection()
-          Task { await apply(action, ids: ids) }
+          if action == .read(true) {
+            prepare(nil, selected: ids)
+          } else {
+            endSelection()
+            Task { await apply(action, ids: ids) }
+          }
         }.disabled(writing || loading)
       } else if (regular && !focused) || articleID == nil {
         undoNotice
@@ -994,6 +1084,18 @@ struct Library: View {
     }.disabled((dest == nil && !canLoad) || writing || loading).keyboardShortcut(
       step < 0 ? "k" : "j", modifiers: [])
   }
+  private func restorePosition(_ proxy: ScrollViewProxy) {
+    guard !regular, articleID == nil, let target = returnToRow else { return }
+    returnToRow = nil
+    scrollStart = nil
+    // An Unread or Saved list can drop the current article as the Reader closes.
+    let remaining = Set(visible.map(\.id))
+    guard let index = rows.firstIndex(where: { $0.id == target }) else { return }
+    let destination = rows[index...].first { remaining.contains($0.id) }
+      ?? rows[..<index].last { remaining.contains($0.id) }
+    if let destination { proxy.scrollTo(destination.id, anchor: .center) }
+  }
+
   private func move(_ step: Int) {
     guard !writing, !loading, let current = visible.firstIndex(where: { $0.id == articleID }) else {
       return
@@ -1001,11 +1103,15 @@ struct Library: View {
     let index = current + step
     if visible.indices.contains(index) {
       articleID = visible[index].id
+      if !regular { returnToRow = articleID }
     } else if step > 0, let next {
       let id = articleID
       Task {
         await load(cursor: next)
-        if articleID == id, visible.indices.contains(index) { articleID = visible[index].id }
+        if articleID == id, visible.indices.contains(index) {
+          articleID = visible[index].id
+          if !regular { returnToRow = articleID }
+        }
       }
     }
   }
@@ -1087,7 +1193,7 @@ struct Library: View {
     }
   }
 
-  private func prepare(_ range: ReadRange, anchor: Article? = nil) {
+  private func prepare(_ range: ReadRange?, anchor: Article? = nil, selected: [Int] = []) {
     guard !previewing, !writing, !loading, let active else { return }
     let request = query
     let snapshot = boundary
@@ -1102,9 +1208,9 @@ struct Library: View {
       }
       do {
         // Continue the current cursor so new arrivals cannot join the confirmed range.
-        var ids = range.targets(in: visible.filter { $0.id != relatedID }, relativeTo: anchor)
+        var ids = range?.targets(in: visible.filter { $0.id != relatedID }, relativeTo: anchor) ?? selected
         var cursor = next
-        while range != .above, let token = cursor {
+        while let range, range != .above, let token = cursor {
           let page = try await api.articles(
             in: active, cursor: token, filter: request.filter, since: since, headlinesOnly: true)
           guard query == request, snapshot == boundary else { return }
@@ -1113,7 +1219,18 @@ struct Library: View {
           cursor = page.hasMore ? page.nextCursor : nil
         }
         var seen = Set<Int>()
-        pendingRead = ReadRequest(range: range, ids: ids.filter { seen.insert($0).inserted })
+        let targets = ids.filter { seen.insert($0).inserted }
+        let grouped = request.filter.style.events
+        let expanded = grouped ? try await api.previewEventRead(targets) : nil
+        guard query == request, snapshot == boundary else { return }
+        var context = title ?? "this list"
+        if selection == .search {
+          context += scope == .saved ? " · Saved" : scope == .unread ? " · Unread" : " · All Feeds"
+        }
+        if !filter.search.isEmpty { context += " · “\(filter.search)”" }
+        pendingRead = ReadRequest(
+          range: range, scope: context, rowCount: targets.count, ids: expanded ?? targets,
+          expandEvents: grouped && expanded == nil)
       } catch { report(error) }
     }
   }
@@ -1123,11 +1240,12 @@ struct Library: View {
   }
 
   private func apply(
-    _ action: ArticleAction, ids: [Int], undoing: Bool = false, automatic: Bool = false
+    _ action: ArticleAction, ids: [Int], undoing: Bool = false, automatic: Bool = false, confirmed: ReadRequest? = nil
   ) async {
     guard !previewing, !writing, !ids.isEmpty else { return }
     writing = true
     checkID = UUID()
+    if confirmed != nil { endSelection() }
     var applied: [Int] = []
     defer {
       writing = false
@@ -1138,7 +1256,9 @@ struct Library: View {
       let grouped = filter.style.events && action == .read(true) && !undoing
       for start in stride(from: 0, to: ids.count, by: 50) {
         let batch = Array(ids[start..<min(start + 50, ids.count)])
-        let result = try await grouped ? api.readEvents(batch) : api.synchronize(action, ids: batch)
+        let result = try await grouped
+          ? api.markRead(batch, expandEvents: confirmed?.expandEvents ?? true)
+          : api.synchronize(action, ids: batch)
         applied += result.applied
         let states = Dictionary(uniqueKeysWithValues: result.states.map { ($0.id, $0) })
         for i in rows.indices {
@@ -1231,6 +1351,8 @@ struct Library: View {
       let counts = try await api.overview(filter.style)
       guard id == checkID, request == query, !Task.isCancelled else { return }
       overview = counts
+      countsGrouped = request.filter.style.events
+      notifications.updateBadge(counts, for: api)
       guard let active, selection != .search || !filter.search.isEmpty else { return }
       if previewing {
         await load()
@@ -1337,7 +1459,11 @@ struct Library: View {
     do {
       let style = filter.style
       let counts = try await api.overview(style)
-      if style == filter.style { overview = counts }
+      if style == filter.style {
+        overview = counts
+        countsGrouped = style.events
+        notifications.updateBadge(counts, for: api)
+      }
       updated = Date()
       if title == nil { selection = nil }
     } catch {

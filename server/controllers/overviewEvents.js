@@ -1,3 +1,5 @@
+import { applePush } from '../services/push/applePush.js';
+
 // Streams carry invalidations only. Each tab reloads its own grouped, authorized counts.
 const subscribers = new Map();
 const accountScope = ({ userId, accountKey, passwordChangedAt }) =>
@@ -35,6 +37,7 @@ export const streamOverviewEvents = (req, res) => {
 };
 
 export const notifyOverviewChange = user => {
+  applePush.badgeChanged(user.userId);
   for (const client of subscribers.get(accountScope(user)) ?? []) {
     if (!client.write('event: counts-changed\ndata: {}\n\n')) client.destroy();
   }

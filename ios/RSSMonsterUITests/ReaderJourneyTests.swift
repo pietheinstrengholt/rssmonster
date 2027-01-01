@@ -10,15 +10,17 @@ final class ReaderJourneyTests: XCTestCase {
     let app = XCUIApplication()
     if pad { XCUIDevice.shared.orientation = .landscapeLeft }
     let username = prefix + run + (pad ? "pad" : "phone")
-    let server = prefix == "manage" ? "http://127.0.0.1:18764/api" : "http://127.0.0.1:18762/api"
+    let port = prefix == "manage" ? "18764" : ProcessInfo.processInfo.environment["RSS_TEST_PORT"] ?? "18762"
+    let server = "http://127.0.0.1:\(port)/api"
     app.launchArguments = [
       "-server", server, "-username", username, "-autoRead", "NO", "-compact", "NO",
     ]
     app.launch()
     let password = app.secureTextFields.firstMatch
-    if !password.waitForExistence(timeout: 3) && app.buttons["Settings"].exists {
-      // A retry can restore the disposable user's Keychain session.
-      return app
+    if !password.waitForExistence(timeout: 3) {
+      // A restored Keychain session can resume inside a Feed or the Reader.
+      returnToLibrary(app)
+      if app.buttons["Settings"].exists { return app }
     }
     XCTAssertTrue(password.waitForExistence(timeout: 5))
     XCTAssertEqual(app.textFields.firstMatch.value as? String, server)
@@ -59,6 +61,9 @@ final class ReaderJourneyTests: XCTestCase {
 
   @MainActor func testSubscriptions() throws {
     let app = try start("subs")
+    tap("Import OPML", app)
+    XCTAssertTrue(app.buttons["Choose OPML File"].waitForExistence(timeout: 5))
+    tap("Cancel", app)
     func add(_ url: String, _ name: String, _ title: String) {
       tap("Add Feed", app)
       let field = app.textFields["Feed URL"].firstMatch
@@ -145,7 +150,9 @@ final class ReaderJourneyTests: XCTestCase {
     }
     func expectCount(_ title: String, _ value: Int) {
       let button = app.buttons.matching(
-        NSPredicate(format: "label == %@ AND value == %@", title, String(value))
+        NSPredicate(
+          format: "label == %@ AND value MATCHES %@", title,
+          title == "Unread" ? "\(value), (Grouped by event|Individual articles)" : String(value))
       ).firstMatch
       XCTAssertTrue(button.waitForExistence(timeout: 6), "Expected \(title) \(value)")
     }
@@ -228,6 +235,16 @@ final class ReaderJourneyTests: XCTestCase {
     expectCount("Unread", 206)
     tap("Observatory", app)
     XCTAssertTrue(first.waitForExistence(timeout: 5))
+    first.tap()
+    for _ in 1...21 { tap("Next article", app) }
+    back(app)
+    XCTAssertTrue(row("Sky notes 022").wait(for: \.isHittable, toEqual: true, timeout: 6))
+    capture("ReadingPosition")
+    back(app)
+    tap("All Feeds", app)
+    back(app)
+    tap("Observatory", app)
+    XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
     first.swipeUp()
     XCTAssertFalse(app.buttons["Undo"].waitForExistence(timeout: 1))
     back(app)
@@ -263,6 +280,82 @@ final class ReaderJourneyTests: XCTestCase {
     tap("Ocean", app)
     XCTAssertTrue(row("Tides and currents").waitForExistence(timeout: 5))
     capture("Control")
+  }
+
+  @MainActor private func returnToLibrary(_ app: XCUIApplication) {
+    guard !pad else { return }
+    for _ in 0..<2 where !app.buttons["Settings"].exists && app.buttons["BackButton"].exists {
+      back(app)
+    }
+  }
+
+  @MainActor func testAccessibleSearch() throws {
+    if !pad { XCUIDevice.shared.orientation = .portrait }
+    let app = try start("walk")
+    app.launchArguments += [
+      "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+    ]
+    app.launch()
+    returnToLibrary(app)
+    defer { if !pad { XCUIDevice.shared.orientation = .portrait } }
+    tap("Search articles", app)
+    let field = app.textFields["Search articles"].firstMatch
+    XCTAssertTrue(field.waitForExistence(timeout: 5))
+    field.tap()
+    field.typeText("Sky notes 001\n")
+    let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sky notes 001'")).firstMatch
+    XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    XCTAssertLessThanOrEqual(app.buttons["Search field"].firstMatch.frame.maxX, field.frame.minX)
+    XCTAssertLessThanOrEqual(field.frame.maxX, app.buttons["Clear"].firstMatch.frame.minX)
+    XCTAssertTrue(app.buttons["Scope"].firstMatch.isHittable)
+    capture("LargeSearch")
+    if !pad {
+      XCUIDevice.shared.orientation = .landscapeLeft
+      XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 6))
+      capture("LandscapeSearch")
+    }
+  }
+
+  @MainActor func testNotifications() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["RSS_NOTIFICATION_TEST"] == "1")
+    let app = try start("walk")
+    let board = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    func preferences() {
+      tap("Settings", app)
+      if !app.buttons["Notifications & Badges"].isHittable {
+        app.buttons["Reader appearance"].swipeUp()
+      }
+      tap("Notifications & Badges", app)
+    }
+    func toggle(_ name: String) {
+      let control = app.switches[name].firstMatch
+      XCTAssertTrue(control.waitForExistence(timeout: 5))
+      control.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+    }
+
+    preferences()
+    toggle("Unread app badge")
+    let allow = board.buttons["Allow"].firstMatch
+    if allow.waitForExistence(timeout: 4) { allow.tap() }
+    toggle("New article alerts")
+    capture("Notifications")
+    app.navigationBars.buttons.firstMatch.tap()
+    tap("Done", app)
+    tap("All Feeds", app)
+    XCUIDevice.shared.press(.home)
+    capture("UnreadBadge")
+    let banner = board.staticTexts["RSSMonster test delivery"].firstMatch
+    XCTAssertTrue(banner.waitForExistence(timeout: 15))
+    capture("NotificationBanner")
+    banner.tap()
+    XCTAssertTrue(app.navigationBars["Unread"].waitForExistence(timeout: 8))
+    capture("OpenedUnread")
+    back(app)
+    preferences()
+    toggle("New article alerts")
+    toggle("Unread app badge")
+    XCUIDevice.shared.press(.home)
+    capture("BadgeCleared")
   }
 
   @MainActor func testManagement() throws {

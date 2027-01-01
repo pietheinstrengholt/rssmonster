@@ -27,6 +27,7 @@ server/public
 .env.*
 *.pem
 *.key
+**/*.p8
 
 # =========================
 # OS / Editor junk

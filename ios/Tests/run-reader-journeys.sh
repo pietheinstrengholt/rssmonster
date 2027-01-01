@@ -48,8 +48,35 @@ if [[ ${1:-} == --management ]]; then
   exit 0
 fi
 node Tests/readerLibrary.mjs "$run"
+if [[ ${1:-} == --notifications ]]; then
+  plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_NOTIFICATION_TEST -string 1 "$file"
+  plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_TEST_PORT -string "${RSS_TEST_PORT:-18762}" "$file"
+  deliver() {
+    local name=$1 device=$2
+    for ((i=0; i<120; i++)); do
+      if grep -q "Added attachment named 'UnreadBadge'" "$out/$name.log" 2>/dev/null; then
+        echo '{"aps":{"alert":{"title":"RSSMonster","body":"RSSMonster test delivery"},"badge":206}}' |
+          xcrun simctl push "$device" org.rssmonster.RSSMonster -
+        return
+      fi
+      sleep 1
+    done
+    return 1
+  }
+  deliver phone "$PHONE_UDID" &
+  senderPhone=$!
+  deliver pad "$PAD_UDID" &
+  senderPad=$!
+  trap 'kill "$senderPhone" "$senderPad" 2>/dev/null || true' EXIT
+  run_pair "" -only-testing:"$suite/testNotifications"
+  wait "$senderPhone"
+  wait "$senderPad"
+  trap - EXIT
+  exit 0
+fi
 run_pair "" -only-testing:"$suite/testReading" -only-testing:"$suite/testSubscriptions"
 node Tests/readerLibrary.mjs "$run" verify
+run_pair search- -only-testing:"$suite/testAccessibleSearch"
 if [[ "${RSS_CRAWL_TEST_FEEDS:-0}" == 1 ]]; then
   node Tests/readerLibrary.mjs "$run" crawl
   plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_READER_PUBLISHERS -string 1 "$file"

@@ -1,3 +1,4 @@
+import { applePush } from './applePush.js';
 import { getPushConfiguration } from './configuration.js';
 export { getPushConfiguration } from './configuration.js';
 import { createHash } from 'node:crypto';
@@ -63,6 +64,14 @@ export const removePushSubscription = (userId, endpoint) =>
 export const sendNewArticlePush = async (userId, count, { logger = console } = {}) => {
   const safeCount = Math.max(0, Math.trunc(Number(count) || 0));
   if (!userId || safeCount === 0) return { sent: 0, removed: 0 };
+  const [, webResult] = await Promise.all([
+    applePush.send(userId, safeCount).catch(() => logger.error('[APNs] New Article delivery failed')),
+    sendWebPush(userId, safeCount, logger)
+  ]);
+  return webResult;
+};
+
+const sendWebPush = async (userId, safeCount, logger) => {
   const configuration = await getPushConfiguration();
   if (!configuration.enabled) return { sent: 0, removed: 0 };
 

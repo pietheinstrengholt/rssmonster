@@ -1,3 +1,4 @@
+import { applePush } from '../services/push/applePush.js';
 import db from '../models/index.js';
 import {
   getPushConfiguration,
@@ -70,4 +71,31 @@ const unsubscribe = async (req, res) => {
   return res.status(200).json({ subscribed: false });
 };
 
-export default { getConfiguration, getSubscriptionStatus, checkSubscription, subscribe, unsubscribe };
+const apple = async (req, res) => {
+  const { installation, token, sandbox, alerts, badge } = req.body;
+  const { userId, exp } = req.userData;
+  if (!userId) return res.sendStatus(401);
+  if (typeof installation !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(installation)) {
+    return res.status(400).json({ message: 'Invalid installation.' });
+  }
+  const where = { userId, installation };
+  if (alerts === false && badge === false) {
+    await db.ApplePushSubscription.destroy({ where, logging: false });
+    return res.json({ subscribed: false });
+  }
+  if (typeof token !== 'string' || !/^(?:[0-9a-f]{2}){16,256}$/.test(token) ||
+      [alerts, badge, sandbox].some(value => typeof value !== 'boolean') || !Number.isFinite(exp)) {
+    return res.status(400).json({ message: 'Invalid Apple push subscription.' });
+  }
+  if (!applePush.enabled()) return res.status(503).json({ message: 'Apple push is not configured.' });
+  // APNs may rotate tokens. Replace only this account's installation.
+  await db.sequelize.transaction(async transaction => {
+    await db.ApplePushSubscription.destroy({ where, transaction, logging: false });
+    await db.ApplePushSubscription.upsert({
+      ...where, token, sandbox, alerts, badge, expiresAt: new Date(exp * 1000)
+    }, { transaction, logging: false });
+  });
+  return res.json({ subscribed: true });
+};
+
+export default { apple, getConfiguration, getSubscriptionStatus, checkSubscription, subscribe, unsubscribe };

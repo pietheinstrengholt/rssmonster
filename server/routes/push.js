@@ -4,6 +4,7 @@ import userMiddleware from '../middleware/users.js';
 
 export const router = express.Router();
 
+router.post('/apple', userMiddleware.isLoggedIn, userMiddleware.requireAccountKey, pushController.apple);
 router.get('/configuration', userMiddleware.isLoggedIn, pushController.getConfiguration);
 router.get('/subscription', userMiddleware.isLoggedIn, pushController.getSubscriptionStatus);
 router.post('/subscription/status', userMiddleware.isLoggedIn, pushController.checkSubscription);

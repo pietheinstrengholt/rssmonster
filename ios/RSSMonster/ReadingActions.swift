@@ -25,9 +25,29 @@ enum ReadRange: String, CaseIterable {
 }
 
 struct ReadRequest: Identifiable {
-  let range: ReadRange
+  let range: ReadRange?
+  let scope: String
+  let rowCount: Int
   let ids: [Int]
+  let expandEvents: Bool
   let id = UUID()
+
+  var message: String {
+    let action = range?.rawValue ?? "Mark selection as read"
+    let context = "\(action) in \(scope)"
+    guard !ids.isEmpty else { return "\(context)\n\nNo unread articles in this range." }
+    let rows = rowCount == 1 ? "1 unread row" : "\(rowCount.formatted()) unread rows"
+    if expandEvents {
+      return "\(context)\n\n\(rows), plus any other unread articles in the same events. Your server can’t preview the total."
+    }
+    let count = ids.count == 1 ? "1 article" : "\(ids.count.formatted()) articles"
+    if ids.count > rowCount {
+      let extra = ids.count - rowCount
+      let related = extra == 1 ? "1 more article" : "\(extra.formatted()) more articles"
+      return "\(context)\n\n\(count) in total. This includes \(rows) and \(related) from the same events."
+    }
+    return "\(context)\n\n\(count) will be marked as read."
+  }
 }
 
 struct ReadingUndo: Identifiable {

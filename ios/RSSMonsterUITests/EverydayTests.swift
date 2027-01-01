@@ -62,6 +62,12 @@ final class EverydayTests: XCTestCase {
     capture("Selection")
     tap("Read status")
     tap("Mark read")
+    XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+    capture("ReadConfirmation")
+    let message = app.alerts.firstMatch.staticTexts.matching(
+      NSPredicate(format: "label CONTAINS '2 articles' OR label CONTAINS '2 unread rows'"))
+    XCTAssertTrue(message.firstMatch.exists, app.alerts.firstMatch.debugDescription)
+    tap("Mark read")
     capture("Undo")
     tap("Undo")
     XCTAssertTrue(earth.waitForExistence(timeout: 5))

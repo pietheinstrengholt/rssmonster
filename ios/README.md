@@ -29,6 +29,47 @@ Changes require a connection. The app applies the confirmed server state and
 refreshes counts. Undo is available for seven seconds for the latest confirmed
 read or save action. It reverses only the changes applied by that action.
 
+## 0.4 · Reading Experience & Accessibility
+
+- Start an empty library with **Add Feed** or **Import OPML**.
+- The Unread badge identifies whether Events are grouped or Articles counted
+  individually. Change grouping in **Filter & Sort**.
+- At accessibility text sizes and on compact-height screens, the Search
+  scope menu replaces the All, Unread and Saved segments. **Filter & Sort**
+  stays in the toolbar.
+- After Next or Previous, Back returns to the current Article in the list.
+  If it left the list, the app looks for the next visible Article, then the previous one.
+- Marking a selection or range read asks for confirmation. In Events mode,
+  the app uses `POST /api/articles/markasread/preview` to count unread
+  coverage and confirms only those Article IDs. With an older server the
+  dialog warns that more coverage may be included without an exact total.
+
+## Notifications and Home Screen badge
+
+Open **Settings → Notifications & Badges** and enable **New article alerts**,
+**Unread app badge**, or both. These preferences are per account on this device.
+The system permission prompt appears when you opt in. If permission is denied,
+use the link in the app to change notification settings. A tap opens Unread.
+The badge uses individual visible unread Articles, including grouped coverage.
+On an older server without the individual total it falls back to the Library count.
+
+For remote delivery enable Push Notifications on the Apple App ID and use a
+matching provisioning profile. Debug builds register for sandbox delivery and
+Release builds for production. Match the signing environment when distributing.
+For local-only testing with a profile that lacks push, override
+`CODE_SIGN_ENTITLEMENTS=` when building. The badge still updates during sync.
+Apply the [database migration](../server/migrations/README.md) and configure the
+[API and crawl worker](../server/services/push/README.md#apple-push-notification-service-apns)
+before enabling remote delivery. The server signs APNs requests separately
+from browser Web Push.
+
+With the disposable reader journey setup below, run
+`bash Tests/run-reader-journeys.sh --notifications` on two booted simulators.
+The test grants permission, records the badge, injects a simulated banner,
+opens Unread and turns off both switches. It uses port 18762 unless you set
+`RSS_TEST_PORT`. This checks the client without contacting Apple’s provider
+API. Live delivery requires a signed device build and server credentials.
+
 ## Startup and ranked pages
 
 After Keychain restoration the app can show a protected preview of the last
@@ -247,7 +288,7 @@ database checks. Avoid pointing the test API at an account library you use.
 The opt-in EverydayTests and IntelligentTests above cover bulk actions,
 Undo, Reader position, Event grouping and ranked lists on separate libraries.
 The simulator journeys do not test physical-device background delivery,
-push, publisher crawl endurance or service workers.
+live APNs delivery, publisher crawl endurance or service workers.
 
 For a live publisher pass use `RSS_CRAWL_TEST_FEEDS=1 bash Tests/run-reader-journeys.sh`.
 After verification, the runner requests one scoped NASA crawl per subscription

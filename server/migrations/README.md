@@ -60,3 +60,7 @@ pending migration, applies it, runs it again and verifies the final status.
 The test-only file never enters the release directory.
 
 For a new forward migration, append the next four-digit numbered .mjs file exporting a constant named sql. The next available number is `0010`. Keep the SQL transactional and independent of runtime models. Do not put transaction commands in migrations. Add fresh-install and upgrade coverage before distribution.
+
+[0010](0010-apple-push.mjs) stores iPhone and iPad APNs subscriptions separately
+from browser subscriptions. The device token is the primary key. Deleting a user
+cascades to their registrations. Existing accounts start with no registrations.

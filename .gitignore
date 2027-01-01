@@ -20,6 +20,7 @@ server/reports/recommendations/
 node_modules/
 client/coverage/
 .env
+*.p8
 /*.sql
 # Frozen real incremental embeddings share the existing model-qualified cache.
 server/dist

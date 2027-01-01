@@ -2,12 +2,15 @@ import SwiftUI
 
 @main
 struct RSSMonsterApp: App {
+  @UIApplicationDelegateAdaptor(Notifications.self) private var notifications
+
   var body: some Scene {
-    WindowGroup { ConnectionView() }
+    WindowGroup { ConnectionView().environmentObject(notifications) }
   }
 }
 
 struct ConnectionView: View {
+  @EnvironmentObject private var notifications: Notifications
   @AppStorage("server") private var server = ""
   @AppStorage("username") private var username = ""
   @State private var password = ""
@@ -73,6 +76,7 @@ struct ConnectionView: View {
     do {
       try store.clear()
       if let api {
+        notifications.signOut(api)
         api.clearFirstPage()
         try? FileManager.default.removeItem(at: api.offlineURL)
       }

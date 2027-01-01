@@ -532,6 +532,10 @@ describe('GET /api/articles/briefing', () => {
 
       expect(list.body.itemIds).toHaveLength(4);
       expect(body.unreadCount).toBe(6);
+      const grouped = await request(app).post(`/api/manager/${endpoint}`).set('Authorization', auth)
+        .send({ grouping: 'event' }).expect(200);
+      expect(grouped.body.individualUnreadCount).toBe(6);
+      expect(grouped.body.unreadCount).toBeLessThan(grouped.body.individualUnreadCount);
       expect(body.briefingCount).toBe(list.body.itemIds.length);
       expect(body.categories[0].briefingCount).toBe(4);
       // The second Feed has a recent unread member whose representative is outside the window.

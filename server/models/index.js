@@ -52,6 +52,7 @@ import FeedCrawlResultModel from './feedCrawlResult.js';
 import ProcessingFailureModel from './processingFailure.js';
 import BriefingPreferenceModel from './briefingPreference.js';
 import FeedUrlAliasModel from './feedUrlAlias.js';
+import ApplePushSubscriptionModel from './applePushSubscription.js';
 import PushSubscriptionModel from './pushSubscription.js';
 import ProcessingJobModel from './processingJob.js';
 import WorkerLeaseModel from './workerLease.js';
@@ -91,6 +92,7 @@ const FeedCrawlResult = FeedCrawlResultModel(sequelize);
 const ProcessingFailure = ProcessingFailureModel(sequelize);
 const BriefingPreference = BriefingPreferenceModel(sequelize);
 const FeedUrlAlias = FeedUrlAliasModel(sequelize);
+const ApplePushSubscription = ApplePushSubscriptionModel(sequelize);
 const PushSubscription = PushSubscriptionModel(sequelize);
 const ProcessingJob = ProcessingJobModel(sequelize);
 const WorkerLease = WorkerLeaseModel(sequelize);
@@ -129,6 +131,8 @@ User.hasMany(FeedUrlAlias, {
 });
 FeedUrlAlias.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 
+User.hasMany(ApplePushSubscription, { foreignKey: 'userId', onDelete: 'CASCADE' });
+ApplePushSubscription.belongsTo(User, { foreignKey: 'userId', as: 'user' });
 User.hasMany(PushSubscription, {
   foreignKey: 'userId',
   as: 'pushSubscriptions',
@@ -357,6 +361,7 @@ export default {
   ProcessingFailure,
   BriefingPreference,
   FeedUrlAlias,
+  ApplePushSubscription,
   PushSubscription,
   ProcessingJob,
   WorkerLease,

@@ -24,7 +24,7 @@ import { explainArticleInterests } from '../services/score/scoreArticlesFromIsla
 import { unfilteredCanonicalArticleWhere } from '../services/duplicates/articleDuplicates.js';
 import { retryDatabaseWrite } from '../utils/databaseRetry.js';
 import { addArticleTags, removeArticleTag } from '../services/articles/articleTags.js';
-import { markArticlesRead } from '../services/articles/bulkRead.js';
+import { markArticlesRead, previewEventRead } from '../services/articles/bulkRead.js';
 import { projectArticles } from '../services/articles/articleProjection.js';
 import { articleStateValues } from '../services/articles/articleInteractionState.js';
 import { validSyncActions, synchronizeArticleActions } from '../services/articles/syncActions.js';
@@ -756,6 +756,16 @@ const getStorySourceArticles = async (req, res, _next) => {
 };
 
 // Mark unread articles as read
+const previewMarkAsRead = async (req, res) => {
+  const userId = req.userData?.userId;
+  if (!userId) return res.status(401).json({ error: 'Unauthorized: missing userId' });
+  const ids = req.body?.articleIds;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 1000 || !ids.every(id => Number.isSafeInteger(id) && id > 0)) {
+    return res.status(400).json({ error: 'Provide 1 to 1000 positive Article IDs.' });
+  }
+  return res.json({ articleIds: await previewEventRead(userId, ids) });
+};
+
 const markAsRead = async (req, res, _next) => {
   try {
     const userId = req.userData.userId;
@@ -1458,6 +1468,7 @@ export default {
   getArticleRecommendations,
   getDevelopingStoryArticles,
   getStorySourceArticles,
+  previewMarkAsRead,
   markAsRead,
   markOpenedOriginal,
   markNotInterested,

@@ -1297,6 +1297,16 @@ describe('article ownership authorization', () => {
       { where: { id: [article.id, ...siblingArticles.map(item => item.id)] } }
     );
 
+    const outsider = await createUser(uniqueName('read-preview-outsider'));
+    const foreign = await createArticleFor(outsider);
+    const preview = articleIds => request(app).post('/api/articles/markasread/preview')
+      .set('Authorization', authHeaderFor(owner)).send({ articleIds });
+    await preview([]).expect(400);
+    await preview(Array(1001).fill(article.id)).expect(400);
+    const result = await preview([article.id, article.id, foreign.article.id]).expect(200);
+    expect(result.body.articleIds.sort()).toEqual([article.id, ...siblingArticles.map(item => item.id)].sort());
+    expect((await article.reload()).status).toBe('unread');
+
     const response = await request(app)
       .post('/api/articles/markasread')
       .set('Authorization', authHeaderFor(owner))
@@ -1305,6 +1315,7 @@ describe('article ownership authorization', () => {
     await Promise.all([article.reload(), ...siblingArticles.map(item => item.reload())]);
     await event.reload();
 
+    expect((await preview([article.id])).body.articleIds).toEqual([]);
     expect(response.status).toBe(200);
     expect([article, ...siblingArticles].map(item => item.status)).toEqual([
       'read',

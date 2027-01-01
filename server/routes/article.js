@@ -14,6 +14,7 @@ router.get('/:articleId/story-sources', userMiddleware.isLoggedIn, articleContro
 router.get('/:articleId', userMiddleware.isLoggedIn, articleController.getArticle);
 router.post('/:articleId/tags', userMiddleware.isLoggedIn, articleController.articleAddTags);
 router.delete('/:articleId/tags/:tagId', userMiddleware.isLoggedIn, articleController.articleRemoveTag);
+router.post('/markasread/preview', userMiddleware.isLoggedIn, articleController.previewMarkAsRead);
 router.post('/markasread', userMiddleware.isLoggedIn, articleController.markAsRead);
 router.post('/sync-actions', userMiddleware.isLoggedIn, userMiddleware.requireAccountKey, articleController.syncActions);
 router.post('/mark-opened-original', userMiddleware.isLoggedIn, articleController.markOpenedOriginal);

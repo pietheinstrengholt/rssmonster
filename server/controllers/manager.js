@@ -36,6 +36,7 @@ const OVERVIEW_FEED_ATTRIBUTES = [
 const OVERVIEW_COUNT_FIELDS = [
   'briefingCount',
   'unreadCount',
+  'individualUnreadCount',
   'readCount',
   'savedCount',
   'hotCount',
@@ -219,6 +220,7 @@ const loadGroupedFeedCounts = (baseWhere, briefingConfig, grouping, includeDevel
       ['id', 'feedId'],
       [Sequelize.literal(briefingConfig.countSql), 'briefingCount'],
       [Sequelize.literal(briefingConfig.nextChangeSql), 'nextChange'],
+      [Sequelize.literal("COUNT(*) FILTER (WHERE articles.status = 'unread')"), 'individualUnreadCount'],
       [count("articles.status = 'unread'"), 'unreadCount'],
       [count("articles.status = 'read'"), 'readCount'],
       [count('articles."savedInd" = 1'), 'savedCount'],
