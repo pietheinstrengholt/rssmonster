@@ -8,6 +8,7 @@ const { Article, BriefingPreference, Feed, Tag, Event } = db;
 import { Op } from 'sequelize';
 import { searchArticles } from "../services/articleSearch/articleSearch.service.js";
 import { MAX_ARTICLE_SEARCH_LENGTH } from '../services/articleSearch/articleQueryParser.service.js';
+import { rankedPage } from '../services/articleSearch/rankedPage.service.js';
 import { ArticleSearchCursorError } from '../services/articleSearch/articleSearchCursor.service.js';
 import {
   DailyBriefingRequestError,
@@ -341,7 +342,8 @@ export const getArticles = async (req, res) => {
         return res.status(400).json({ error: 'newerThanArticleId must be a non-negative integer' });
       }
     }
-    const cursorPagination = req.query.pagination === 'cursor';
+    const ranked = req.query.pagination === 'ranked' && newerThanArticleId === null;
+    const cursorPagination = ranked || req.query.pagination === 'cursor';
     let pagination = null;
     if (cursorPagination) {
       const pageSizeValue = req.query.pageSize ?? '20';
@@ -390,12 +392,13 @@ export const getArticles = async (req, res) => {
       pagination,
       personalization
     };
-    const result = await searchArticles({
+    const options = {
       ...searchOptions,
       includeOldestPublishedAt: req.query.includeOldestPublishedAt === 'true'
         && (cursorPagination || req.query.ageCutoff === 'all'),
       oldestBeforeAgeCutoff: cursorPagination && req.query.ageCutoff !== 'all'
-    });
+    };
+    const result = ranked ? await rankedPage(req.app.locals.rankedArticles, options) : await searchArticles(options);
 
     if (newerThanArticleId !== null) {
       return res.status(200).json({ newerArticleCount: result.articleCount });

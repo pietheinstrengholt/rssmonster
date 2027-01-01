@@ -226,3 +226,10 @@ describe('article ID expressions', () => {
     expect(validateSearchQuery(query).valid).toBe(false);
   });
 });
+
+it('accepts one positive Category ID per Smart Folder', () => {
+    expect(validateSmartFolderQuery('category:5 unread:true').valid).toBe(true);
+    for (const query of ['category:0', 'category:name', 'category:2147483648', 'category:1 category:2']) {
+        expect(validateSmartFolderQuery(query).valid).toBe(false);
+    }
+});

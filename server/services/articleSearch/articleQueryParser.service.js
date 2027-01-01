@@ -22,6 +22,7 @@ const BOOLEAN_FILTER_KEYS = [
 const KNOWN_FILTER_KEYS = new Set([
   ...BOOLEAN_FILTER_KEYS,
   'firstseen',
+  'category',
   'tag',
   'title',
   'author',
@@ -312,6 +313,15 @@ export const parseArticleQuery = ({ search = '', defaultSort = 'desc', strict = 
     }
     // Skips the current entry when matched boolean filter is available.
     if (matchedBooleanFilter) {
+      continue;
+    }
+
+    const categoryMatch = cleaned.match(/^category:([1-9]\d*)$/i);
+    if (categoryMatch && Number(categoryMatch[1]) <= 2147483647) {
+      if (strict && filters.categoryId !== undefined) {
+        rejectExpressionToken('EXPRESSION_INVALID_TOKEN', 'Choose one Category.', cleaned);
+      }
+      filters.categoryId = Number(categoryMatch[1]);
       continue;
     }
 

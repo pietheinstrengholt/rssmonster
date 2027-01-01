@@ -32,6 +32,16 @@
                     <BootstrapIcon icon="info-circle-fill" title="Filter by read state and engagement markers. Read and unread cannot be combined." />
                 </component>
 
+                <label class="smart-folder-field">
+                    <span>Category</span>
+                    <select v-model="draftConfig.categoryId" class="app-form-select">
+                        <option :value="null">All categories</option>
+                        <option v-if="draftConfig.categoryId && !categories.some(item => item.id === draftConfig.categoryId)"
+                            :value="draftConfig.categoryId">Unavailable Category</option>
+                        <option v-for="item in categories" :key="item.id" :value="item.id">{{ item.name }}</option>
+                    </select>
+                </label>
+
                 <label class="smart-folder-check">
                     <input
                         v-model="draftConfig.status.unread"
@@ -399,6 +409,7 @@ export default {
     emits: ['cancel', 'delete', 'save', 'save-copy', 'validation-change'],
     props: {
         portrait: Boolean,
+        categories: { type: Array, default: () => [] },
         smartFolder: { type: Object, required: true },
         aiEnabled: { type: Boolean, default: false }
     },

@@ -35,6 +35,17 @@ describe('PostgreSQL Article search', () => {
     await db.Article.update({ eventId: event.id }, { where: { id: [first.id, second.id] } });
   });
 
+  it('intersects Category expressions with Feed scope, visibility and folder counts', async () => {
+    const { userId, feedId } = owner;
+    const { categoryId } = await db.Feed.findByPk(feedId);
+    const foreign = await db.Category.findOne({ where: { userId: { [db.Sequelize.Op.ne]: userId } } });
+    const expression = `category:${categoryId} aurora`;
+    expect((await search(expression, { pagination: { pageSize: 2 } })).page.itemIds).toEqual([third.id, second.id]);
+    expect((await search(expression, { countOnly: true, smartFolderSearch: true, resolvedFeedIds: [feedId] })).articleCount).toBe(3);
+    expect((await search(`category:${foreign.id}`, { feedId })).itemIds).toEqual([]);
+    expect((await search(expression, { categoryId: foreign.id })).itemIds).toEqual([]);
+  });
+
   it('preserves substrings, short words, accents, punctuation and visible text', async () => {
     for (const [expression, ids] of [
       ['aurora', [third.id, second.id, first.id]],

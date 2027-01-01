@@ -19,6 +19,7 @@ export const expressionPatterns = [
     { name: 'developing', regex: /^developing:(true|false)$/i },
     { name: 'eventCount', regex: /^eventCount:\s*(?:>=\s*)?(\d+)$/i },
     { name: 'hot', regex: /^hot:(true|false)$/i },
+    { name: 'category', regex: /^category:[1-9]\d*$/i },
     { name: 'tag', regex: /^tag:(.+)$/i },
     { name: 'title', regex: /^title:(.+)$/i },
     { name: 'author', regex: /^author:(.+)$/i },
@@ -40,7 +41,7 @@ export const expressionPatterns = [
 /**
  * Known keywords for filter expressions.
  */
-export const knownKeywords = ['id', 'saved', 'unread', 'read', 'openedOriginal', 'seen', 'event', 'briefing', 'developing', 'eventCount', 'hot', 'tag', 'title', 'author', 'language', 'sort', 'grouping', 'limit', 'quality', 'freshness', 'firstSeen'];
+export const knownKeywords = ['id', 'category', 'saved', 'unread', 'read', 'openedOriginal', 'seen', 'event', 'briefing', 'developing', 'eventCount', 'hot', 'tag', 'title', 'author', 'language', 'sort', 'grouping', 'limit', 'quality', 'freshness', 'firstSeen'];
 
 export const normalizeSortValueForApi = sort => {
     const normalized = String(sort).toLowerCase();
@@ -138,6 +139,7 @@ export function validateQuery(query, options = { allowEmpty: true }) {
     // Split on whitespace/commas while preserving field:"quoted phrase" tokens.
     const tokens = workingQuery.match(/(?:[A-Za-z]+:)?"(?:\\.|[^"\\])*"|[^\s,]+/g) || [];
 
+    let categorySeen = false;
     for (const token of tokens) {
         // Skip placeholders
         if (token === '__DAYSAGO_PLACEHOLDER__' || token === '__LASTDAY_PLACEHOLDER__') {
@@ -145,6 +147,13 @@ export function validateQuery(query, options = { allowEmpty: true }) {
         }
 
         const cleaned = token.replace(/[.,;]+$/, '');
+
+        if (/^category:/i.test(cleaned)) {
+            if (categorySeen || !/^category:[1-9]\d*$/i.test(cleaned) || Number(cleaned.slice(9)) > 2147483647) {
+                return { valid: false, error: 'Choose one valid Category.' };
+            }
+            categorySeen = true;
+        }
 
         const specificDateMatch = cleaned.match(/^@(\d{4}-\d{2}-\d{2})$/);
         if (specificDateMatch && !isValidCalendarDate(specificDateMatch[1])) {

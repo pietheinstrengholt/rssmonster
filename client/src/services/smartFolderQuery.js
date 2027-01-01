@@ -6,6 +6,7 @@ export function createEmptySmartFolderConfig() {
     return {
         name: '',
         limitCount: 50,
+        categoryId: null,
         status: {
             unread: false,
             read: false,
@@ -114,7 +115,8 @@ export function parseSmartFolderQuery(query, initialConfig = createEmptySmartFol
         const cleaned = token.replace(/[.,;]+$/, '');
         const lower = cleaned.toLowerCase();
 
-        if (lower === 'unread:true') {
+        if (/^category:[1-9]\d*$/i.test(cleaned)) config.categoryId = Number(cleaned.slice(9));
+        else if (lower === 'unread:true') {
             config.status.unread = true;
             config.status.read = false;
         } else if (lower === 'read:true') {
@@ -151,6 +153,7 @@ export function parseSmartFolderQuery(query, initialConfig = createEmptySmartFol
 export function buildSmartFolderQuery(config) {
     const parts = [];
 
+    if (config.categoryId) parts.push(`category:${config.categoryId}`);
     if (config.status.unread) parts.push('unread:true');
     if (config.status.read) parts.push('read:true');
     if (config.status.saved) parts.push('saved:true');

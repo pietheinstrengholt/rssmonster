@@ -11,6 +11,10 @@ import {
 } from '../src/services/smartFolderQuery.js';
 
 describe('Smart Folder query domain', () => {
+  it('keeps the Category ID across editor round trips', () => {
+    const query = 'category:14 unread:true sort:desc grouping:none limit:50';
+    expect(buildSmartFolderQuery(parseSmartFolderQuery(query))).toBe(query);
+  });
   it('round-trips a complete multiword tag name', () => {
     const query = 'tag:"read later" sort:desc grouping:none limit:50';
     expect(parseSmartFolderQuery(query).content.tags).toBe('read later');

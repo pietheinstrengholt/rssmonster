@@ -359,6 +359,18 @@ export const searchArticles = async ({
       minQualityScore: finalMinQualityScore
     });
 
+    // Intersect the saved Category with the caller's scope, including preloaded folder counts.
+    if (filters.categoryId !== undefined) {
+      baseWhere[Op.and].push({
+        feedId: {
+          [Op.in]: db.sequelize.literal(
+            `(SELECT id FROM feeds WHERE "userId" = ${db.sequelize.escape(userId)} ` +
+            `AND "categoryId" = ${db.sequelize.escape(filters.categoryId)})`
+          )
+        }
+      });
+    }
+
     // Text search logic:
     baseWhere[Op.and].push(
       buildTextSearchWhereClause({

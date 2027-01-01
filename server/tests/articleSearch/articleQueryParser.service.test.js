@@ -9,6 +9,13 @@ import {
 } from '../../services/articleSearch/articleQueryParser.service.js';
 
 describe('articleQueryParser.service', () => {
+  it('validates a single positive Category ID in saved queries', () => {
+    expect(validateArticleExpression('category:32 unread:true').filters.categoryId).toBe(32);
+    for (const expression of ['category:0', 'category:abc', 'category:2147483648', 'category:1 category:2']) {
+      expect(() => validateArticleExpression(expression)).toThrow(ArticleExpressionValidationError);
+    }
+  });
+
   it('accepts canonical boolean filters and rejects obsolete persisted operators', () => {
     expect(validateArticleExpression('saved:true openedOriginal:false').filters).toMatchObject({ saved: true, openedOriginal: false });
     for (const expression of ['favorite:true', 'star:true', 'clicked:false']) {

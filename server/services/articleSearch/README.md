@@ -52,6 +52,22 @@ evaluations use the same request clock and are discarded after delivery; standal
 detail requests create their own context. Attribution still checks the persisted
 score before explaining it. No scoring weights, evidence bounds or expiry rules change.
 
+### Ranked pagination
+
+Use `pagination=ranked&pageSize=20&persistSettings=false` on GET /api/articles.
+Keep the same parameters and add the returned signed cursor on subsequent
+requests. The existing ranking runs before slicing. Only the requested page
+is hydrated, with current ownership, visibility and Article state. The list
+order remains stable during scrolling. Restart at page one on HTTP 410.
+
+For up to one minute, ordinary first pages can reuse the same order if the
+account revision, row version fingerprints and Island activity still agree.
+Search expressions, diagnostics, settings writes and Briefing bypass reuse.
+The application retains up to 128 snapshots and one million IDs in total.
+Cursors expire after 30 minutes and need the same server process. A restart
+or capacity eviction can end a snapshot early. Larger single lists return
+422 so clients can fall back to the original ID contract.
+
 Article recommendation presentation includes `interestEvaluation` with `scoredAt`,
 `ageMs`, and `state` (`evaluated` or `untracked`). An evaluated zero is neutral,
 not untouched. Null means untouched since instrumentation or unknown legacy history;

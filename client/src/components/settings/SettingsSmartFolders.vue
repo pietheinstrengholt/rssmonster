@@ -116,6 +116,7 @@
                             v-if="selectedSmartFolderId === smartFolder.localId"
                             :ref="setSmartFolderEditorRef"
                             :smart-folder="smartFolder"
+                            :categories="overviewStore.categories"
                             :portrait="portrait"
                             :ai-enabled="aiEnabled"
                             @validation-change="editorQueryInvalid = $event"

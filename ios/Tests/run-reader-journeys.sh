@@ -1,0 +1,57 @@
+#!/bin/bash
+# Run from a shell configured for the disposable test DB and local API.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${PHONE_UDID:?Set PHONE_UDID to a disposable iPhone simulator}"
+: "${PAD_UDID:?Set PAD_UDID to a disposable iPad simulator}"
+export NODE_ENV=test
+run=$(date +%s)
+out=$(mktemp -d "${TMPDIR:-/tmp}/rssmonster-journey.XXXXXXXX")
+echo "Run $run with results in $out"
+xcodebuild -scheme RSSMonster -derivedDataPath "$out/build" \
+  -destination "platform=iOS Simulator,id=$PHONE_UDID" build-for-testing > "$out/build.log"
+files=("$out"/build/Build/Products/RSSMonster*.xctestrun)
+file=${files[0]}
+plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_READER_RUN -string "$run" "$file"
+run_device() {
+  local name=$1 device=$2
+  shift 2
+  xcodebuild test-without-building -xctestrun "$file" \
+    -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO \
+    "$@" \
+    -resultBundlePath "$out/$name.xcresult" > "$out/$name.log" 2>&1 || {
+      tail -20 "$out/$name.log"
+      return 1
+    }
+  xcrun xcresulttool export attachments --path "$out/$name.xcresult" --output-path "$out/$name"
+}
+run_pair() {
+  local prefix=$1 phone pad status=0
+  shift
+  run_device "${prefix}phone" "$PHONE_UDID" "$@" &
+  phone=$!
+  run_device "${prefix}pad" "$PAD_UDID" "$@" &
+  pad=$!
+  wait "$phone" || status=1
+  wait "$pad" || status=1
+  return "$status"
+}
+suite=RSSMonsterUITests/ReaderJourneyTests
+if [[ ${1:-} == --management ]]; then
+  node Tests/managementLibrary.mjs "$run"
+  run_pair "" -only-testing:"$suite/testManagement"
+  node Tests/managementLibrary.mjs "$run" verify
+  swiftc RSSMonster/API.swift RSSMonster/IntelligentReading.swift RSSMonster/ManagementAPI.swift \
+    Tests/ManagementChecks.swift -o "$out/checks"
+  node Tests/managementLibrary.mjs "${run}1" checks
+  "$out/checks" "${run}1"
+  exit 0
+fi
+node Tests/readerLibrary.mjs "$run"
+run_pair "" -only-testing:"$suite/testReading" -only-testing:"$suite/testSubscriptions"
+node Tests/readerLibrary.mjs "$run" verify
+if [[ "${RSS_CRAWL_TEST_FEEDS:-0}" == 1 ]]; then
+  node Tests/readerLibrary.mjs "$run" crawl
+  plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_READER_PUBLISHERS -string 1 "$file"
+  run_pair publisher- -only-testing:"$suite/testPublisherReading"
+fi

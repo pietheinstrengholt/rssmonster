@@ -89,6 +89,10 @@ saved-folder context. Counts are fetched snapshots. **Save current view** create
 a draft from supported filters, not an exact clone of every navigation ID,
 publication-age control, or advanced component threshold.
 
+A saved `category:42` filter follows the Category by ID. It intersects the
+current Feed scope with the account’s Feeds in that Category. Moving a Feed
+changes which Articles match. An unavailable Category returns no matches.
+
 ### Search expression and condition
 
 Search and Smart Folders share a language of free text, quoted values, filter
