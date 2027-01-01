@@ -21,7 +21,7 @@ describe('recent implicit held-out transfer with frozen embeddings', () => {
     expect(targets.some(a => a.regression.expectedInterest === 'neutral')).toBe(true);
     const now = Date.parse('2026-09-15T12:00:00Z');
     const records = [];
-    for (const type of ['click', 'deep-read']) {
+    for (const [type, authority] of [['click', 0.10], ['deep-read', 0.05]]) {
       const source = { ...sourceFixture, ...byId.get(sourceFixture.sourceId), id: sourceFixture.sourceId,
         positiveInd: 0, savedInd: 0, negativeInd: 0, openedOriginalCount: type === 'click' ? 1 : 0,
         attentionBucket: type === 'deep-read' ? 3 : 0, lastOpenedOriginalAt: new Date(now), lastMeaningfulReadAt: new Date(now) };
@@ -36,8 +36,10 @@ describe('recent implicit held-out transfer with frozen embeddings', () => {
         if (fixture.regression.expectedInterest === 'neutral') expect(result.score).toBe(0);
         else {
           expect(result.score).toBeGreaterThan(0);
-          expect(result.score).toBeLessThanOrEqual(type === 'click' ? 0.05 : 0.10);
-          expect(result.paths[0]).toMatchObject({ matchType: 'implicit-behavior', implicitType: type, seedSelf: false });
+          expect(result.score).toBeLessThanOrEqual(authority);
+          const [path] = result.paths;
+          expect(path).toMatchObject({ matchType: 'implicit-behavior', implicitType: type, seedSelf: false, recencyFactor: 1 });
+          expect(result.score).toBe(Number((authority * path.relationshipConfidence * path.intentCompatibility).toFixed(4)));
         }
         expect(evaluateArticleInterest(candidate, { ...context, now: now + 8 * 86400000 }).score).toBe(0);
         records.push({ sourceId: source.id, targetId: candidate.id, title: candidate.title, type, ...result });

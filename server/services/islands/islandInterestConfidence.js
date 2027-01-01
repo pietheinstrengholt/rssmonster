@@ -330,24 +330,23 @@ async function readIslandEvidence(userId, { now, positiveOnly, confidenceOnly, v
   const opened = { openedOriginalCount: { [Op.gt]: 0 } };
   const meaningful = { attentionBucket: { [Op.gte]: 3 } };
   const positiveFlags = [{ positiveInd: 1 }, { savedInd: 1 }];
-  const [behavior, clicks, negative, positive, openedOriginal, read, saves] = await Promise.all([
-    islands.length ? query({ [Op.or]: [...positiveFlags, { negativeInd: 1 }, meaningful] },
-      EVIDENCE_LIMIT, BEHAVIOR_TIMESTAMP_FIELDS) : [],
-    islands.length ? query(opened, EVIDENCE_LIMIT, BEHAVIOR_TIMESTAMP_FIELDS) : [],
-    confidenceOnly ? [] : query({ negativeInd: 1, [Op.and]: [recent('negativeFeedbackAt')] },
-      EXPLICIT_EVIDENCE_LIMIT, ['negativeFeedbackAt']),
-    // Keep the flag-only predicate available for index condition pushdown.
-    confidenceOnly ? [] : query({ negativeInd: 0, [Op.or]: positiveFlags,
-      [Op.and]: [{ [Op.or]: [recent('positiveFeedbackAt'), recent('savedAt')] }]
-    }, EXPLICIT_EVIDENCE_LIMIT, ['positiveFeedbackAt', 'savedAt']),
-    confidenceOnly ? [] : implicitQuery('lastOpenedOriginalAt', opened),
-    confidenceOnly ? [] : implicitQuery('lastMeaningfulReadAt', meaningful),
-    confidenceOnly ? [] : db.Article.findAll({
-      where: { ...where, savedInd: 1, negativeInd: 0, savedAt: { [Op.lte]: new Date(now) } },
-      attributes: ['id', 'savedAt'], order: [['savedAt', 'DESC'], ['id', 'ASC']],
-      limit: SAVED_EVIDENCE_LIMIT, raw: true, transaction
-    })
-  ]);
+  // The repeatable-read snapshot uses one PostgreSQL connection.
+  const behavior = islands.length ? await query({ [Op.or]: [...positiveFlags, { negativeInd: 1 }, meaningful] },
+    EVIDENCE_LIMIT, BEHAVIOR_TIMESTAMP_FIELDS) : [];
+  const clicks = islands.length ? await query(opened, EVIDENCE_LIMIT, BEHAVIOR_TIMESTAMP_FIELDS) : [];
+  const negative = confidenceOnly ? [] : await query({ negativeInd: 1, [Op.and]: [recent('negativeFeedbackAt')] },
+    EXPLICIT_EVIDENCE_LIMIT, ['negativeFeedbackAt']);
+  // Keep the flag-only predicate available for index condition pushdown.
+  const positive = confidenceOnly ? [] : await query({ negativeInd: 0, [Op.or]: positiveFlags,
+    [Op.and]: [{ [Op.or]: [recent('positiveFeedbackAt'), recent('savedAt')] }]
+  }, EXPLICIT_EVIDENCE_LIMIT, ['positiveFeedbackAt', 'savedAt']);
+  const openedOriginal = confidenceOnly ? [] : await implicitQuery('lastOpenedOriginalAt', opened);
+  const read = confidenceOnly ? [] : await implicitQuery('lastMeaningfulReadAt', meaningful);
+  const saves = confidenceOnly ? [] : await db.Article.findAll({
+    where: { ...where, savedInd: 1, negativeInd: 0, savedAt: { [Op.lte]: new Date(now) } },
+    attributes: ['id', 'savedAt'], order: [['savedAt', 'DESC'], ['id', 'ASC']],
+    limit: SAVED_EVIDENCE_LIMIT, raw: true, transaction
+  });
   const evidence = recentEvidence([behavior, clicks], EVIDENCE_LIMIT);
   const supportIslandsByArticleId = new Map();
   for (const island of islands) {

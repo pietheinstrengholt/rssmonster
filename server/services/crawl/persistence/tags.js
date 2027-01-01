@@ -89,6 +89,10 @@ export const saveArticleTags = async ({
   // Builds the article tags while performing save article tags.
   const tags = buildArticleTags({ inferredTags, providerTags, feedTags, ruleTags });
 
+  await insertArticleTags(articleId, userId, tags, transaction);
+};
+
+async function insertArticleTags(articleId, userId, tags, transaction) {
   // Returns early when tags count is value.
   if (tags.length === 0) {
     return;
@@ -98,7 +102,7 @@ export const saveArticleTags = async ({
     tags.map(tag => ({ articleId, userId, name: tag.name, tagType: tag.tagType })),
     { transaction, validate: true, returning: false }
   );
-};
+}
 
 // This function reads a tag field from a Sequelize row or plain test object.
 const tagValue = (tag, field) => typeof tag?.getDataValue === 'function'
@@ -161,13 +165,7 @@ export const replaceArticleDerivedTags = async ({
     transaction
   });
 
-  // Maps source values into the result produced while performing replace article derived tags.
-  await Promise.all(desiredTags.map(tag => Tag.create({
-    articleId,
-    userId,
-    name: tag.name,
-    tagType: tag.tagType
-  }, { transaction })));
+  await insertArticleTags(articleId, userId, desiredTags, transaction);
 };
 
 // Replaces only inference-owned tags while preserving every deterministic and manual row.
@@ -192,12 +190,7 @@ export const replaceArticleInferredTags = async ({
     where: { articleId, userId, tagType: 'inferred' },
     transaction
   });
-  await Promise.all(desiredNames.map(name => Tag.create({
-    articleId,
-    userId,
-    name,
-    tagType: 'inferred'
-  }, { transaction })));
+  await insertArticleTags(articleId, userId, desiredNames.map(name => ({ name, tagType: 'inferred' })), transaction);
 };
 
 // Reads the persisted provider inputs after tag provenance precedence has been applied.

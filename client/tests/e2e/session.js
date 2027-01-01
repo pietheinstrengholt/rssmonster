@@ -48,7 +48,9 @@ before(async () => {
   Object.assign(process.env, {
     DISABLE_LISTENER: 'true', ALLOW_REGISTRATION: 'true', JWT_SECRET: randomUUID(), FEVER_CREDENTIAL_SECRET: randomUUID(),
     ARTICLE_CURSOR_SECRET: randomUUID(), INFERENCE_BASE_URL: await listen(discovery),
-    INFERENCE_AI_ENABLED: 'true', INFERENCE_API_KEY: '', API_RATE_LIMIT_MAX: '100000'
+    INFERENCE_AI_ENABLED: 'true', INFERENCE_API_KEY: '',
+    // Both tabs and all test accounts share the same loopback address.
+    API_RATE_LIMIT_MAX: '100000', ARTICLE_INTERACTION_RATE_LIMIT_MAX: '100000'
   });
   const { default: app } = await import('../../../server/app.js');
   const auth = await import('../../../server/services/auth/session.js');

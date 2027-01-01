@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocked = vi.hoisted(() => ({
-  tagCreate: vi.fn(),
+  tagBulkCreate: vi.fn(),
   tagDestroy: vi.fn(),
   tagFindAll: vi.fn()
 }));
@@ -9,7 +9,7 @@ const mocked = vi.hoisted(() => ({
 vi.mock('../../models/index.js', () => ({
   default: {
     Tag: {
-      create: mocked.tagCreate,
+      bulkCreate: mocked.tagBulkCreate,
       destroy: mocked.tagDestroy,
       findAll: mocked.tagFindAll
     }
@@ -18,10 +18,10 @@ vi.mock('../../models/index.js', () => ({
 
 describe('crawl tag helpers', () => {
   beforeEach(() => {
-    mocked.tagCreate.mockReset();
+    mocked.tagBulkCreate.mockReset();
     mocked.tagDestroy.mockReset();
     mocked.tagFindAll.mockReset();
-    mocked.tagCreate.mockResolvedValue({});
+    mocked.tagBulkCreate.mockResolvedValue({});
     mocked.tagDestroy.mockResolvedValue(0);
     mocked.tagFindAll.mockResolvedValue([]);
   });
@@ -78,37 +78,22 @@ describe('crawl tag helpers', () => {
       },
       transaction
     });
-    expect(mocked.tagCreate).toHaveBeenCalledWith({
-      articleId: 123,
-      userId: 42,
-      name: 'new-inferred',
-      tagType: 'inferred'
-    }, { transaction });
-    expect(mocked.tagCreate).toHaveBeenCalledWith({
-      articleId: 123,
-      userId: 42,
-      name: 'new-provider',
-      tagType: 'provider'
-    }, { transaction });
-    expect(mocked.tagCreate).toHaveBeenCalledWith({
-      articleId: 123,
-      userId: 42,
-      name: 'feed-existing',
-      tagType: 'feed'
-    }, { transaction });
-    expect(mocked.tagCreate).toHaveBeenCalledWith({
-      articleId: 123,
-      userId: 42,
-      name: 'new-rule',
-      tagType: 'rule'
-    }, { transaction });
-    expect(mocked.tagCreate).not.toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'manual-tag' }),
-      expect.any(Object)
-    );
-    expect(mocked.tagCreate).not.toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'old-inferred' }),
-      expect.any(Object)
-    );
+    expect(mocked.tagBulkCreate).toHaveBeenCalledExactlyOnceWith([
+      { articleId: 123, userId: 42, name: 'new-inferred', tagType: 'inferred' },
+      { articleId: 123, userId: 42, name: 'new-provider', tagType: 'provider' },
+      { articleId: 123, userId: 42, name: 'feed-existing', tagType: 'feed' },
+      { articleId: 123, userId: 42, name: 'new-rule', tagType: 'rule' }
+    ], { transaction, validate: true, returning: false });
+  });
+
+  it('inserts inferred tags together without replacing provider tags', async () => {
+    const transaction = { id: 'inferred-tags' };
+    mocked.tagFindAll.mockResolvedValue([{ name: 'News', tagType: 'provider' }]);
+    const { replaceArticleInferredTags } = await import('../../services/crawl/persistence/tags.js');
+    await replaceArticleInferredTags({ articleId: 123, userId: 42, inferredTags: ['news', 'One', 'two'], transaction });
+    expect(mocked.tagBulkCreate).toHaveBeenCalledExactlyOnceWith([
+      { articleId: 123, userId: 42, name: 'one', tagType: 'inferred' },
+      { articleId: 123, userId: 42, name: 'two', tagType: 'inferred' }
+    ], { transaction, validate: true, returning: false });
   });
 });

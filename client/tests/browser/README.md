@@ -5,7 +5,7 @@ navigation handler, read-state API adapter and backend controller.
 
 | Area | Coverage |
 | --- | --- |
-| Timing | `article-reading-time.test.js`: stationary reading, hidden-tab exclusion, timer expiry at 120 seconds, activity renewal, retry and cleanup |
+| Timing | `article-reading-time.test.js`: stationary reading, hidden-tab exclusion, timer expiry at the 30-second default, activity renewal, retry and cleanup |
 | Layout/navigation | Same suite: Headlines exposure/opening, Reader switching, Expanded single-article attribution and boundary stability |
 | State/settings | Same suite: all three layouts × read/unread × automatic mark-read enabled/disabled |
 | Persistence | `article-feed-read-state.test.js` and server `articleInteractionTime.test.js`: independent observation/state requests, bucket boundaries, preserved timestamps, grouped and bulk reads |

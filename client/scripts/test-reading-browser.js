@@ -27,10 +27,15 @@ try {
   await page.waitForFunction(() => window.readingTest.context.activeReadingArticleId === 1, null, { timeout: 3000 });
   await page.clock.runFor(1000);
   assert.equal((await state()).active, 1, 'real panel scrolling selects readable content');
-  await page.clock.runFor(60000);
-  await page.evaluate(() => window.readingTest.context.finishReadingSession());
+  // The programmatic scroll exposes the Article without renewing the idle deadline.
+  const expectedDuration = await page.evaluate(() => {
+    const context = window.readingTest.context;
+    return context.lastReadingActivityAt + context.readingIdleGraceMs - context.visibleSince.get(1);
+  });
+  await page.clock.runFor(Math.ceil(expectedDuration) + 1000);
+  assert.equal((await state()).active, null, 'stationary reading expires at the idle deadline');
   const first = (await state()).durations[1];
-  assert.ok(first >= 60000 && first <= 62000, `stationary visible time: ${first}`);
+  assert.ok(Math.abs(first - expectedDuration) < 1, `stationary visible time: ${first}`);
 
   await page.evaluate(() => window.readingTest.select(2));
   await page.waitForFunction(() => window.readingTest.context.activeReadingArticleId === 2, null, { timeout: 3000 });

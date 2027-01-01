@@ -31,6 +31,23 @@ const distract = values => db.Article.bulkCreate(Array.from({ length: EVIDENCE_L
 })));
 
 describe('retained Island support', () => {
+  it('finishes each evidence query before reusing the transaction connection', async () => {
+    const { user, values } = await graph();
+    await db.Article.bulkCreate([values, values]);
+    await calibrate(user.id);
+    let active = 0;
+    let peak = 0;
+    db.sequelize.addHook('beforeQuery', 'island-evidence', () => { peak = Math.max(peak, ++active); });
+    db.sequelize.addHook('afterQuery', 'island-evidence', () => { active--; });
+    try {
+      await loadIslandEvidence(user.id, { now });
+      expect(peak).toBe(1);
+    } finally {
+      db.sequelize.removeHook('beforeQuery', 'island-evidence');
+      db.sequelize.removeHook('afterQuery', 'island-evidence');
+    }
+  });
+
   it('reuses unchanged evidence vectors but rechecks ownership, feedback, visibility and the request clock', async () => {
     const { user, values } = await graph();
     const other = await graph();
