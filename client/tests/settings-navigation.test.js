@@ -16,7 +16,7 @@ const getSettingsNavigation = (AIEnabled, role = 'user') => {
 };
 
 // This function mounts Settings with the requested feature and role visibility.
-const mountSettings = ({ AIEnabled = false, role = 'user', stubs = {} } = {}) => {
+const mountSettings = ({ AIEnabled = false, role = 'user', stubs = {}, portrait = false } = {}) => {
   const stores = createFocusedStores({
     auth: { role },
     selection: {
@@ -30,6 +30,7 @@ const mountSettings = ({ AIEnabled = false, role = 'user', stubs = {} } = {}) =>
     overview: { fetchSmartFolders: vi.fn().mockResolvedValue() }
   });
   return mount(Settings, {
+    props: { portrait },
     attachTo: document.body,
     global: {
       plugins: [stores.pinia],
@@ -57,6 +58,89 @@ afterEach(() => {
 });
 
 describe('Settings navigation', () => {
+  it('confirms discarding only the current editor on nested Back', async () => {
+    const back = vi.fn();
+    const wrapper = mountSettings({
+      portrait: true,
+      stubs: {
+        SettingsGeneratedFeeds: {
+          name: 'SettingsGeneratedFeeds',
+          template: '<div />',
+          computed: { portraitPage: () => ({ title: 'Edit Generated Feed', dirty: () => true, back }) }
+        }
+      }
+    });
+    await vi.waitFor(() => expect(wrapper.find('[data-section="generatedFeeds"]').exists()).toBe(true));
+    await selectSettingsSection(wrapper, 'Generated Feeds');
+    expect(wrapper.get('#settings-title').text()).toBe('Edit Generated Feed');
+    await wrapper.get('.settings-back').trigger('click');
+    await wrapper.get('[role="alert"] button').trigger('click');
+    expect(back).not.toHaveBeenCalled();
+    await wrapper.get('.settings-back').trigger('click');
+    await wrapper.setProps({ portrait: false });
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(back).not.toHaveBeenCalled();
+    await wrapper.setProps({ portrait: true });
+    await wrapper.get('.settings-back').trigger('click');
+    await wrapper.get('[role="alert"] button:last-child').trigger('click');
+    expect(back).toHaveBeenCalledOnce();
+    expect(wrapper.emitted('close')).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it('uses the grouped directory as portrait home and restores the selected row on Back', async () => {
+    const wrapper = mountSettings({ portrait: true });
+    await vi.waitFor(() => expect(wrapper.find('.quick-selects').exists()).toBe(true));
+    expect(wrapper.findAll('[role="dialog"]')).toHaveLength(1);
+    expect(wrapper.find('#settings-section-select').exists()).toBe(false);
+    expect(wrapper.find('[data-section="welcome"]').exists()).toBe(false);
+    expect(wrapper.find('[data-section="scores"]').exists()).toBe(false);
+    expect(wrapper.find('[data-section="users"]').exists()).toBe(false);
+    expect(wrapper.find('[data-section="observability"]').exists()).toBe(true);
+    const row = await selectSettingsSection(wrapper, 'Smart Folders');
+    expect(wrapper.get('#settings-title').text()).toBe('Smart Folders');
+    expect(wrapper.get('.settings-sidebar').isVisible()).toBe(false);
+    expect(document.activeElement).toBe(wrapper.get('.settings-back').element);
+    await wrapper.get('.settings-back').trigger('click');
+    await flushPromises();
+    expect(document.activeElement).toBe(row.element);
+    expect(wrapper.emitted('close')).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it('keeps portrait quick controls and administrator destinations available in one dialog', async () => {
+    const wrapper = mountSettings({ portrait: true, role: 'admin', AIEnabled: true });
+    await vi.waitFor(() => expect(wrapper.find('.quick-selects').exists()).toBe(true));
+    expect(wrapper.get('[data-section="scores"]').text()).toBe('Scores');
+    expect(wrapper.get('[data-section="users"]').text()).toBe('Manage Users');
+    wrapper.vm.selectionStore.currentSelection.feedId = '7';
+    await wrapper.vm.$nextTick();
+    const category = wrapper.get('select[aria-label="Category"]');
+    expect(category.element.value).toBe('');
+    await category.setValue('%');
+    expect(wrapper.vm.selectionStore.currentSelection.feedId).toBe('%');
+    const view = wrapper.get('select[aria-label="Content view"]');
+    expect(view.findAll('option').map(option => option.element.value)).toEqual([
+      'expanded', 'summarized', 'summaryBullets', 'headlines'
+    ]);
+    const update = vi.spyOn(wrapper.vm.selectionStore, 'setViewMode').mockImplementation(() => {});
+    await view.setValue('headlines');
+    expect(update).toHaveBeenCalledWith('headlines');
+    const [refresh, add] = wrapper.findAll('.quick-actions button');
+    await refresh.trigger('click');
+    expect(wrapper.emitted('refresh')).toHaveLength(1);
+    wrapper.vm.draftSections = { SettingsActions: { hasUnsavedChanges: true } };
+    await add.trigger('click');
+    expect(wrapper.get('[role="alert"]').isVisible()).toBe(true);
+    expect(wrapper.emitted('close')).toBeUndefined();
+    await wrapper.get('[role="alert"] button').trigger('click');
+    expect(wrapper.get('.settings-sidebar').isVisible()).toBe(true);
+    await add.trigger('click');
+    await wrapper.get('.app-button--outline-danger').trigger('click');
+    expect(wrapper.emitted('close')).toHaveLength(1);
+    wrapper.unmount();
+  });
+
   it('groups administrator destinations by task with Account at the top', () => {
     const wrapper = mountSettings({ AIEnabled: true, role: 'admin' });
     const groups = wrapper.findAll('.settings-sidebar .settings-nav-group');

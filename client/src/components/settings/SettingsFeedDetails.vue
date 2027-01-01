@@ -85,13 +85,13 @@
               No crawl history is available yet.
             </div>
             <div v-else class="feed-details__table-wrap">
-              <table class="feed-details__table">
+              <table class="feed-details__table settings-card-table">
                 <thead>
                   <tr><th>Time</th><th>Feed crawl result</th><th>Duration</th><th>Items</th><th>Details</th></tr>
                 </thead>
                 <tbody>
                   <tr v-for="crawl in recentCrawls" :key="crawl.id" :class="{ 'is-selected': selectedCrawlId === crawl.id }">
-                    <td>
+                    <td data-label="Time">
                       <button
                         type="button"
                         class="feed-details__crawl-select"
@@ -100,17 +100,17 @@
                         @click="selectCrawl(crawl.id)"
                       >{{ formatDateTime(crawl.completedAt) }}</button>
                     </td>
-                    <td><span class="feed-details__status" :class="`feed-details__status--${crawl.status.toLowerCase()}`">{{ crawl.status }}</span></td>
-                    <td>{{ formatDuration(crawl.durationMs) }}</td>
-                    <td>{{ crawl.itemsFetched ?? '—' }}</td>
-                    <td>{{ crawlDetailLabel(crawl) }}</td>
+                    <td data-label="Feed crawl result"><span class="feed-details__status" :class="`feed-details__status--${crawl.status.toLowerCase()}`">{{ crawl.status }}</span></td>
+                    <td data-label="Duration">{{ formatDuration(crawl.durationMs) }}</td>
+                    <td data-label="Items">{{ crawl.itemsFetched ?? '—' }}</td>
+                    <td data-label="Details">{{ crawlDetailLabel(crawl) }}</td>
                   </tr>
                 </tbody>
               </table>
             </div>
           </section>
 
-          <section v-if="selectedCrawlId" class="feed-details__panel feed-details__selected" aria-labelledby="selected-crawl-title">
+          <section v-if="selectedCrawlId" ref="crawlDetails" :tabindex="portrait ? -1 : null" class="feed-details__panel feed-details__selected" aria-labelledby="selected-crawl-title">
             <h4 id="selected-crawl-title">Selected crawl details</h4>
             <div v-if="crawlDetailLoading" class="feed-details__empty" role="status">Loading crawl details…</div>
             <div v-else-if="crawlDetailError" class="feed-details__inline-error" role="alert">
@@ -128,11 +128,11 @@
               <div>
                 <h5>Attempt summary</h5>
                 <div v-if="attemptSummary.length === 0" class="feed-details__empty feed-details__empty--compact">No attempt diagnostics.</div>
-                <table v-else class="feed-details__attempts">
+                <table v-else class="feed-details__attempts settings-card-table">
                   <thead><tr><th>#</th><th>Attempt</th><th>Fetch outcome</th><th>HTTP</th></tr></thead>
                   <tbody>
                     <tr v-for="(attempt, index) in attemptSummary" :key="`${attempt.type}-${index}`">
-                      <td>{{ index + 1 }}</td><td>{{ attempt.type || 'ATTEMPT' }}</td><td>{{ attempt.outcome || 'UNKNOWN' }}</td><td>{{ attempt.httpStatus ?? '—' }}</td>
+                      <td data-label="#">{{ index + 1 }}</td><td data-label="Attempt">{{ attempt.type || 'ATTEMPT' }}</td><td data-label="Fetch outcome">{{ attempt.outcome || 'UNKNOWN' }}</td><td data-label="HTTP">{{ attempt.httpStatus ?? '—' }}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -226,6 +226,7 @@ export default {
   name: 'SettingsFeedDetails',
   emits: ['back', 'edit'],
   props: {
+    portrait: Boolean,
     feedId: {
       type: [Number, String],
       required: true
@@ -370,6 +371,12 @@ export default {
       this.selectedCrawl = null;
       this.crawlDetailError = null;
       this.crawlDetailLoading = true;
+      if (this.portrait) {
+        this.$nextTick(() => {
+          this.$refs.crawlDetails?.focus({ preventScroll: true });
+          this.$refs.crawlDetails?.scrollIntoView({ block: 'start' });
+        });
+      }
       try {
         const response = await fetchFeedCrawlResult(this.feedId, crawlResultId);
         if (this.selectedCrawlId === crawlResultId) {
@@ -511,4 +518,18 @@ export default {
 :global(:root[data-theme='dark']) .feed-details__edit,
 :global(:root[data-theme='dark']) .feed-details__retry-action { background: var(--surface-control); color: var(--text-primary); }
 :global(:root[data-theme='dark']) .feed-details__metric span { color: var(--text-primary); }
+
+.settings-portrait .feed-details__header { gap: 12px; overflow-wrap: anywhere; }
+.settings-portrait .feed-details__header > div { max-width: 100%; }
+.settings-portrait .feed-details__header h3 { font-size: 19px; }
+.settings-portrait .feed-details__metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.settings-portrait .feed-details__metric { padding: 10px; min-height: 0; overflow-wrap: anywhere; }
+.settings-portrait .feed-details__metric strong { font-size: 17px; }
+.settings-portrait .feed-details__layout { grid-template-columns: minmax(0, 1fr); }
+.settings-portrait .feed-details__selected-grid { grid-template-columns: minmax(0, 1fr); }
+.settings-portrait .settings-card-table tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 12px 6px; }
+.settings-portrait .feed-details__table td:last-child { grid-column: 1 / -1; }
+.settings-portrait .feed-details__table tr.is-selected { background: var(--settings-orange-bg); }
+.settings-portrait .feed-details__crawl-select { color: var(--settings-info-text); min-height: 36px; }
+.settings-portrait .feed-details__back { display: none; }
 </style>

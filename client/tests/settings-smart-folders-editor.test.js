@@ -69,6 +69,15 @@ beforeEach(() => {
 });
 
 describe('SettingsSmartFolders coordinator', () => {
+  it('removes only the new placeholder when backing out of a portrait editor', () => {
+    const context = createContext({ portrait: true });
+    context.addSmartFolder();
+    expect(context.portraitPage.title).toBe('New Smart Folder');
+    context.portraitPage.back.call(context);
+    expect(context.smartFolders).toEqual([]);
+    expect(context.portraitPage).toBeNull();
+  });
+
   it.each([false, true])('reconciles the active folder after saving, deleted: %s', async deleted => {
     const context = createContext();
     vi.spyOn(context.overviewStore, 'fetchTopTags').mockResolvedValue();

@@ -498,3 +498,161 @@ body.settings-overlay-open {
 :root[data-theme='dark'] .settings-surface .input-invalid::placeholder {
     color: var(--settings-danger-text);
 }
+
+.settings-surface .settings-portrait {
+    height: 100dvh;
+}
+
+.settings-portrait .settings-layout {
+    grid-template-rows: minmax(0, 1fr);
+}
+
+.settings-surface .settings-portrait .settings-layout .settings-sidebar {
+    display: block;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+    background: var(--surface-card);
+    border: 0;
+    font-size: 15px;
+    overscroll-behavior: contain;
+}
+
+.settings-portrait .settings-nav-group-title {
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-left: 0;
+}
+
+.settings-portrait .settings-nav-group {
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.settings-surface .settings-portrait .settings-sidebar .settings-sidebar-item {
+    min-height: 48px;
+    border-radius: 0;
+    border-top: 1px solid var(--border-subtle);
+    padding: 7px 4px;
+    color: var(--text-primary);
+    font-size: 15px;
+}
+
+.settings-portrait .settings-sidebar-icon {
+    box-sizing: border-box;
+    padding: 6px;
+    width: 30px;
+    height: 30px;
+    align-items: center;
+    background: var(--settings-info-bg);
+    color: var(--settings-info-text);
+    border-radius: var(--radius-control);
+}
+
+.settings-portrait .settings-value {
+    margin-left: auto;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+
+.settings-portrait .settings-sidebar-item > :last-child {
+    color: var(--text-muted);
+    font-size: 14px;
+}
+
+.settings-portrait .settings-close-button,
+.settings-portrait .settings-back {
+    width: 44px;
+    height: 44px;
+    margin-right: -10px;
+}
+
+.settings-portrait .settings-back {
+    border: 0;
+    background: var(--color-transparent);
+    color: var(--settings-info-text);
+    font-size: 20px;
+    margin: 0 0 0 -10px;
+}
+
+.settings-portrait .settings-back + div .settings-title {
+    font-size: 18px;
+}
+
+/* The portrait dialog header already names the active section. */
+.settings-surface .settings-portrait .settings-insight-card:first-child {
+    gap: 10px;
+    padding: 0;
+    margin-bottom: 14px;
+    border: 0;
+    background: var(--color-transparent);
+}
+
+.settings-portrait .settings-insight-card:first-child .settings-insight-icon,
+.settings-portrait .settings-insight-card:first-child .settings-page-eyebrow {
+    display: none;
+}
+
+.settings-portrait .settings-insight-card:first-child h3 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+.settings-surface .settings-portrait .settings-insight-card:first-child p:not(.settings-page-eyebrow) {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.settings-portrait .settings-insight-card--stacked > details {
+    margin-top: 6px;
+    padding-top: 0;
+    border: 0;
+}
+
+.settings-portrait .settings-insight-card--stacked > details > summary {
+    padding: 10px 0;
+}
+
+.settings-portrait .settings-card-table,
+.settings-portrait .settings-card-table tbody {
+    display: block;
+    min-width: 0;
+}
+
+.settings-portrait .settings-card-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}
+
+.settings-portrait .settings-card-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 14px;
+}
+
+.settings-portrait .settings-card-table tr + tr {
+    border-top: 1px solid var(--border-default);
+}
+
+.settings-portrait .settings-card-table tbody td {
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.settings-portrait .settings-card-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 4px;
+    color: var(--text-muted);
+    font-size: 12px;
+    font-weight: 600;
+}

@@ -15,8 +15,13 @@
     </div>
 
     <template v-else-if="processingStatus">
-      <section class="processing-features settings-panel" aria-labelledby="processing-features-title">
-        <h4 id="processing-features-title">AI features</h4>
+      <component
+        :is="portrait ? 'details' : 'section'"
+        class="processing-features settings-panel"
+        aria-labelledby="processing-features-title"
+        :open="portrait && processingStatus.features?.inference === false ? true : undefined"
+      >
+        <component :is="portrait ? 'summary' : 'h4'" id="processing-features-title">AI features</component>
         <p v-if="processingStatus.features?.inference === false">
           No AI features are currently available. Check the inference connection and server feature settings.
         </p>
@@ -38,7 +43,7 @@
             </dd>
           </div>
         </dl>
-      </section>
+      </component>
       <section
         class="processing-health settings-panel"
         :class="`processing-health--${processingStatus.features?.inference === false ? 'disabled' : health.status}`"
@@ -622,6 +627,14 @@
     width: 100%;
   }
 }
+
+.settings-portrait .processing-features { padding: 0 14px; }
+.settings-portrait .processing-features[open] { padding-bottom: 14px; }
+.settings-portrait .processing-features summary { padding: 13px 0; color: var(--settings-info-text); font-weight: 600; cursor: pointer; }
+.settings-portrait .processing-primary-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.settings-portrait .processing-primary-metrics .settings-metric-card { padding: 10px 6px; overflow-wrap: anywhere; }
+.settings-portrait .processing-primary-metrics :deep(.settings-metric-label) { letter-spacing: 0; font-size: 10px; }
+.settings-portrait .processing-secondary dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 </style>
 
 <script>
@@ -688,6 +701,7 @@ const HEALTH_PRESENTATION = Object.freeze({
 });
 
 export default {
+  props: { portrait: Boolean },
   name: 'SettingsProcessingJobs',
   components: {
     SettingsMetric,

@@ -45,6 +45,23 @@ const mountPage = async (items = [webhook()]) => {
 beforeEach(() => vi.clearAllMocks());
 
 describe('Webhooks settings', () => {
+  it('opens one webhook at a time in portrait and keeps desktop edits on rotation', async () => {
+    const wrapper = await mountPage();
+    await wrapper.setProps({ portrait: true });
+    expect(wrapper.find('form').exists()).toBe(false);
+    await wrapper.get('.webhook-list-item').trigger('click');
+    expect(wrapper.vm.portraitPage.dirty()).toBe(false);
+    await wrapper.get('#webhook-signing-secret').setValue('draft');
+    expect(wrapper.vm.portraitPage.dirty()).toBe(true);
+    wrapper.vm.portraitPage.back();
+    await wrapper.setProps({ portrait: false });
+    expect(wrapper.get('#webhook-signing-secret').element.value).toBe('');
+    await wrapper.get('#webhook-signing-secret').setValue('changed');
+    await wrapper.setProps({ portrait: true });
+    expect(wrapper.get('#webhook-signing-secret').element.value).toBe('changed');
+    wrapper.unmount();
+  });
+
   it('loads and selects configured webhooks with readable status and rules', async () => {
     const wrapper = await mountPage([
       webhook(),

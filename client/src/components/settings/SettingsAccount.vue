@@ -467,6 +467,17 @@ export default {
   margin-top: 20px;
 }
 
+/* Safari sizes native time inputs as content boxes. Stretch the field including its padding. */
+.account-settings__schedule > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.account-settings__schedule input {
+  width: auto;
+  min-width: 0;
+}
+
 .account-settings__check {
   align-items: center;
   color: var(--text-primary);

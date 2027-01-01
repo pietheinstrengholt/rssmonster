@@ -1,15 +1,17 @@
 <template>
-  <div id="mobile-container" v-if="mobile" class="overlay">
+  <div v-if="mobile || embedded" :id="embedded ? undefined : 'mobile-container'" :class="{ overlay: !embedded }">
     <div
       ref="dialog"
-      class="options-sheet"
-      @keydown="handleDialogKeydown"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="options-title"
-      aria-describedby="options-description"
+      v-bind="embedded ? {} : {
+        class: 'options-sheet',
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'options-title',
+        'aria-describedby': 'options-description'
+      }"
+      @keydown="!embedded && handleDialogKeydown($event)"
     >
-      <header class="options-header">
+      <header v-if="!embedded" class="options-header">
         <div class="options-heading">
           <h2 id="options-title">
             <span class="options-title-icon" aria-hidden="true">
@@ -28,75 +30,103 @@
         ></button>
       </header>
 
-      <div class="overlay-content" id="mobile">
-        <section class="options-section" aria-labelledby="category-options-heading">
-          <div class="options-section-header">
-            <span class="options-section-number" aria-hidden="true"><BootstrapIcon icon="folder-fill" /></span>
-            <h3 id="category-options-heading">Choose a category</h3>
+      <div :id="embedded ? undefined : 'mobile'" :class="embedded ? 'settings-options' : 'overlay-content'">
+        <template v-if="embedded">
+          <div class="quick-selects">
+            <label>
+              <BootstrapIcon icon="folder-fill" decorative />
+              Category
+              <select aria-label="Category" :value="categoryValue" @change="selectCategory($event.target.value)">
+                <option v-if="!categoryValue" disabled value="">Choose category</option>
+                <option value="%">All categories</option>
+                <option v-for="category in overviewStore.categories" :key="category.id" :value="category.id">{{ category.name }}</option>
+              </select>
+              <BootstrapIcon icon="chevron-down" decorative />
+            </label>
+            <label>
+              <BootstrapIcon icon="eye-fill" decorative />
+              Content view
+              <select aria-label="Content view" :value="mobileView" @change="selectViewMode($event.target.value)">
+                <option v-for="option in visibleViewModeOptions" :key="option.value" :value="option.value">{{ option.mobileLabel || option.label }}</option>
+              </select>
+              <BootstrapIcon icon="chevron-down" decorative />
+            </label>
           </div>
-          <div class="options-list categories">
-            <button type="button"
-              class="options-row category"
-              @click="selectCategory('%')"
-              v-bind:class="{'selected': selectionStore.currentSelection.categoryId == '%'}"
-            >
-              <span class="options-row-icon" aria-hidden="true">
-                <BootstrapIcon icon="folder-fill" />
-              </span>
-              <span class="options-row-label">Show all categories</span>
+          <div class="quick-actions">
+            <button type="button" @click="refreshFeeds"><BootstrapIcon icon="arrow-clockwise" decorative /> Fetch new articles</button>
+            <button type="button" @click="$emit('leave', showNewFeed)"><BootstrapIcon icon="plus-lg" decorative /> Add feed</button>
+          </div>
+          <slot />
+        </template>
+        <template v-else>
+          <section class="options-section" aria-labelledby="category-options-heading">
+            <div class="options-section-header">
+              <span class="options-section-number" aria-hidden="true"><BootstrapIcon icon="folder-fill" /></span>
+              <h3 id="category-options-heading">Choose a category</h3>
+            </div>
+            <div class="options-list categories">
+              <button type="button"
+                class="options-row category"
+                @click="selectCategory('%')"
+                v-bind:class="{'selected': selectionStore.currentSelection.categoryId == '%'}"
+              >
+                <span class="options-row-icon" aria-hidden="true">
+                  <BootstrapIcon icon="folder-fill" />
+                </span>
+                <span class="options-row-label">Show all categories</span>
+              </button>
+              <button type="button"
+                v-for="category in overviewStore.categories"
+                :key="category.id"
+                v-bind:id="category.id"
+                class="options-row category"
+                @click="selectCategory(category.id)"
+                v-bind:class="{'selected': String(selectionStore.currentSelection.categoryId) === String(category.id)}"
+              >
+                <span class="options-row-icon" aria-hidden="true">
+                  <BootstrapIcon icon="folder-fill" />
+                </span>
+                <span class="options-row-label">{{ category.name }}</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="options-section" aria-labelledby="view-options-heading">
+            <div class="options-section-header">
+              <span class="options-section-number" aria-hidden="true"><BootstrapIcon icon="eye-fill" /></span>
+              <h3 id="view-options-heading">Choose content view</h3>
+            </div>
+            <div class="options-view-grid">
+              <button v-for="option in visibleViewModeOptions" :key="option.value" @click="selectViewMode(option.value)" type="button" class="options-view-card" :class="{ selected: selectionStore.currentSelection.viewMode === option.value }">
+                <span class="options-view-title">{{ option.mobileLabel || option.label }}</span>
+                <span class="options-view-description">{{ option.mobileDescription }}</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="options-section" aria-label="Offline">
+            <button type="button" class="options-action-button options-action-button--neutral" @click="openOfflineReading">
+              Offline reading
             </button>
-            <button type="button"
-              v-for="category in overviewStore.categories"
-              :key="category.id"
-              v-bind:id="category.id"
-              class="options-row category"
-              @click="selectCategory(category.id)"
-              v-bind:class="{'selected': String(selectionStore.currentSelection.categoryId) === String(category.id)}"
-            >
-              <span class="options-row-icon" aria-hidden="true">
-                <BootstrapIcon icon="folder-fill" />
-              </span>
-              <span class="options-row-label">{{ category.name }}</span>
-            </button>
-          </div>
-        </section>
+          </section>
 
-        <section class="options-section" aria-labelledby="view-options-heading">
-          <div class="options-section-header">
-            <span class="options-section-number" aria-hidden="true"><BootstrapIcon icon="eye-fill" /></span>
-            <h3 id="view-options-heading">Choose content view</h3>
-          </div>
-          <div class="options-view-grid">
-            <button v-for="option in visibleViewModeOptions" :key="option.value" @click="selectViewMode(option.value)" type="button" class="options-view-card" :class="{ selected: selectionStore.currentSelection.viewMode === option.value }">
-              <span class="options-view-title">{{ option.mobileLabel || option.label }}</span>
-              <span class="options-view-description">{{ option.mobileDescription }}</span>
-            </button>
-          </div>
-        </section>
+          <section class="options-section" aria-labelledby="refresh-options-heading">
+            <div class="options-section-header">
+              <span class="options-section-number" aria-hidden="true"><BootstrapIcon icon="arrow-clockwise" /></span>
+              <h3 id="refresh-options-heading">Fetch new articles</h3>
+            </div>
+            <p>Contact subscribed feeds to fetch new articles, then reload stored results.</p>
+            <button @click="refreshFeeds()" type="button" class="options-action-button options-action-button--refresh">Fetch new articles</button>
+          </section>
 
-        <section class="options-section" aria-label="Offline">
-          <button type="button" class="options-action-button options-action-button--neutral" @click="openOfflineReading">
-            Offline reading
-          </button>
-        </section>
-
-        <section class="options-section" aria-labelledby="refresh-options-heading">
-          <div class="options-section-header">
-            <span class="options-section-number" aria-hidden="true"><BootstrapIcon icon="arrow-clockwise" /></span>
-            <h3 id="refresh-options-heading">Fetch new articles</h3>
-          </div>
-          <p>Contact subscribed feeds to fetch new articles, then reload stored results.</p>
-          <button @click="refreshFeeds()" type="button" class="options-action-button options-action-button--refresh">Fetch new articles</button>
-        </section>
-
-        <section class="options-section" aria-labelledby="new-feed-options-heading">
-          <div class="options-section-header">
-            <span class="options-section-number" aria-hidden="true"><BootstrapIcon icon="plus-lg" /></span>
-            <h3 id="new-feed-options-heading">Add new feed</h3>
-          </div>
-          <button @click="showNewFeed()" type="button" class="options-action-button options-action-button--add">Add new feed</button>
-        </section>
-
+          <section class="options-section" aria-labelledby="new-feed-options-heading">
+            <div class="options-section-header">
+              <span class="options-section-number" aria-hidden="true"><BootstrapIcon icon="plus-lg" /></span>
+              <h3 id="new-feed-options-heading">Add new feed</h3>
+            </div>
+            <button @click="showNewFeed()" type="button" class="options-action-button options-action-button--add">Add new feed</button>
+          </section>
+        </template>
         <section class="options-section options-section--secondary" aria-labelledby="notification-options-heading">
           <div class="options-section-header">
             <h3 id="notification-options-heading">Notifications</h3>
@@ -118,7 +148,7 @@
           <div class="options-section-header">
             <h3 id="chat-options-heading">Chat assistant</h3>
           </div>
-          <button @click="chatAssistant()" type="button" class="options-action-button options-action-button--neutral">{{ uiStore.chatAssistantOpen ? 'Close Chat' : 'Open Chat' }}</button>
+          <button @click="embedded ? $emit('leave', chatAssistant) : chatAssistant()" type="button" class="options-action-button options-action-button--neutral">{{ uiStore.chatAssistantOpen ? 'Close Chat' : 'Open Chat' }}</button>
         </section>
       </div>
     </div>
@@ -126,6 +156,85 @@
 </template>
 
 <style scoped>
+.quick-selects {
+  background: var(--settings-info-bg);
+  border: 1px solid var(--settings-info-border);
+  border-radius: var(--radius-panel);
+  padding: 0 12px;
+}
+
+.quick-selects label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+  min-height: 50px;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.quick-selects label + label {
+  border-top: 1px solid var(--settings-info-border);
+}
+
+.quick-selects select {
+  appearance: none;
+  background: var(--color-transparent);
+  border: 0;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 400;
+  min-width: 0;
+  flex: 1;
+  text-align: right;
+  text-overflow: ellipsis;
+  padding-right: 22px;
+  height: 48px;
+}
+
+.quick-selects option {
+  background: var(--surface-card);
+}
+
+.quick-selects label > :first-child {
+  color: var(--settings-info-text);
+}
+
+.quick-selects label > :last-child {
+  position: absolute;
+  right: 0;
+  pointer-events: none;
+  color: var(--text-muted);
+}
+
+.quick-actions {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1.3fr) minmax(0, 1fr);
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.quick-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 6px;
+  color: var(--settings-info-text);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: var(--surface-card);
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.settings-options .options-section {
+  margin-top: 16px;
+}
+
+
 .overlay {
   align-items: center;
   background: var(--overlay-backdrop);
@@ -521,7 +630,10 @@ import {
   unsubscribeFromPushNotifications
 } from '../../services/pushNotifications.js';
 export default {
-  props: ["mobile"],
+  props: {
+    mobile: [String, Boolean],
+    embedded: Boolean
+  },
   data() {
     return {
       notificationMessage: '',
@@ -544,6 +656,15 @@ export default {
         mobile: true
       });
     },
+    categoryValue() {
+      const { categoryId, feedId, smartFolderId, search, tag } = this.selectionStore.currentSelection;
+      // Choosing the same category must still be able to clear a narrower selection.
+      return feedId !== '%' || smartFolderId || search || tag ? '' : categoryId;
+    },
+    mobileView() {
+      const mode = this.selectionStore.currentSelection.viewMode;
+      return this.visibleViewModeOptions.some(option => option.value === mode) ? mode : 'expanded';
+    },
     notificationButtonDisabled() {
       return this.notificationRequestPending ||
         this.notificationPermission === 'denied' ||
@@ -564,6 +685,10 @@ export default {
     mobile: {
       immediate: true,
       handler(isOpen) {
+        if (this.embedded) {
+          void this.syncNotificationPermission();
+          return;
+        }
         document.body.classList.toggle('mobile-options-open', isOpen);
         if (isOpen) {
           this.opener = document.activeElement;
@@ -576,6 +701,7 @@ export default {
     }
   },
   unmounted() {
+    if (this.embedded) return;
     this.restoreFocus();
     document.body.classList.remove('mobile-options-open');
   },
@@ -603,7 +729,7 @@ export default {
       this.$nextTick(() => this.$emit('open-settings', 'offlineReading'));
     },
     showNewFeed() {
-      this.emitClickEvent("mobile", null);
+      if (!this.embedded) this.emitClickEvent("mobile", null);
       this.uiStore.setShowModal('NewFeed');
     },
     refreshFeeds() {
@@ -667,10 +793,11 @@ export default {
     },
     chatAssistant() {
       this.uiStore.setChatAssistantOpen(!this.uiStore.chatAssistantOpen);
-      this.emitClickEvent('mobile', null);
+      if (!this.embedded) this.emitClickEvent('mobile', null);
     },
     // This function replaces any pending delayed menu close with the latest selection action.
     scheduleMobileClose() {
+      if (this.embedded) return;
       if (this.mobileCloseTimer) clearTimeout(this.mobileCloseTimer);
       this.mobileCloseTimer = setTimeout(() => {
         this.mobileCloseTimer = null;

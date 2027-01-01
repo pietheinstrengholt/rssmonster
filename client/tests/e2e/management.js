@@ -5,6 +5,21 @@ import { session } from './session.js';
 import { check, eventually } from './counts.js';
 import { action, button, row, search, select, settings } from './controls.js';
 
+test('portrait Settings keeps installation guidance out of the way until close', async t => {
+  const { page } = await session(t, { width: 390, height: 844 });
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeinstallprompt', { cancelable: true })));
+  const prompt = page.getByLabel('Install RSSMonster');
+  await prompt.waitFor();
+  await settings(page, 'Account');
+  await page.locator('#account-digest-time').waitFor();
+  assert.equal(await prompt.isVisible(), false);
+  assert.ok(await page.locator('.account-settings__schedule').evaluate(grid => grid.scrollWidth <= grid.clientWidth));
+  await button(page, 'Back to Settings').click();
+  assert.equal(await prompt.isVisible(), false);
+  await button(page, 'Close settings').click();
+  await prompt.waitFor();
+});
+
 test('saved startup requests login options only when returning to sign in', async t => {
   const { page } = await session(t);
   const requests = [];

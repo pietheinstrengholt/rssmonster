@@ -1,5 +1,5 @@
 <template>
-    <div class="settings-section settings-smart-folders settings-page">
+    <div class="settings-section settings-smart-folders settings-page" :class="{ 'smart-folders-editing': portraitPage }">
         <!-- Info text -->
         <div class="settings-insight-card smart-folders-hero">
             <span class="settings-insight-icon" aria-hidden="true">
@@ -36,9 +36,10 @@
                 <button type="button" class="app-button app-button--outline-secondary app-button--compact" @click="overviewStore.fetchSmartFolderCounts()">Retry counts</button>
             </div>
 
-            <section v-if="aiEnabled" class="smart-folders-surface__section smart-folders-surface__insights">
+            <component :is="portrait ? 'details' : 'section'" v-if="aiEnabled" class="smart-folders-surface__section smart-folders-surface__insights">
+                <summary v-if="portrait">Smart Folder Insights</summary>
                 <SmartFolderInsights @add="applySmartFolderRecommendation" />
-            </section>
+            </component>
 
             <!-- Smart Folders -->
             <section class="smart-folders-surface__section smart-folders-surface__folders">
@@ -115,11 +116,12 @@
                             v-if="selectedSmartFolderId === smartFolder.localId"
                             :ref="setSmartFolderEditorRef"
                             :smart-folder="smartFolder"
+                            :portrait="portrait"
                             :ai-enabled="aiEnabled"
                             @validation-change="editorQueryInvalid = $event"
                             @save="persistSmartFolderConfig(index, $event)"
                             @save-copy="persistSmartFolderCopy"
-                            @cancel="cancelSmartFolderConfig"
+                            @cancel="cancelEdit"
                             @delete="removeSmartFolder(index)"
                         />
                     </article>
@@ -454,6 +456,27 @@
   }
 
 }
+
+.settings-portrait .settings-smart-folders { gap: 10px; }
+.settings-portrait .smart-folders-surface__section { padding: 14px; }
+.settings-portrait .smart-folders-surface__insights summary { color: var(--settings-info-text); font-size: 14px; font-weight: 600; cursor: pointer; }
+.settings-portrait .smart-folders-surface__insights :deep(.smart-folders-toolbar h4) { display: none; }
+.settings-portrait .smart-folders-surface__insights[open] summary { margin-bottom: 12px; }
+
+.smart-folders-editing .smart-folders-hero,
+.smart-folders-editing .smart-folders-surface__insights,
+.smart-folders-editing .smart-folders-list-header,
+.smart-folders-editing .smart-folder-row-wrap,
+.smart-folders-editing .smart-folder-card:not(.smart-folder-card--open) {
+  display: none;
+}
+
+.settings-portrait .smart-folders-editing .smart-folders-surface__folders,
+.smart-folders-editing .smart-folder-card--open {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
 </style>
 
 <script>
@@ -473,6 +496,7 @@ const effectiveSmartFolderMarkAsReadOnScroll = smartFolder =>
 
 export default {
     name: 'SettingsSmartFolders',
+    props: { portrait: Boolean },
     components: {
         InlineActionError,
         SmartFolderEditor,
@@ -487,6 +511,7 @@ export default {
             conflict: false,
             savedSmartFolders: '',
             smartFolders: [],
+            newFolderId: null,
             selectedSmartFolderId: null,
             smartFolderEditorRef: null,
             editorQueryInvalid: false,
@@ -501,6 +526,15 @@ export default {
         await this.fetchSmartFolders();
     },
     computed: {
+        portraitPage() {
+            if (!this.portrait || this.selectedSmartFolderId === null) return null;
+            return {
+                title: this.newFolderId === this.selectedSmartFolderId ? 'New Smart Folder' : 'Edit Smart Folder',
+                busy: this.saving,
+                dirty: () => this.smartFolderEditorRef?.hasUnsavedChanges,
+                back: this.cancelEdit
+            };
+        },
         hasUnsavedChanges() {
             return this.loaded && (JSON.stringify(this.smartFolders) !== this.savedSmartFolders
                 || Boolean(this.smartFolderEditorRef?.hasUnsavedChanges));
@@ -594,6 +628,7 @@ export default {
 
             this.smartFolders.push(smartFolder);
             this.toggleSmartFolder(smartFolder);
+            if (this.portrait) this.newFolderId = smartFolder.localId;
         },
         // This function removes a local Smart Folder and closes its editor when necessary.
         removeSmartFolder(index) {
@@ -618,6 +653,7 @@ export default {
                 return;
             }
 
+            this.newFolderId = null;
             this.selectedSmartFolderId = smartFolder.localId;
             this.editorQueryInvalid = false;
         },
@@ -643,6 +679,7 @@ export default {
         // This function appends an editor result as a new Smart Folder copy.
         saveSmartFolderAsCopy(update) {
             if (!update) return;
+            if (this.portrait && this.newFolderId) this.cancelEdit();
 
             this.smartFolders.push({
                 localId: `local-${Date.now()}`,
@@ -654,8 +691,15 @@ export default {
 
             this.cancelSmartFolderConfig();
         },
+        cancelEdit() {
+            if (this.portrait && this.newFolderId && this.newFolderId === this.selectedSmartFolderId) {
+                this.smartFolders = this.smartFolders.filter(folder => folder.localId !== this.newFolderId);
+            }
+            this.cancelSmartFolderConfig();
+        },
         // This function closes the active editor and clears its validation guard.
         cancelSmartFolderConfig() {
+            this.newFolderId = null;
             this.selectedSmartFolderId = null;
             this.smartFolderEditorRef = null;
             this.editorQueryInvalid = false;

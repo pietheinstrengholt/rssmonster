@@ -1,7 +1,7 @@
 <template>
   <div class="actions-settings settings-page">
     <!-- Info text -->
-    <section class="settings-insight-card settings-insight-card--stacked actions-intro-card" aria-labelledby="actions-intro-title">
+    <section v-show="!portraitPage" class="settings-insight-card settings-insight-card--stacked actions-intro-card" aria-labelledby="actions-intro-title">
       <header class="actions-intro-heading"><span class="settings-insight-icon" aria-hidden="true"><BootstrapIcon icon="lightning-charge-fill" /></span><div><p class="settings-page-eyebrow">Settings — Automation</p><h3 id="actions-intro-title">How Actions work</h3><p>Actions automatically process incoming articles during the crawl. Choose a phrase to look for and what should happen when an article matches. Advanced conditions support regular expressions.</p></div></header>
       <details class="actions-intro-details">
         <summary>View action types</summary>
@@ -13,7 +13,7 @@
     </section>
 
     <section class="actions-list-section settings-panel" aria-labelledby="actions-list-title" :aria-busy="loading ? 'true' : 'false'">
-      <header class="actions-list-heading"><div><h3 id="actions-list-title">Your Actions</h3><p>Actions are evaluated in the order shown below.</p></div><button type="button" class="app-button settings-add-button" :disabled="!loaded || saving" @click="addAction"><BootstrapIcon icon="plus-circle-fill" aria-hidden="true" />Add Action</button></header>
+      <header v-show="!portraitPage" class="actions-list-heading"><div><h3 id="actions-list-title">Your Actions</h3><p>Actions are evaluated in the order shown below.</p></div><button type="button" class="app-button settings-add-button" :disabled="!loaded || saving" @click="addAction"><BootstrapIcon icon="plus-circle-fill" aria-hidden="true" />Add Action</button></header>
       <div v-if="loading" class="actions-load-state settings-state" role="status" aria-live="polite">
         <span class="app-loading-indicator app-loading-indicator--small" aria-hidden="true"></span>
         <span>Loading actions…</span>
@@ -24,11 +24,17 @@
       </div>
       <Draggable v-else-if="loaded && actions.length" v-model="actions" class="actions-list" :item-key="actionKey" handle=".actions-grip" :disabled="saving" :animation="150" :force-fallback="true" ghost-class="actions-row--dragging" @change="announceDrag">
         <template #item="{ element: action, index }">
-        <article class="actions-list-row">
+        <article v-show="!portraitPage || action === editingAction" class="actions-list-row" :class="{ 'actions-list-row--editing': portraitPage }">
           <button type="button" class="actions-grip settings-control settings-control--icon-only" :disabled="saving" :aria-label="`Reorder ${action.name || 'action'}`" aria-describedby="actions-reorder-help" @keydown.up.prevent="moveAction(index, -1)" @keydown.down.prevent="moveAction(index, 1)"><BootstrapIcon icon="grip-vertical" aria-hidden="true" /></button><span class="actions-row-icon" :class="actionTypeMeta(action.actionType).iconClass" aria-hidden="true"><BootstrapIcon :icon="actionTypeMeta(action.actionType).icon" /></span>
-          <div class="actions-row-fields">
+          <button v-if="portrait && !portraitPage" type="button" class="action-summary" :disabled="saving" @click="focusActionName(index)">
+            <strong>{{ action.name || actionTypeMeta(action.actionType).label }}</strong>
+            <span>{{ conditionLabel(action) }}</span>
+            <span>{{ actionTypeMeta(action.actionType).selectLabel || 'Select type' }}{{ action.actionType === 'tag' ? ' · ' + action.tagValue : '' }}</span>
+          </button>
+          <div v-show="!portrait || portraitPage" class="actions-row-fields">
             <div class="actions-field"><label :for="`action-name-${index}`">Name (optional)</label><input :id="`action-name-${index}`" v-model="action.name" type="text" class="app-form-control settings-control" placeholder="Action name" :disabled="saving" /></div>
-            <ActionCondition :id="index" v-model="action.regularExpression" :disabled="saving">
+            <p v-if="invalidAction === action" role="alert" class="app-notice app-notice--danger">Action {{ index + 1 }} needs a phrase or an advanced condition.</p>
+            <ActionCondition :id="index" v-model="action.regularExpression" @update:model-value="invalidAction = null" :disabled="saving">
               <div class="actions-field"><label :for="`action-type-${index}`">Then</label><div class="actions-type-control"><select :id="`action-type-${index}`" v-model="action.actionType" class="app-form-select settings-control" :disabled="saving"><option value="">Select action type</option><option v-for="actionType in actionTypes" :key="actionType.value" :value="actionType.value">{{ actionType.selectLabel }}</option></select><span v-if="action.actionType" class="actions-type-pill">{{ actionTypeMeta(action.actionType).label }}</span></div></div>
               <div v-if="action.actionType === 'tag'" class="actions-field"><label :for="`action-tag-${index}`">Tag value</label><input :id="`action-tag-${index}`" v-model="action.tagValue" type="text" class="app-form-control settings-control" placeholder="e.g., important" :disabled="saving" /></div>
             </ActionCondition>
@@ -38,11 +44,12 @@
         </template>
       </Draggable>
       <p v-else-if="loaded" class="actions-empty-state settings-state settings-state--empty">No actions yet. Add one to automate how incoming articles are handled.</p>
-      <p v-if="loaded" id="actions-reorder-help" class="actions-reorder-help">Drag a handle, use its arrow keys, or choose Move up / Move down. Save Changes to keep the new order.</p>
+      <p v-if="loaded && !portraitPage && (!portrait || actions.length)" id="actions-reorder-help" class="actions-reorder-help">Drag a handle, use its arrow keys, or choose Move up / Move down. Save Changes to keep the new order.</p>
       <p class="actions-reorder-help" role="status" aria-live="polite">{{ reorderMessage }}</p>
-      <div v-if="loaded" class="actions-order-note"><BootstrapIcon icon="info-circle" aria-hidden="true" /><p>Actions are applied from top to bottom. Once a Discard action matches, the article will be set with a filtered indicator ensuring it will not show up in queries.</p></div>
+      <div v-if="loaded && !portraitPage" class="actions-order-note"><BootstrapIcon icon="info-circle" aria-hidden="true" /><p>Actions are applied from top to bottom. Once a Discard action matches, the article will be set with a filtered indicator ensuring it will not show up in queries.</p></div>
     </section>
     <InlineActionError v-if="saveError" :message="saveError" :busy="saving" @retry="save" />
+    <p v-if="portraitPage" class="actions-draft-note">Back keeps this draft. Save Changes saves all Actions.</p>
     <div class="settings-action-footer"><button class="actions-save-button app-button app-button--primary" type="button" :disabled="!loaded || loading || Boolean(loadError) || saving" @click="save">{{ saving ? 'Saving…' : 'Save Changes' }}</button></div>
   </div>
 </template>
@@ -422,6 +429,61 @@
     justify-content: flex-end;
   }
 }
+
+.settings-portrait .actions-list-section { margin-top: 0; }
+.settings-portrait .actions-grip {
+  background: var(--surface-card);
+  border: 1px solid var(--border-default);
+  min-width: 44px;
+}
+
+
+.settings-portrait .actions-delete-button { min-width: 44px; }
+
+.settings-portrait .actions-list-row {
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+}
+
+.settings-portrait .actions-row-buttons {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto;
+  gap: 6px;
+}
+
+.settings-portrait .actions-row-buttons button {
+  padding-inline: 4px;
+  white-space: normal;
+}
+
+.settings-portrait .actions-list-row button {
+  min-height: 44px;
+}
+
+.settings-portrait .actions-row-icon,
+.actions-list-row--editing .actions-grip,
+.actions-list-row--editing .actions-row-buttons,
+.actions-list-row--editing .actions-type-pill {
+  display: none;
+}
+
+.action-summary {
+  display: grid;
+  gap: 4px;
+  padding: 0;
+  text-align: left;
+  background: var(--color-transparent);
+  border: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.action-summary span, .actions-draft-note {
+  font-size: 14px;
+  color: var(--text-muted);
+}
 </style>
 
 <script>
@@ -439,9 +501,12 @@ let nextActionKey = 0;
 export default {
   name: 'SettingsActions',
   components: { InlineActionError, ActionCondition, Draggable },
+  props: { portrait: Boolean },
   emits: ['close', 'saved'],
   data() {
     return {
+      invalidAction: null,
+      editingAction: null,
       saveError: '',
       reorderMessage: '',
       savedActions: '',
@@ -466,11 +531,22 @@ export default {
     await this.fetchActions();
   },
   computed: {
+    portraitPage() {
+      if (!this.portrait || !this.editingAction) return null;
+      return { title: 'Edit Action', busy: this.saving, back: this.finishEditing };
+    },
     hasUnsavedChanges() {
       return this.loaded && JSON.stringify(this.actions) !== this.savedActions;
     }
   },
   methods: {
+    finishEditing() {
+      this.editingAction = null;
+      this.invalidAction = null;
+    },
+    conditionLabel(action) {
+      return (expressionPhrase(action.regularExpression) ?? action.regularExpression) || 'Missing condition';
+    },
     actionKey(action) {
       if (!actionKeys.has(action)) actionKeys.set(action, ++nextActionKey);
       return actionKeys.get(action);
@@ -529,16 +605,24 @@ export default {
     // This function adds one editable action after the authoritative collection has loaded.
     addAction() {
       if (!this.loaded || this.saving) return;
+      this.reorderMessage = '';
       this.actions.push({ name: '', actionType: 'saved', regularExpression: '', tagValue: '' });
+      if (this.portrait) this.focusActionName(this.actions.length - 1);
     },
     // This function removes one local action while the editor is available.
     removeAction(index) {
       if (!this.loaded || this.saving) return;
+      this.reorderMessage = '';
+      if (this.editingAction === this.actions[index]) this.finishEditing();
       this.actions.splice(index, 1);
     },
     // This function focuses an action name while the editor is available.
     focusActionName(index) {
       if (!this.loaded || this.saving) return;
+      if (this.portrait) {
+        this.editingAction = this.actions[index];
+        return;
+      }
       this.$el.querySelector(`#action-name-${index}`)?.focus();
     },
     // This function persists only a successfully loaded action collection.
@@ -548,13 +632,23 @@ export default {
       const filteredActions = this.actions.filter(a => a && a.actionType && a.actionType.trim() !== '');
       const missingCondition = filteredActions.findIndex(action => !action.regularExpression?.trim() || expressionPhrase(action.regularExpression)?.trim() === '');
       if (missingCondition !== -1) {
-        this.saveError = `Action ${missingCondition + 1}: enter a phrase or an advanced condition before saving.`;
+        const index = this.actions.indexOf(filteredActions[missingCondition]);
+        if (this.portrait) {
+          this.editingAction = this.actions[index];
+          this.invalidAction = this.editingAction;
+          this.saveError = '';
+          await this.$nextTick();
+          this.$el.querySelector(`#action-condition-${index}`)?.focus();
+          return;
+        }
+        this.saveError = `Action ${index + 1}: enter a phrase or an advanced condition before saving.`;
         return;
       }
       this.saving = true;
 
       try {
         await saveActions(filteredActions);
+        this.editingAction = null;
         this.actions = filteredActions;
         this.savedActions = JSON.stringify(this.actions);
         this.saveError = '';

@@ -3,6 +3,7 @@
     <section
       ref="settingsDialog"
       class="settings-dialog"
+      :class="{ 'settings-portrait': portrait }"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-title"
@@ -10,9 +11,12 @@
       @keydown="handleDialogKeydown"
     >
       <header class="settings-header">
+        <button v-if="portraitDetail && !confirmDiscard" ref="back" class="settings-back" type="button" :aria-label="portraitPage ? `Back to ${portraitPage.backLabel || activeLabel}` : 'Back to Settings'" :disabled="portraitPage?.busy" @click="goBack">
+          <BootstrapIcon icon="arrow-left" decorative />
+        </button>
         <div>
-          <h2 id="settings-title" class="settings-title">Settings</h2>
-          <p class="settings-subtitle">Manage your RSSMonster preferences and tools.</p>
+          <h2 id="settings-title" class="settings-title">{{ portraitDetail ? portraitPage?.title || activeLabel : 'Settings' }}</h2>
+          <p v-if="!portrait" class="settings-subtitle">Manage your RSSMonster preferences and tools.</p>
         </div>
 
         <button
@@ -21,37 +25,52 @@
           type="button"
           aria-label="Close settings"
           :disabled="draftSectionsSaving"
-          @click="requestClose"
+          @click="requestClose()"
         >
           <BootstrapIcon icon="x-lg" aria-hidden="true" />
         </button>
       </header>
 
       <div class="settings-layout">
-        <aside class="settings-sidebar" aria-label="Settings navigation">
-          <div v-for="group in settingsNavigationGroups" :key="group.label" class="settings-nav-group">
-            <h3 v-if="group.label" class="settings-nav-group-title">{{ group.label }}</h3>
-            <button
-              v-for="item in group.items"
-              :key="item.key"
-              type="button"
-              class="settings-sidebar-item"
-              :class="{ active: active === item.key }"
-              :aria-current="active === item.key ? 'page' : undefined"
-              @click="selectSection(item.key, $event)"
-            >
-              <BootstrapIcon
-                class="settings-sidebar-icon"
-                :icon="item.icon"
-                context="control"
-                decorative
-              />
-              <span>{{ item.label }}</span>
-            </button>
-          </div>
+        <aside v-show="!portraitDetail && !(portrait && confirmDiscard)" class="settings-sidebar" aria-label="Settings navigation">
+          <component
+            :is="portrait ? 'MobileMenuOverlay' : 'div'"
+            v-bind="portrait ? { embedded: true } : {}"
+            @refresh="$emit('refresh')"
+            @leave="requestClose"
+          >
+            <div v-for="group in settingsNavigationGroups" :key="group.label" class="settings-nav-group">
+              <h3 v-if="group.label" class="settings-nav-group-title">{{ group.label }}</h3>
+              <button
+                v-for="item in group.items"
+                :key="item.key"
+                :data-section="item.key"
+                type="button"
+                class="settings-sidebar-item"
+                :class="{ active: active === item.key }"
+                :aria-current="active === item.key ? 'page' : undefined"
+                @click="selectSection(item.key, $event)"
+              >
+                <BootstrapIcon
+                  class="settings-sidebar-icon"
+                  :icon="item.icon"
+                  context="control"
+                  decorative
+                />
+                <span>{{ item.label }}</span>
+                <template v-if="portrait">
+                  <span class="settings-value">
+                    <template v-if="item.key === 'offlineReading'">{{ offlineReadingStore.profile?.enabled ? 'On' : 'Off' }}</template>
+                    <template v-if="item.key === 'feeds'">{{ feedCount }}</template>
+                  </span>
+                  <BootstrapIcon icon="chevron-right" decorative />
+                </template>
+              </button>
+            </div>
+          </component>
         </aside>
 
-        <div class="settings-section-picker">
+        <div v-if="!portrait" class="settings-section-picker">
           <label for="settings-section-select">Settings sections</label>
           <select id="settings-section-select" class="app-form-select" :value="active" @change="selectSection($event.target.value, $event)">
             <template v-for="group in settingsNavigationGroups" :key="group.label">
@@ -65,24 +84,30 @@
           </select>
         </div>
 
-        <main class="settings-content">
+        <main v-show="!portrait || portraitDetail || confirmDiscard" ref="content" class="settings-content">
           <div v-if="confirmDiscard" class="app-notice app-notice--warning" role="alert">
-            <p>You have unsaved changes in Actions or Smart Folders. Keep editing to save them, or discard them and close Settings.</p>
+            <p v-if="discardBack">Discard your changes and return to {{ activeLabel }}?</p>
+            <p v-else-if="portrait">You have unsaved changes. Discard all changes and close Settings?</p>
+            <p v-else>You have unsaved changes in Actions or Smart Folders. Keep editing to save them, or discard them and close Settings.</p>
             <button ref="keepEditingButton" type="button" class="app-button app-button--primary" @click="keepEditing">Keep editing</button>
-            <button type="button" class="app-button app-button--outline-danger" :disabled="draftSectionsSaving" @click="$emit('close')">Discard changes</button>
+            <button type="button" class="app-button app-button--outline-danger" :disabled="draftSectionsSaving" @click="finishClose">Discard changes</button>
           </div>
-          <KeepAlive :include="['SettingsActions', 'SettingsSmartFolders']">
-            <component
-              :is="activeComponent"
-              :ref="rememberDraftSection"
-              v-bind="active === 'islands' ? { interestId: targetInterestId } : {}"
-              @close="active = 'welcome'"
-              @saved="handleSaved"
-              @select-section="selectSection"
-              @forceReload="$emit('forceReload')"
-              @open-article="$emit('open-article', $event)"
-            />
-          </KeepAlive>
+          <div class="settings-section-host" :inert="portrait && confirmDiscard">
+            <KeepAlive :include="['SettingsActions', 'SettingsSmartFolders']">
+              <component
+                v-if="!portrait || portraitDetail"
+                :is="activeComponent"
+                :key="active"
+                :ref="rememberDraftSection"
+                v-bind="sectionProps"
+                @close="selectSection('welcome')"
+                @saved="handleSaved"
+                @select-section="selectSection"
+                @forceReload="$emit('forceReload')"
+                @open-article="$emit('open-article', $event)"
+              />
+            </KeepAlive>
+          </div>
         </main>
       </div>
     </section>
@@ -94,6 +119,8 @@
 <script>
 import { mapStores } from 'pinia';
 import { useSelectionStore } from '../../store/selection.js';
+import { useOfflineReadingStore } from '../../store/offlineReading.js';
+import { useOverviewStore } from '../../store/overview.js';
 import { useAuthStore } from '../../store/auth.js';
 import { defineAsyncComponent } from 'vue';
 import SettingsWelcome from './SettingsWelcome.vue';
@@ -155,8 +182,9 @@ const SettingsAccount = createAsyncSettingsSection(() => import('./SettingsAccou
 
 export default {
   name: 'SettingsModal',
-  emits: ['close', 'forceReload', 'open-article'],
+  emits: ['refresh', 'close', 'forceReload', 'open-article'],
   props: {
+    portrait: Boolean,
     initialSection: { type: String, default: 'welcome' },
     interestId: { type: [Number, String], default: null },
     returnFocusTo: {
@@ -165,6 +193,7 @@ export default {
     }
   },
   components: {
+    MobileMenuOverlay: defineAsyncComponent(() => import('../shell/mobileShell.js').then(shell => shell.MobileMenuOverlay)),
     SettingsWelcome,
     SettingsSmartFolders,
     SettingsOfflineReading,
@@ -190,7 +219,11 @@ export default {
       active: this.initialSection,
       targetInterestId: this.interestId,
       previouslyFocusedElement: null,
+      currentSection: null,
+      listScrollTop: 0,
+      discardBack: false,
       draftSections: {},
+      pendingAction: null,
       confirmDiscard: false
     };
   },
@@ -215,7 +248,24 @@ export default {
     }
   },
   computed: {
-    ...mapStores(useSelectionStore, useAuthStore),
+    ...mapStores(useSelectionStore, useAuthStore, useOverviewStore, useOfflineReadingStore),
+    sectionProps() {
+      if (this.active === 'islands') return { interestId: this.targetInterestId };
+      if (['feeds', 'smartfolders', 'processingJobs', 'actions', 'webhooks', 'generatedFeeds'].includes(this.active)) return { portrait: this.portrait };
+      return {};
+    },
+    portraitPage() {
+      return this.portraitDetail ? this.currentSection?.portraitPage : null;
+    },
+    portraitDetail() {
+      return this.portrait && this.active !== 'welcome';
+    },
+    activeLabel() {
+      return this.visibleSettingsNavigation.find(item => item.key === this.active)?.label;
+    },
+    feedCount() {
+      return this.overviewStore.categories.reduce((total, category) => total + category.feeds.length, 0);
+    },
     draftSectionsSaving() {
       return Object.values(this.draftSections).some(section => section.saving);
     },
@@ -250,7 +300,7 @@ export default {
     },
     settingsNavigationGroups() {
       return ['', 'Reading', 'Subscriptions', 'Automation', 'Troubleshooting', 'Administration']
-        .map(label => ({ label, items: this.visibleSettingsNavigation.filter(item => item.group === label) }))
+        .map(label => ({ label, items: this.visibleSettingsNavigation.filter(item => item.group === label && (!this.portrait || item.key !== 'welcome')) }))
         .filter(group => group.items.length);
     },
     // This function resolves the component displayed for the active section.
@@ -277,22 +327,59 @@ export default {
       }[this.active] || 'SettingsWelcome';
     }
   },
+  watch: {
+    portrait(portrait) {
+      if (!portrait && this.discardBack) this.keepEditing();
+    },
+    'portraitPage.title'(title, previous) {
+      if (!this.portraitDetail) return;
+      if (title && !previous) this.listScrollTop = this.$refs.content.scrollTop;
+      this.$nextTick(() => {
+        if (this.$refs.content) this.$refs.content.scrollTop = title ? 0 : this.listScrollTop;
+        this.$refs.back?.focus();
+      });
+    }
+  },
   methods: {
+    goBack() {
+      if (!this.portraitPage) return this.selectSection('welcome');
+      if (!this.portraitPage.dirty?.()) return this.portraitPage.back();
+      this.discardBack = true;
+      this.showDiscardPrompt();
+    },
+    showDiscardPrompt() {
+      this.confirmDiscard = true;
+      if (this.portrait) this.$refs.content.scrollTop = 0;
+      this.$nextTick(() => this.$refs.keepEditingButton?.focus());
+    },
     rememberDraftSection(section) {
+      this.currentSection = section;
       if (['SettingsActions', 'SettingsSmartFolders'].includes(section?.$options.name)) {
         this.draftSections[section.$options.name] = section;
       }
     },
-    requestClose() {
-      if (this.draftSectionsSaving) return;
-      if (Object.values(this.draftSections).some(section => section.hasUnsavedChanges)) {
-        this.confirmDiscard = true;
-        this.$nextTick(() => this.$refs.keepEditingButton?.focus());
+    requestClose(action = null) {
+      if (this.draftSectionsSaving || this.portraitPage?.busy) return;
+      this.discardBack = false;
+      this.pendingAction = action;
+      if (this.portraitPage?.dirty?.() || Object.values(this.draftSections).some(section => section.hasUnsavedChanges)) {
+        this.showDiscardPrompt();
+        return;
+      }
+      this.finishClose();
+    },
+    finishClose() {
+      if (this.discardBack) {
+        this.keepEditing();
+        this.portraitPage.back();
         return;
       }
       this.$emit('close');
+      this.pendingAction?.();
     },
     keepEditing() {
+      this.discardBack = false;
+      this.pendingAction = null;
       this.confirmDiscard = false;
       this.$refs.settingsCloseButton?.focus();
     },
@@ -317,10 +404,17 @@ export default {
     selectSection(sectionKey, event) {
       const navigationButton = event?.currentTarget;
       if (sectionKey !== this.active) this.targetInterestId = null;
+      const previous = this.active;
       this.active = sectionKey;
 
       this.$nextTick(() => {
         const dialog = this.$refs.settingsDialog;
+        if (this.portrait && dialog) {
+          this.$refs.content.scrollTop = 0;
+          const target = this.$refs.back || dialog.querySelector(`[data-section="${previous}"]`);
+          (target || this.$refs.settingsCloseButton).focus();
+          return;
+        }
         const focusTarget = navigationButton || this.getFocusableElements().find(element =>
           element.matches('.settings-sidebar-item[aria-current="page"], #settings-section-select')
         );
@@ -336,3 +430,7 @@ export default {
   }
 };
 </script>
+
+<style scoped>
+.settings-section-host { display: contents; }
+</style>

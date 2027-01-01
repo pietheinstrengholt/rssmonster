@@ -1,6 +1,6 @@
 <template>
   <div class="generated-feeds-page settings-page">
-    <section class="generated-feeds-header settings-insight-card" aria-labelledby="generated-feeds-title">
+    <section v-show="!portraitPage" class="generated-feeds-header settings-insight-card" aria-labelledby="generated-feeds-title">
       <span class="settings-insight-icon" aria-hidden="true">
         <BootstrapIcon icon="rss-fill" />
       </span>
@@ -20,7 +20,7 @@
       </button>
     </section>
 
-    <section class="generated-feeds-help settings-panel" aria-labelledby="generated-feeds-help-title">
+    <section v-show="!portraitPage" class="generated-feeds-help settings-panel" aria-labelledby="generated-feeds-help-title">
       <BootstrapIcon icon="info-circle-fill" aria-hidden="true" />
       <div>
         <h4 id="generated-feeds-help-title">Uses Smart Folder expressions</h4>
@@ -43,7 +43,7 @@
         <button type="button" class="app-button app-button--outline-secondary app-button--compact" @click="loadGeneratedFeeds">Retry</button>
       </div>
     </div>
-    <section v-else class="generated-feeds-overview settings-panel" aria-labelledby="generated-feeds-overview-title">
+    <section v-else-if="!portraitPage" class="generated-feeds-overview settings-panel" aria-labelledby="generated-feeds-overview-title">
       <div class="generated-feeds-section-heading">
         <div>
           <h4 id="generated-feeds-overview-title">Your Generated Feeds</h4>
@@ -229,6 +229,7 @@ const errorMessage = (error, fallback) =>
 
 export default {
   name: 'SettingsGeneratedFeeds',
+  props: { portrait: Boolean },
   components: { AppDropdown, ConfirmDialog, ExpressionEditor },
   data() {
     return {
@@ -248,6 +249,15 @@ export default {
     };
   },
   computed: {
+    portraitPage() {
+      if (!this.portrait || !this.editorOpen) return null;
+      return {
+        title: this.creating ? 'New Generated Feed' : 'Edit Generated Feed',
+        busy: this.saving || this.operationBusy,
+        dirty: () => JSON.stringify(this.draft) !== JSON.stringify(this.creating ? emptyDraft() : this.draftFromFeed(this.selectedFeed)),
+        back: this.cancelEditor
+      };
+    },
     selectedFeed() {
       return this.generatedFeeds.find(feed => feed.id === this.selectedFeedId) || null;
     },
@@ -807,4 +817,5 @@ export default {
     flex-direction: column;
   }
 }
+.settings-portrait .generated-feed-editor__heading > div { display: none; }
 </style>

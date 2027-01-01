@@ -28,7 +28,7 @@
       <div v-if="loading" class="official-sources-state settings-state">Loading official sources…</div>
       <InlineActionError v-else-if="loadError" :message="loadError" @retry="loadOfficialSources" />
       <div v-else-if="sources.length" class="official-sources-table-wrap">
-        <table class="official-sources-table">
+        <table class="official-sources-table settings-card-table">
           <thead>
             <tr>
               <th>Organization</th>
@@ -39,7 +39,7 @@
           </thead>
           <tbody>
             <tr v-for="(source, index) in sources" :key="source.localId">
-              <td>
+              <td data-label="Organization">
                 <input
                   :id="`official-source-entity-${index}`"
                   v-model="source.entity"
@@ -49,7 +49,7 @@
                   :aria-label="`Organization ${index + 1}`"
                 />
               </td>
-              <td>
+              <td data-label="Domain">
                 <input
                   v-model="source.domain"
                   type="text"
@@ -60,7 +60,7 @@
               </td>
               <td>
                 <label class="official-sources-toggle">
-                  <input v-model="source.enabled" class="app-form-check-input" type="checkbox" />
+                  <input v-model="source.enabled" :aria-label="`Enable source ${index + 1}`" class="app-form-check-input" type="checkbox" />
                   <span>{{ source.enabled ? 'On' : 'Off' }}</span>
                 </label>
               </td>
@@ -241,6 +241,14 @@
     width: 100%;
   }
 }
+
+.settings-portrait .official-sources-table td[data-label] { grid-column: 1 / -1; }
+.settings-portrait .official-sources-table .app-form-control { min-width: 0; width: 100%; min-height: 44px; }
+.settings-portrait .official-sources-toggle { min-height: 44px; }
+.settings-portrait .official-sources-action-column { width: auto; }
+.settings-portrait .official-sources-delete-button { min-width: 44px; min-height: 44px; }
+.settings-portrait .official-sources-list-heading .settings-add-button { width: auto; flex-shrink: 0; }
+.settings-portrait .official-sources-list-heading { flex-direction: row; align-items: center; padding: 14px; }
 </style>
 
 <script>

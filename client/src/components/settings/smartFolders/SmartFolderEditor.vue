@@ -26,11 +26,11 @@
 
         <div class="smart-folder-config-grid">
             <!-- Status -->
-            <fieldset class="smart-folder-panel">
-                <legend>
+            <component :is="portrait ? 'details' : 'fieldset'" class="smart-folder-panel">
+                <component :is="portrait ? 'summary' : 'legend'">
                     Status
                     <BootstrapIcon icon="info-circle-fill" title="Filter by read state and engagement markers. Read and unread cannot be combined." />
-                </legend>
+                </component>
 
                 <label class="smart-folder-check">
                     <input
@@ -84,14 +84,14 @@
                     <BootstrapIcon icon="fire" />
                     Hot
                 </label>
-            </fieldset>
+            </component>
 
             <!-- Date -->
-            <fieldset class="smart-folder-panel">
-                <legend>
+            <component :is="portrait ? 'details' : 'fieldset'" class="smart-folder-panel">
+                <component :is="portrait ? 'summary' : 'legend'">
                     Article timing
                     <BootstrapIcon icon="info-circle-fill" title="Publication time and first-seen time are separate filters. First-seen windows also include never-seen articles." />
-                </legend>
+                </component>
 
                 <label class="smart-folder-field">
                     <span>Time filter</span>
@@ -136,14 +136,14 @@
                         <option value="d">days</option>
                     </select>
                 </div>
-            </fieldset>
+            </component>
 
             <!-- Content -->
-            <fieldset class="smart-folder-panel">
-                <legend>
+            <component :is="portrait ? 'details' : 'fieldset'" class="smart-folder-panel">
+                <component :is="portrait ? 'summary' : 'legend'">
                     Content
                     <BootstrapIcon icon="info-circle-fill" title="Match articles by one tag, title text, author, language, or free-text search." />
-                </legend>
+                </component>
 
                 <label class="smart-folder-field">
                     <span>Tag</span>
@@ -189,14 +189,14 @@
                         placeholder="Search in article text"
                     />
                 </label>
-            </fieldset>
+            </component>
 
             <!-- Quality -->
-            <fieldset v-if="aiEnabled" class="smart-folder-panel">
-                <legend>
+            <component :is="portrait ? 'details' : 'fieldset'" v-if="aiEnabled" class="smart-folder-panel">
+                <component :is="portrait ? 'summary' : 'legend'">
                     Overall quality & freshness
                     <BootstrapIcon icon="info-circle-fill" title="Filter by article-only overall quality and freshness. Source trust contributes separately to Quality & source trust sorting." />
-                </legend>
+                </component>
 
                 <p v-if="initialQuery && /(?:quality|freshness):/i.test(initialQuery)" class="app-form-help">
                     The expression below keeps the original score comparisons and precision.
@@ -229,14 +229,14 @@
                         step="0.05"
                     />
                 </label>
-            </fieldset>
+            </component>
 
             <!-- Events -->
-            <fieldset v-if="aiEnabled" class="smart-folder-panel">
-                <legend>
+            <component :is="portrait ? 'details' : 'fieldset'" v-if="aiEnabled" class="smart-folder-panel">
+                <component :is="portrait ? 'summary' : 'legend'">
                     Events & Clusters
                     <BootstrapIcon icon="info-circle-fill" title="Filter by event membership, developing-story state, or minimum event size." />
-                </legend>
+                </component>
 
                 <label class="smart-folder-check">
                     <input
@@ -297,14 +297,14 @@
 
                     <span>articles or more</span>
                 </div>
-            </fieldset>
+            </component>
 
             <!-- Sorting -->
-            <fieldset class="smart-folder-panel">
-                <legend>
+            <component :is="portrait ? 'details' : 'fieldset'" class="smart-folder-panel">
+                <component :is="portrait ? 'summary' : 'legend'">
                     Sorting
                     <BootstrapIcon icon="info-circle-fill" title="This Smart Folder controls how its matching articles are sorted and grouped." />
-                </legend>
+                </component>
 
                 <label class="smart-folder-field">
                     <span>Sort by</span>
@@ -336,7 +336,7 @@
                         <option value="es">Spanish</option>
                     </select>
                 </label>
-            </fieldset>
+            </component>
         </div>
 
         <ExpressionEditor
@@ -363,7 +363,7 @@
                 Save as copy
             </button>
 
-            <button type="submit" class="app-button app-button--primary" :disabled="generatedQueryInvalid">
+            <button v-if="!portrait" type="submit" class="app-button app-button--primary" :disabled="generatedQueryInvalid">
                 Save and close
             </button>
         </div>
@@ -395,6 +395,7 @@ export default {
     components: { ExpressionEditor },
     emits: ['cancel', 'delete', 'save', 'save-copy', 'validation-change'],
     props: {
+        portrait: Boolean,
         smartFolder: { type: Object, required: true },
         aiEnabled: { type: Boolean, default: false }
     },
@@ -656,4 +657,24 @@ export default {
     width: 100%;
   }
 }
+
+details.smart-folder-panel {
+  display: block;
+  padding: 0 14px;
+}
+
+.smart-folder-panel summary {
+  padding: 14px 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+details.smart-folder-panel > :not(summary) {
+  margin-bottom: 12px;
+}
+
+.settings-portrait .smart-folder-config-grid { gap: 8px; }
+.settings-portrait .smart-folder-config { border: 0; padding: 12px; }
 </style>

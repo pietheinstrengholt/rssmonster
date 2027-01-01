@@ -351,6 +351,14 @@
     grid-column: 2;
   }
 }
+
+.settings-portrait .scores-threshold-section { display: flex; flex-direction: column; margin-top: 0; }
+.settings-portrait .scores-threshold-section > p { order: 1; margin: 14px; }
+.settings-portrait .scores-threshold-heading { padding: 14px; gap: 10px; }
+.settings-portrait .scores-threshold-row { grid-template-columns: 36px minmax(0, 1fr) 64px; padding: 14px; gap: 10px; }
+.settings-portrait .scores-threshold-details { grid-column: 2 / -1; }
+.settings-portrait .scores-range-input { grid-column: 1 / 3; }
+.settings-portrait .scores-value-input { grid-column: 3; width: 100%; }
 </style>
 
 <script>

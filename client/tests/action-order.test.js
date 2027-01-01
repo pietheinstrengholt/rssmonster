@@ -15,6 +15,36 @@ const load = async () => {
 };
 
 describe('action priority controls', () => {
+  it('keeps portrait edits across reorder and opens the rule missing a condition', async () => {
+    await load();
+    await wrapper.setProps({ portrait: true });
+    expect(wrapper.findAll('.action-summary')).toHaveLength(2);
+    await button('Edit First').trigger('click');
+    await wrapper.get('#action-name-0').setValue('Edited');
+    wrapper.vm.portraitPage.back();
+    await wrapper.vm.$nextTick();
+    await button('Move Edited down').trigger('click');
+    expect(wrapper.findAll('.action-summary')[1].text()).toContain('Edited');
+    await button('Add Action').trigger('click');
+    wrapper.vm.portraitPage.back();
+    await wrapper.vm.$nextTick();
+    await button('Save Changes').trigger('click');
+    expect(wrapper.get('#action-condition-2').isVisible()).toBe(true);
+    expect(wrapper.get('#action-condition-0').isVisible()).toBe(false);
+    expect(wrapper.get('[role="alert"]').text()).toContain('Action 3');
+  });
+
+  it('removes stale position messages and drag instructions when the portrait list is emptied', async () => {
+    await load();
+    await wrapper.setProps({ portrait: true });
+    await button('Move First down').trigger('click');
+    await button('Delete First').trigger('click');
+    expect(wrapper.get('[role="status"]').text()).toBe('');
+    await button('Delete Second').trigger('click');
+    expect(wrapper.find('#actions-reorder-help').exists()).toBe(false);
+    expect(wrapper.get('.actions-empty-state').text()).toContain('No actions yet');
+  });
+
   it('moves rules with their editor state, keeps keyboard focus, and saves the displayed order', async () => {
     await load();
     expect(button('Move First up').attributes('disabled')).toBeDefined();

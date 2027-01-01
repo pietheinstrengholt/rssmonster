@@ -64,10 +64,12 @@
       </div>
     </div>
     <!-- Mobile events -->
-    <app-mobile-menu-overlay v-if="isDesktopShell === false" :mobile="mobile" @mobile="mobileClick" @refresh="refreshFeeds" @open-settings="openSettings"></app-mobile-menu-overlay>
+    <app-mobile-menu-overlay v-if="isDesktopShell === false && !isMobilePortrait" :mobile="mobile" @mobile="mobileClick" @refresh="refreshFeeds" @open-settings="openSettings"></app-mobile-menu-overlay>
     <app-settings
       v-if="showSettingsModal"
       :initial-section="settingsSection"
+      :portrait="isMobilePortrait"
+      @refresh="refreshFeeds"
       :interest-id="settingsInterestId"
       :return-focus-to="settingsReturnFocusTo"
       @close="closeSettings"
@@ -459,6 +461,7 @@ export default {
   setup() {
     return {
       shellMode: useShellMode(),
+      isMobilePortrait: useMediaQuery('(max-width: 879px) and (orientation: portrait)'),
       isPullToRefreshViewport: useMediaQuery(
         '(max-width: 1199px)',
         () => typeof window !== 'undefined' && window.innerWidth < 1200
@@ -797,6 +800,7 @@ export default {
       }
     },
     mobileClick(value) {
+      if (value && this.isMobilePortrait) return this.openSettings();
       this.mobile = value;
     },
     // Let the active layout determine visibility at the moment the sidebar action runs.
@@ -1101,8 +1105,14 @@ export default {
         void this.revealChatAssistant();
       }
     },
-    // This function applies shell-specific cleanup when the canonical layout state changes.
-    shellMode() {
+    isMobilePortrait(portrait) {
+      if (portrait && this.mobile) {
+        this.mobile = null;
+        this.openSettings();
+      }
+    },
+    // Mobile and hybrid share the same menu during rotation.
+    isDesktopShell() {
       this.handleResponsiveShellChange();
     },
     // This function refreshes database-backed data once after a successful feed-refresh job.

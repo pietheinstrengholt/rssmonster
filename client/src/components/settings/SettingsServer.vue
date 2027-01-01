@@ -237,4 +237,20 @@ onMounted(load);
 .server-settings-footer button {
   margin-left: auto;
 }
+
+.settings-portrait .server-settings-tabs { flex-wrap: wrap; gap: 4px; padding: 2px; margin-bottom: 12px; border: 0; }
+.settings-portrait .server-settings-tab {
+  flex: 1 1 auto;
+  padding: 8px;
+  min-height: 44px;
+  font-size: 13px;
+  background: var(--surface-page);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-subtle);
+}
+.settings-portrait .server-settings-tab[aria-selected='true'] {
+  background: var(--settings-info-bg);
+  color: var(--settings-info-text);
+  border-color: var(--settings-info-border);
+}
 </style>

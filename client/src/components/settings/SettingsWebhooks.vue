@@ -1,6 +1,6 @@
 <template>
   <div class="settings-webhooks settings-page">
-    <SettingsPageIntro
+    <SettingsPageIntro v-if="!portraitPage"
       eyebrow="Settings — Automation"
       icon="diagram-3"
       title="Webhooks"
@@ -21,7 +21,7 @@
       </div>
     </div>
     <div v-else class="settings-webhooks__layout">
-      <section class="settings-panel webhook-list-panel" aria-labelledby="webhook-list-title">
+      <section v-if="!portraitPage" class="settings-panel webhook-list-panel" aria-labelledby="webhook-list-title">
         <header class="webhook-panel-header">
           <h4 id="webhook-list-title">Configured webhooks</h4>
           <button type="button" class="app-button app-button--primary app-button--compact" @click="startCreate">
@@ -34,7 +34,7 @@
           <div>
             <strong>No webhooks configured</strong>
             <p>Create a webhook to send matching RSSMonster articles to another service.</p>
-            <button type="button" class="app-button app-button--outline-secondary app-button--compact" @click="startCreate">New webhook</button>
+            <button v-if="!portrait" type="button" class="app-button app-button--outline-secondary app-button--compact" @click="startCreate">New webhook</button>
           </div>
         </div>
         <div v-else class="webhook-list">
@@ -61,7 +61,7 @@
         </div>
       </section>
 
-      <form class="settings-panel webhook-editor-panel" aria-labelledby="webhook-editor-title" @submit.prevent="save">
+      <form v-if="!portrait || portraitPage" class="settings-panel webhook-editor-panel" aria-labelledby="webhook-editor-title" @submit.prevent="save">
         <div class="webhook-panel-header">
           <h4 id="webhook-editor-title">{{ creating ? 'New webhook' : `Edit ${selectedWebhook?.name || 'webhook'}` }}</h4>
         </div>
@@ -195,9 +195,11 @@ const errorMessage = (error, fallback) =>
 
 export default {
   name: 'SettingsWebhooks',
+  props: { portrait: Boolean },
   components: { ConfirmDialog, SettingsPageIntro },
   data() {
     return {
+      editorOpen: false, initialDraft: JSON.stringify(emptyDraft(1)),
       webhooks: [], loading: true, loadError: '',
       selectedWebhookId: null, creating: true, draft: emptyDraft(1), nextConditionId: 1,
       showValidation: false, secretVisible: false, secretChanged: false,
@@ -207,11 +209,28 @@ export default {
   },
   computed: {
     ...mapStores(useOverviewStore),
+    draftChanged() {
+      return this.secretChanged || JSON.stringify(this.draft) !== this.initialDraft;
+    },
+    portraitPage() {
+      if (!this.portrait || !this.editorOpen) return null;
+      return {
+        title: this.creating ? 'New webhook' : 'Edit webhook',
+        busy: this.saving || this.deleting,
+        dirty: () => this.draftChanged,
+        back: this.closeEditor
+      };
+    },
     categories() { return this.overviewStore.categories || []; },
     feeds() { return this.categories.flatMap(category => category.feeds || []); },
     fields() { return WEBHOOK_FIELDS; },
     selectedWebhook() { return this.webhooks.find(webhook => webhook.id === this.selectedWebhookId) || null; },
     validation() { return validateWebhookDraft(this.draft, this.categories); }
+  },
+  watch: {
+    portrait(portrait) {
+      if (portrait && this.draftChanged) this.editorOpen = true;
+    }
   },
   mounted() {
     this.loadWebhooks();
@@ -227,13 +246,21 @@ export default {
         if (!Array.isArray(webhooks)) throw new Error('Invalid webhooks response');
         this.webhooks = webhooks;
         if (webhooks.length) this.selectWebhook(webhooks[0]);
+        this.editorOpen = false;
       } catch (error) {
         this.loadError = errorMessage(error, 'Could not load webhooks. Please try again.');
       } finally {
         this.loading = false;
       }
     },
+    closeEditor() {
+      if (this.selectedWebhook) this.selectWebhook(this.selectedWebhook);
+      else this.startCreate();
+      this.editorOpen = false;
+    },
     resetEditor() {
+      this.editorOpen = true;
+      this.initialDraft = JSON.stringify(this.draft);
       this.showValidation = false;
       this.secretVisible = false;
       this.secretChanged = false;
@@ -321,6 +348,7 @@ export default {
         this.webhooks = this.webhooks.filter(webhook => webhook.id !== this.selectedWebhookId);
         if (this.webhooks.length) this.selectWebhook(this.webhooks[0]);
         else this.startCreate();
+        this.editorOpen = false;
         this.notice = { type: 'success', message: 'Webhook deleted.' };
         this.confirmation = false;
       } catch (error) {
@@ -388,4 +416,8 @@ export default {
   .webhook-condition-remove { justify-self: end; }
   .webhook-editor-actions { flex-wrap: wrap; }
 }
+.settings-portrait .webhook-editor-panel > .webhook-panel-header { display: none; }
+.settings-portrait .webhook-secret { grid-template-columns: minmax(0, 1fr) 44px; }
+.settings-portrait .webhook-secret button:last-child { grid-column: 1 / -1; }
+.settings-portrait .webhook-secret button { min-height: 44px; }
 </style>

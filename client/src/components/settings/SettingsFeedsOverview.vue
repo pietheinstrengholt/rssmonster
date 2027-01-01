@@ -2,11 +2,12 @@
   <SettingsFeedDetails
     v-if="selectedFeedId !== null"
     :feed-id="selectedFeedId"
+    :portrait="portrait"
     @back="closeFeedDetails"
     @edit="openFeedEdit"
   />
   <div v-else class="feeds-overview settings-page">
-    <section class="settings-insight-card feeds-header" aria-labelledby="feeds-overview-title">
+    <section v-if="!portrait" class="settings-insight-card feeds-header" aria-labelledby="feeds-overview-title">
       <span class="settings-insight-icon" aria-hidden="true">
         <BootstrapIcon icon="rss-fill" />
       </span>
@@ -16,7 +17,7 @@
         <p>Manage your RSS subscriptions and monitor key metrics.</p>
         <!-- Info text -->
         <span class="feeds-helper-text">
-          Trust Score reflects feed quality and originality, while Duplication Rate tracks repeated content. Import or export OPML to move subscriptions between readers.
+          {{ feedMetricsHelp }} Import or export OPML to move subscriptions between readers.
         </span>
       </div>
     </section>
@@ -36,12 +37,55 @@
         </article>
       </section>
 
+      <template v-if="portrait">
+        <div class="feeds-card-filters">
+          <div class="feeds-search settings-control">
+            <BootstrapIcon icon="search" decorative />
+            <input v-model="searchQuery" type="search" placeholder="Search feeds" aria-label="Search feeds by name or URL" />
+          </div>
+          <label class="feeds-filter-button" :class="{ 'is-filtered': healthFilter !== 'all' }">
+            <BootstrapIcon icon="sliders" decorative />
+            <select v-model="healthFilter" aria-label="Filter feeds by overview health">
+              <option value="all">All overview health</option>
+              <option v-for="(label, value) in healthLabels" :key="value" :value="value">{{ label }}</option>
+            </select>
+          </label>
+          <button type="button" class="feeds-filter-button" aria-label="Jump to feed tools" @click="$refs.addFeed.focus()">Tools</button>
+        </div>
+        <p v-if="healthFilter !== 'all'" class="feeds-filter-summary">
+          {{ healthLabels[healthFilter] }}
+          <button class="app-button app-button--outline-secondary app-button--compact" type="button" @click="healthFilter = 'all'">Clear filter</button>
+        </p>
+        <div v-if="!filteredFeeds.length" class="feeds-empty-state settings-state settings-state--empty">
+          {{ feeds.length ? 'No feeds match your filters.' : 'No feeds found.' }}
+        </div>
+        <article v-for="feed in filteredFeeds" :key="feed.id" class="feed-card settings-panel">
+          <button type="button" class="feeds-details-button" :aria-label="`Inspect crawl health for ${feed.feedName}`" @click="openFeedDetails(feed)">
+            <BootstrapIcon icon="rss-fill" decorative />
+            <strong>{{ feed.feedName }}</strong>
+            <span class="feeds-status-pill" :class="`feeds-status-pill--${feedHealthKey(feed).toLowerCase()}`">{{ feedHealthLabel(feed) }}</span>
+            <span class="feed-card-url">{{ feed.url }}</span>
+          </button>
+          <details>
+            <summary>{{ feed.articleCount || 0 }} {{ Number(feed.articleCount) === 1 ? 'article' : 'articles' }} · {{ formatScore(feed.feedTrust) }} trust</summary>
+            <dl>
+              <div><dt>Per day</dt><dd>{{ feed.articlesPerDay || 0 }}</dd></div>
+              <div><dt>Reliability</dt><dd>{{ formatReliability(feed.reliabilityPct) }}</dd></div>
+              <div><dt>Last crawl</dt><dd>{{ isWaitingForInitialCrawl(feed) ? 'Waiting for initial crawl' : formatLastCrawl(feed.lastCrawlAt) }}</dd></div>
+            </dl>
+          </details>
+          <button class="feeds-edit-button" type="button" :aria-label="`Edit ${feed.feedName}`" @click="openFeedEdit(feed)">Edit</button>
+        </article>
+        <p v-if="feeds.length" class="feeds-footer" role="status">Showing {{ filteredFeeds.length }} of {{ feeds.length }} feeds</p>
+      </template>
+
       <div class="feeds-toolbar settings-toolbar">
         <div class="feeds-toolbar-actions">
-          <button type="button" class="app-button app-button--primary settings-control" @click="uiStore.setShowModal('NewFeed')">
+          <button ref="addFeed" type="button" class="app-button app-button--primary settings-control" @click="uiStore.setShowModal('NewFeed')">
             <BootstrapIcon icon="plus-lg" aria-hidden="true" />
             Add feed
           </button>
+          <h3 v-if="portrait" class="feeds-tools-title">Feed tools</h3>
           <input type="file" ref="opmlFileInput" accept=".opml,.xml" class="feeds-file-input" @change="handleFileSelect" />
           <button type="button" class="feeds-toolbar-button settings-control" @click="$refs.opmlFileInput.click()">
             <BootstrapIcon class="feeds-toolbar-action-icon" icon="upload" aria-hidden="true" />
@@ -66,15 +110,10 @@
           </AppDropdown>
         </div>
 
-        <div class="feeds-toolbar-filters">
+        <div v-if="!portrait" class="feeds-toolbar-filters">
           <select v-model="healthFilter" class="feeds-status-filter settings-control" aria-label="Filter feeds by overview health">
             <option value="all">All overview health</option>
-            <option value="NEW">New</option>
-            <option value="HEALTHY">Healthy</option>
-            <option value="RECOVERED">Recovered</option>
-            <option value="DEGRADED">Degraded</option>
-            <option value="FAILING">Failing</option>
-            <option value="DISABLED">Disabled</option>
+            <option v-for="(label, value) in healthLabels" :key="value" :value="value">{{ label }}</option>
           </select>
           <div class="feeds-search settings-control">
             <BootstrapIcon icon="search" aria-hidden="true" />
@@ -96,7 +135,11 @@
         {{ feedTrustError }}
       </div>
 
-      <div v-if="feeds.length === 0" class="feeds-empty-state settings-state settings-state--empty">No feeds found.</div>
+      <details v-if="portrait" class="feeds-help">
+        <summary>About feed metrics</summary>
+        {{ feedMetricsHelp }}
+      </details>
+      <div v-else-if="feeds.length === 0" class="feeds-empty-state settings-state settings-state--empty">No feeds found.</div>
       <template v-else>
         <div v-if="filteredFeeds.length === 0" class="feeds-empty-state settings-state settings-state--empty">No feeds match your filters.</div>
         <div v-else class="feeds-table-card">
@@ -606,6 +649,86 @@
   .feeds-status-filter,
   .feeds-search { width: 100%; }
 }
+
+.settings-portrait .feeds-stat-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 12px 4px;
+  background: var(--settings-info-bg);
+  border: 1px solid var(--settings-info-border);
+  border-radius: var(--radius-panel);
+}
+
+.settings-portrait .feeds-overview .feeds-stat-grid .feeds-stat-card {
+  background: var(--color-transparent);
+  border: 0;
+  min-height: 0;
+  padding: 0;
+  gap: 4px;
+  justify-content: center;
+  align-items: flex-start;
+}
+.settings-portrait .feeds-stat-icon { width: 22px; height: 22px; font-size: 13px; flex-shrink: 0; }
+.settings-portrait .feeds-stat-card > div { display: flex; flex-direction: column-reverse; overflow-wrap: anywhere; }
+.settings-portrait .feeds-stat-value { margin: 0; font-size: 18px; }
+.settings-portrait .feeds-stat-label { font-weight: 500; line-height: 1.3; }
+.feeds-card-filters, .feeds-filter-summary { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; }
+.feeds-card-filters .feeds-search { min-width: 0; min-height: 44px; }
+.feeds-card-filters .feeds-search input {
+  appearance: none;
+  background: var(--color-transparent);
+  font-size: 16px;
+}
+.feeds-filter-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  min-width: 44px;
+  padding: 0 10px;
+  height: 44px;
+  font-size: 14px;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+}
+.feeds-filter-button.is-filtered { color: var(--settings-info-text); background: var(--settings-info-bg); }
+.feeds-filter-button select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.feeds-filter-button:focus-within { outline: var(--focus-ring-width) solid var(--focus-ring-color); }
+.feed-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-top: 10px;
+  padding: 12px 12px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.feed-card .feeds-details-button {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  width: 100%;
+  gap: 4px 8px;
+  align-items: center;
+  color: var(--text-primary);
+  font-size: 16px;
+}
+.feed-card .feeds-details-button svg { color: var(--settings-orange-text); }
+.feed-card-url { grid-column: 2 / -1; color: var(--text-muted); font-size: 13px; }
+.feed-card summary { padding: 12px 0; cursor: pointer; }
+.feed-card dl { margin: 0; padding-bottom: 10px; }
+.feed-card dl div { display: flex; justify-content: space-between; gap: 8px; }
+.feed-card dd { margin: 0; text-align: right; }
+.feed-card .feeds-edit-button { align-self: start; min-height: 44px; min-width: 44px; color: var(--settings-info-text); }
+.settings-portrait .feeds-toolbar { margin: 16px 0; }
+.settings-portrait .feeds-toolbar-actions { gap: 0; }
+.settings-portrait .feeds-toolbar-actions button { min-height: 44px; }
+.feeds-tools-title { margin: 20px 0 8px; font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; }
+.settings-portrait .feeds-toolbar-button { justify-content: flex-start; border: 0; border-top: 1px solid var(--border-subtle); border-radius: 0; }
+.feeds-help { font-size: 13px; color: var(--text-muted); }
+.feeds-help summary { cursor: pointer; }
 </style>
 
 <script>
@@ -634,11 +757,14 @@ const FEED_HEALTH_LABELS = Object.freeze({
 });
 
 export default {
+  props: { portrait: Boolean },
   mixins: [opmlImportFlow],
   components: { OpmlImportPreview, SettingsFeedDetails, AppDropdown },
   emits: ['close', 'saved'],
     data() {
         return {
+            healthLabels: FEED_HEALTH_LABELS,
+            feedMetricsHelp: 'Trust Score reflects feed quality and originality, while Duplication Rate tracks repeated content.',
             feeds: [],
             feedsLoading: false,
             feedsError: null,
@@ -818,6 +944,9 @@ export default {
         }
     },
     computed: {
+        portraitPage() {
+            return this.selectedFeedId === null ? null : { title: 'Feed details', back: this.closeFeedDetails };
+        },
       ...mapStores(useOverviewStore, useSelectionStore, useUiStore),
         subscribedFeedIds() {
             return this.overviewStore.categories.flatMap(category => category.feeds || []).map(feed => String(feed.id));
@@ -836,12 +965,14 @@ export default {
         feedStats() {
             const totalArticles = this.feeds.reduce((total, feed) => total + (Number(feed.articleCount) || 0), 0);
 
-            return [
-                { label: 'Total Feeds', value: this.feeds.length, icon: 'rss', tone: 'orange' },
-                { label: 'Healthy Feeds', value: this.feeds.filter((feed) => this.feedHealthKey(feed) === 'HEALTHY').length, icon: 'check-lg', tone: 'green' },
-                { label: 'Need Attention', value: this.feeds.filter((feed) => ['RECOVERED', 'DEGRADED', 'FAILING'].includes(this.feedHealthKey(feed))).length, icon: 'exclamation-triangle', tone: 'red' },
-                { label: 'Total Articles', value: totalArticles.toLocaleString(), icon: 'file-earmark-text', tone: 'blue' },
+            const stats = [
+                { label: this.portrait ? 'healthy' : 'Healthy Feeds', value: this.feeds.filter((feed) => this.feedHealthKey(feed) === 'HEALTHY').length, icon: 'check-lg', tone: 'green' },
+                { label: this.portrait ? 'need attention' : 'Need Attention', value: this.feeds.filter((feed) => ['RECOVERED', 'DEGRADED', 'FAILING'].includes(this.feedHealthKey(feed))).length, icon: 'exclamation-triangle', tone: 'red' },
+                { label: this.portrait ? 'articles' : 'Total Articles', value: totalArticles.toLocaleString(), icon: 'file-earmark-text', tone: 'blue' },
             ];
+            // The portrait list already reports the total next to its filtered count.
+            if (!this.portrait) stats.unshift({ label: 'Total Feeds', value: this.feeds.length, icon: 'rss', tone: 'orange' });
+            return stats;
         },
         formatScore() {
             return (value) => {

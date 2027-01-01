@@ -1,5 +1,5 @@
 <template>
-  <div class="observability-settings settings-page">
+  <div class="observability-settings settings-page" :class="{ 'observability-drilldown': view !== 'groups' }">
     <SettingsPageIntro
       eyebrow="Settings — Health &amp; errors"
       icon="activity"
@@ -374,6 +374,12 @@ export default {
     };
   },
   computed: {
+    portraitPage() {
+      if (this.view === 'groups') return null;
+      return this.view === 'occurrences'
+        ? { title: 'Occurrences', back: this.showGroups }
+        : { title: 'Failure details', back: this.showOccurrences, backLabel: 'Occurrences' };
+    },
     formattedContext() {
       if (typeof this.selectedFailure?.context === 'string') return this.selectedFailure.context;
       return JSON.stringify(this.selectedFailure?.context, null, 2);
@@ -993,4 +999,7 @@ export default {
     width: 100%;
   }
 }
+.settings-portrait .observability-drilldown > .settings-insight-card,
+.settings-portrait .observability-drilldown .observability-health,
+.settings-portrait .observability-back { display: none; }
 </style>

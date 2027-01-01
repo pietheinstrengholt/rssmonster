@@ -86,7 +86,7 @@
                 {{ message }}
               </p>
               <div v-if="users.length !== 0" class="manage-users__table-wrap">
-                <table class="manage-users__table">
+                <table class="manage-users__table settings-card-table">
                   <thead>
                     <tr>
                       <th scope="col">User</th>
@@ -107,7 +107,7 @@
                         </div>
                       </td>
                       <td><span class="manage-users__role" :class="{ 'manage-users__role--admin': listedUser.role === 'admin' }">{{ listedUser.role }}</span></td>
-                      <td>
+                      <td data-label="Email">
                         <span class="manage-users__email-address">{{ listedUser.email || 'Not configured' }}</span>
                         <span class="manage-users__email-status">{{ emailVerificationStatus(listedUser) }}</span>
                       </td>
@@ -526,6 +526,13 @@
     gap: 0;
   }
 }
+
+.settings-portrait .manage-users__table { min-width: 0; }
+.settings-portrait .manage-users__table td:nth-child(n + 3) { grid-column: 1 / -1; }
+.settings-portrait .manage-users__avatar { flex-shrink: 0; }
+.settings-portrait .manage-users__actions { justify-content: flex-start; gap: 8px; }
+.settings-portrait .manage-users__action { min-height: 44px; flex: 1; background: var(--surface-page); }
+.settings-portrait .manage-users__section-heading { overflow-wrap: anywhere; }
 </style>
 
 <script>
@@ -565,6 +572,19 @@ export default {
     },
     computed: {
       ...mapStores(useAuthStore),
+      portraitPage() {
+        if (!this.user && !this.userIdToDelete) return null;
+        return {
+          title: this.user ? 'Edit user' : 'Delete user',
+          back: this.returnToUserList,
+          dirty: () => {
+            if (!this.user) return false;
+            const original = this.users.find(user => user.id === this.user.id);
+            return original?.role !== this.user.role || original?.email !== this.user.email
+              || Array.from(this.$el.querySelectorAll('input[type="password"]')).some(input => input.value);
+          }
+        };
+      },
       // This function returns whether the current account may manage users.
       isAdmin() {
         return this.authStore.role === 'admin';

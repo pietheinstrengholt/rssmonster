@@ -29,6 +29,34 @@ const mountOverview = () => mount(SettingsFeedsOverview, {
 });
 
 describe('SettingsFeedsOverview', () => {
+  it('keeps filters and feed actions when switching between portrait cards and the table', async () => {
+    fetchFeeds.mockResolvedValue({ data: { feeds: [
+      { id: 1, feedName: 'North', url: 'https://north.example/rss', health: 'HEALTHY', articleCount: 1, feedTrust: 0.75, reliabilityPct: 90 },
+      { id: 2, feedName: 'South', url: 'https://south.example/rss', health: 'FAILING' }
+    ] } });
+    const wrapper = mountOverview();
+    await flushPromises();
+    await wrapper.setProps({ portrait: true });
+    expect(wrapper.find('table').exists()).toBe(false);
+    expect(wrapper.findAll('.feed-card')).toHaveLength(2);
+    expect(wrapper.get('.feed-card summary').text()).toContain('1 article · 75% trust');
+    expect(wrapper.get('.feed-card dl').text()).toContain('90%');
+    await wrapper.get('input[type="search"]').setValue('north.example');
+    await wrapper.get('select').setValue('FAILING');
+    expect(wrapper.text()).toContain('No feeds match your filters.');
+    await wrapper.get('.feeds-filter-summary button').trigger('click');
+    expect(wrapper.findAll('.feed-card')).toHaveLength(1);
+    await wrapper.setProps({ portrait: false });
+    expect(wrapper.get('input[type="search"]').element.value).toBe('north.example');
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1);
+    await wrapper.setProps({ portrait: true });
+    await wrapper.get('.feeds-edit-button').trigger('click');
+    expect(useUiStore().showModal).toBe('UpdateFeed');
+    expect(wrapper.vm.selectedFeedId).toBeNull();
+    expect(fetchFeeds).toHaveBeenCalledOnce();
+    wrapper.unmount();
+  });
+
   it('distinguishes a waiting subscription from manual-only, disabled and previously imported feeds', async () => {
     const feed = { status: 'active', nextFetchAt: '2026-07-01T10:00:00Z', lastAttemptAt: null, initialImportCompletedAt: null };
     fetchFeeds.mockResolvedValue({ data: { feeds: [

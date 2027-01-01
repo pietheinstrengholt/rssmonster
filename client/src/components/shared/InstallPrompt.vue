@@ -90,6 +90,10 @@ export default {
 </script>
 
 <style scoped>
+body.settings-overlay-open .install-prompt {
+  display: none;
+}
+
 .install-prompt {
   align-items: center;
   background: var(--surface-card);

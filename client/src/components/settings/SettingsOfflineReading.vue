@@ -836,4 +836,9 @@ export default {
 @media (prefers-reduced-motion: reduce) {
   .offline-switch > span, .offline-switch > span::after, .offline-limit-option { transition: none; }
 }
+
+.settings-portrait .offline-config-card .offline-card-header { display: none; }
+.settings-portrait .offline-settings-grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.settings-portrait .offline-settings { gap: 0; }
+.settings-portrait .offline-error { margin-bottom: 14px; }
 </style>

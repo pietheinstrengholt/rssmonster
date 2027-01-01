@@ -45,6 +45,18 @@ const getSortOptionLabels = (wrapper) => {
 };
 
 describe('SettingsSmartFolders AI options', () => {
+  it('collapses Insights in portrait while keeping the folder list accessible', async () => {
+    const wrapper = await mountSettings(true);
+    await wrapper.setProps({ portrait: true });
+    const insights = wrapper.get('details.smart-folders-surface__insights');
+    expect(insights.element.open).toBe(false);
+    expect(insights.get('summary').text()).toBe('Smart Folder Insights');
+    expect(wrapper.get('.smart-folder-row').text()).toContain('Unread');
+    await wrapper.setProps({ portrait: false });
+    expect(wrapper.find('section.smart-folders-surface__insights').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
   it('hides AI-dependent filters and sorts when AI is disabled', async () => {
     const wrapper = await mountSettings(false);
     await openFirstFolder(wrapper);

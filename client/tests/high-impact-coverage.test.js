@@ -1155,8 +1155,18 @@ describe('Vue template handler coverage', () => {
     wrapper.vm.shellMode = SHELL_MODE.MOBILE;
     await wrapper.vm.$nextTick();
     await wrapper.get('.mobile-toolbar').trigger('click');
+    expect(wrapper.vm.showSettingsModal).toBe(true);
+    expect(wrapper.find('.mobile-menu').exists()).toBe(false);
+    wrapper.vm.closeSettings();
+    wrapper.vm.isMobilePortrait = false;
+    await wrapper.vm.$nextTick();
+    await wrapper.get('.mobile-toolbar').trigger('click');
     await wrapper.get('.mobile-menu').trigger('click');
     expect(wrapper.vm.mobile).toBe(true);
+    wrapper.vm.isMobilePortrait = true;
+    await wrapper.vm.$nextTick();
+    expect(wrapper.vm.mobile).toBeNull();
+    expect(wrapper.vm.showSettingsModal).toBe(true);
 
     stores.overviewStore.categories = [];
     await wrapper.vm.$nextTick();

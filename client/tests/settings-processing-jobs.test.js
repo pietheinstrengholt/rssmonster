@@ -73,6 +73,16 @@ afterEach(() => {
 });
 
 describe('SettingsProcessingJobs', () => {
+  it.each([true, false])('keeps the portrait feature warning visible when inference is unavailable (inference %s)', async inference => {
+    fetchProcessingJobStatus.mockResolvedValue({ data: statusFixture({ features: { inference } }) });
+    mountStatus();
+    await wrapper.setProps({ portrait: true });
+    await flushPromises();
+    expect(wrapper.get('details.processing-features').element.open).toBe(!inference);
+    expect(wrapper.get('.processing-primary-metrics').text()).toContain('Pending');
+  });
+
+
   it.each([
     [true, [true, true, true, true], ['Enabled', 'Enabled', 'Enabled', 'Enabled']],
     [true, [false, true, false, true], ['Disabled', 'Enabled', 'Disabled', 'Enabled']],

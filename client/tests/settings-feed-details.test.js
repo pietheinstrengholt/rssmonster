@@ -95,6 +95,8 @@ describe('SettingsFeedDetails', () => {
     expect(wrapper.get('.feed-details__metrics').attributes('aria-label')).toBe('Feed overview health summary');
     expect(wrapper.get('.feed-details__metric span').text()).toBe('Feed overview health');
     expect(wrapper.findAll('.feed-details__table th').map(header => header.text())).toContain('Feed crawl result');
+    expect(wrapper.get('.feed-details__table tbody tr').findAll('td').map(cell => cell.attributes('data-label')))
+      .toEqual(wrapper.findAll('.feed-details__table th').map(header => header.text()));
     expect(wrapper.text()).toContain('Feed crawl results (30 days)');
     expect(wrapper.text()).toContain('75%');
     expect(wrapper.text()).toContain('820 ms');
@@ -299,6 +301,8 @@ describe('SettingsFeedDetails', () => {
     expect(fetchFeedCrawlResult).toHaveBeenNthCalledWith(1, 8, 91);
     expect(wrapper.get('.feed-details__selected').text()).toContain('https://example.com/rss.xml');
     expect(wrapper.get('.feed-details__attempts').text()).toContain('ORIGINAL');
+    expect(wrapper.findAll('.feed-details__attempts td').map(cell => cell.attributes('data-label')))
+      .toEqual(wrapper.findAll('.feed-details__attempts th').map(header => header.text()));
     expect(wrapper.get('.feed-details__selected').text()).toContain('96');
     expect(wrapper.get('.feed-details__article-counts').text()).toContain('Skipped deleted2');
 
