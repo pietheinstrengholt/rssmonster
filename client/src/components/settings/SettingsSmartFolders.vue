@@ -629,7 +629,7 @@ export default {
 
             this.smartFolders.push(smartFolder);
             this.toggleSmartFolder(smartFolder);
-            if (this.portrait) this.newFolderId = smartFolder.localId;
+            this.newFolderId = smartFolder.localId;
         },
         // This function removes a local Smart Folder and closes its editor when necessary.
         removeSmartFolder(index) {
@@ -693,7 +693,7 @@ export default {
             this.cancelSmartFolderConfig();
         },
         cancelEdit() {
-            if (this.portrait && this.newFolderId && this.newFolderId === this.selectedSmartFolderId) {
+            if (this.newFolderId && this.newFolderId === this.selectedSmartFolderId) {
                 this.smartFolders = this.smartFolders.filter(folder => folder.localId !== this.newFolderId);
             }
             this.cancelSmartFolderConfig();

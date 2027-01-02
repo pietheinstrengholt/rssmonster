@@ -198,6 +198,28 @@ test('Official Sources stays editable after validation and server errors', async
   assert.equal(await page.getByLabel('Domain 2').inputValue(), 'second.example');
 });
 
+for (const rotate of [false, true]) {
+  test(`cancelling a new Smart Folder discards it ${rotate ? 'after rotation' : 'on desktop'}`, async t => {
+    const { page, peer } = await session(t, rotate ? { width: 390, height: 844 } : {});
+    await settings(page, 'Smart Folders');
+    await button(page, 'Add Smart Folder').click();
+    await page.getByPlaceholder('e.g. Hot AI Articles').fill('Cancelled draft');
+    if (rotate) {
+      await page.setViewportSize({ width: 844, height: 390 });
+      await button(page, 'Save and close').waitFor();
+    }
+    await button(page, 'Cancel').click();
+    await button(page, 'Save Changes').click();
+    await page.getByText('Smart Folders saved.', { exact: true }).first().waitFor();
+    await peer.reload();
+    await settings(peer, 'Smart Folders');
+    const folders = peer.getByRole('article');
+    await folders.getByText('Silksong', { exact: true }).waitFor();
+    assert.equal(await folders.getByText('Windows 11', { exact: true }).count(), 1);
+    assert.equal(await button(peer, 'Remove smart folder').count(), 2);
+  });
+}
+
 test('consecutive Smart Folder edits save without closing Settings', async t => {
   const { page, peer } = await session(t);
   await settings(page, 'Smart Folders');
