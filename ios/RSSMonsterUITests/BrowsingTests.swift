@@ -32,6 +32,11 @@ final class BrowsingTests: XCTestCase {
     func back() {
       app.navigationBars.buttons.element(boundBy: 0).tap()
     }
+    func revealLibrary() {
+      if pad && app.buttons["Show Sidebar"].firstMatch.isHittable {
+        tap("Show Sidebar")
+      }
+    }
     func choose(_ title: String) {
       let row = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch
       XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 6), title)
@@ -172,6 +177,11 @@ final class BrowsingTests: XCTestCase {
       }
       return
     }
+    // Exercise a cold launch with a saved session, before opening any Article.
+    app.terminate()
+    app.launch()
+    revealLibrary()
+    XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
     tap("Unread")
     XCTAssertTrue(
       app.buttons.matching(NSPredicate(format: "label CONTAINS 'Moonrise'")).firstMatch
@@ -204,6 +214,7 @@ final class BrowsingTests: XCTestCase {
     app.terminate()
     app.launch()
     XCTAssertTrue(app.webViews.staticTexts["Northern lights."].waitForExistence(timeout: 10))
+    revealLibrary()
     if !pad {
       back()
       back()

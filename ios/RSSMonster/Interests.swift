@@ -108,7 +108,7 @@ struct ReadingActivity: View {
       Section {
         Toggle(
           "Personalize from reading",
-          isOn: Binding(get: { store.personalize }, set: store.setPersonalization))
+          isOn: Binding(get: { store.personalize }, set: { store.setPersonalization($0) }))
       } footer: {
         Text(
           "On this device, use active reading time and scrolling to improve recommendations. Turning this off discards unsent observations. Saved articles, feedback and reading positions still sync."

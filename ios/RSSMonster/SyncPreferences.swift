@@ -32,7 +32,7 @@ struct SyncPreferences: View {
       }
       Section {
         Toggle("Work offline", systemImage: "airplane", isOn: Binding(
-          get: { store.manual }, set: store.setManual))
+          get: { store.manual }, set: { store.setManual($0) }))
         Toggle("Background refresh", systemImage: "clock.arrow.circlepath", isOn: $store.options.background)
         Toggle("Wi-Fi downloads only", systemImage: "wifi", isOn: $store.options.wifiOnly)
       } footer: {

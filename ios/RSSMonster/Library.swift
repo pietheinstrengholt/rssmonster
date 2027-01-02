@@ -262,12 +262,15 @@ struct Library: View {
   // An inspector attached in compact width can leave an empty column when the
   // window expands. Install the column only in layouts that can present it.
   @ViewBuilder private var inspectedSplit: some View {
+    // Keep the large split layout out of both branches of the conditional type.
+    // Duplicating it exhausts the main thread stack on device during sign-in.
+    let layout = AnyView(split)
     if regular {
-      split.inspector(isPresented: Binding(get: { inspect != nil }, set: { if !$0 { inspect = nil } })) {
+      layout.inspector(isPresented: Binding(get: { inspect != nil }, set: { if !$0 { inspect = nil } })) {
         if let inspect { info(inspect).inspectorColumnWidth(min: 290, ideal: 320, max: 410) }
       }
     } else {
-      split
+      layout
     }
   }
 
