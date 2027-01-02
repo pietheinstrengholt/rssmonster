@@ -7,7 +7,7 @@ struct CoverageButton: View {
   var body: some View {
     Button(action: open) {
       HStack(spacing: 5) {
-        Image(systemName: "square.stack").foregroundStyle(.orange)
+        Image(systemName: "square.stack").foregroundStyle(Color.readerAction)
         Text("\(event.articleCount) articles").fontWeight(.semibold)
         if event.sourceCount > 1 { Text("· \(event.sourceCount) sources") }
         Text(Image(systemName: "chevron.right")).font(.caption2.bold())
@@ -26,6 +26,8 @@ struct CoverageSheet: View {
   let api: API
   let origin: Article
   let event: StoryEvent
+  var embedded = false
+  var close: (() -> Void)?
   let open: (Article) -> Void
   @State private var members: [Article]?
   @State private var otherSources = false
@@ -40,7 +42,7 @@ struct CoverageSheet: View {
             Label("\(event.articleCount) articles", systemImage: "square.stack")
             Label("\(event.sourceCount) sources", systemImage: "antenna.radiowaves.left.and.right")
             if event.sourceCount > 4 {
-              Text(event.sourceCount > 6 ? "Major event" : "Trending").foregroundStyle(.orange)
+              Text(event.sourceCount > 6 ? "Major event" : "Trending").foregroundStyle(Color.readerAction)
                 .bold()
             }
           }.font(.footnote).foregroundStyle(.secondary)
@@ -55,18 +57,29 @@ struct CoverageSheet: View {
           let visible = members.filter { !otherSources || $0.feed?.id != origin.feed?.id }
           List(visible) { article in
             Button {
-              dismiss()
+              if !embedded { dismiss() }
               open(article)
             } label: {
               VStack(alignment: .leading, spacing: 6) {
                 if article.developing {
                   Label("Developing", systemImage: "arrow.up.right").font(.caption.bold())
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.readerAction)
                 } else if article.id == event.representativeArticleId {
                   Label("Representative article", systemImage: "star.fill").font(.caption.bold())
                     .foregroundStyle(.secondary)
                 }
-                ArticleRow(article: article, showDate: true)
+                HStack(alignment: .top, spacing: 10) {
+                  VStack(spacing: 0) {
+                    Circle().fill(article.status == "unread" ? Color.readerAction : .secondary).frame(width: 9, height: 9)
+                    Rectangle().fill(.secondary.opacity(0.35)).frame(width: 1)
+                  }.padding(.top, 4)
+                  VStack(alignment: .leading) {
+                    if let date = article.publicationDate {
+                      Text(date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                    }
+                    ArticleRow(article: article)
+                  }
+                }
               }.contentShape(Rectangle())
             }.buttonStyle(.plain)
               .listRowBackground(article.id == origin.id ? Color.blue.opacity(0.10) : Color.clear)
@@ -87,10 +100,10 @@ struct CoverageSheet: View {
         } else {
           ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-      }.navigationTitle("Event coverage").navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("Done") { dismiss() } }
+      }.navigationTitle("Story timeline").navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button("Done") { if let close { close() } else { dismiss() } } }
         .task { await load() }
-    }.presentationDetents([.large]).presentationDragIndicator(.visible).tint(.orange)
+    }.presentationDetents([.large]).presentationDragIndicator(.visible).tint(.readerAction)
   }
 
   private func load() async {

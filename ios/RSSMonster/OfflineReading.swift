@@ -47,14 +47,14 @@ struct OfflineReading: View {
         }
       }
       if !articles.isEmpty {
-        Button("Remove download", role: .destructive) {
+        Button("Remove snapshot", role: .destructive) {
           do {
             try FileManager.default.removeItem(at: api.offlineURL)
             articles = []
           } catch { failure = error.localizedDescription }
         }
       }
-    }.navigationTitle("Offline reading")
+    }.navigationTitle("Saved snapshot")
       .task {
         if let data = try? Data(contentsOf: api.offlineURL) {
           articles = (try? JSONDecoder().decode([Article].self, from: data)) ?? []

@@ -30,6 +30,36 @@ Offline, it queues changes locally until the next successful sync.
 Undo is available for seven seconds for the latest
 read or save action. It reverses only the changes applied by that action.
 
+## 0.6 · Discovery
+
+Open **Daily Briefing** in the Library. The sliders beside the title change
+the selection period, sources, unread filter and other preferences for your
+account. The morning summary appears when the server supplies one.
+
+Long-press a headline or open **Article info** in the Reader to see why it
+was recommended, choose **More like this** or **Not interested**, or mute a
+Feed for seven days. Muting pauses new arrivals and keeps existing Articles.
+Use **Settings → Muted feeds** to resume early. **Your Interests** shows the
+Articles behind a topic and lets you switch between Automatic and Muted.
+
+Expand **Key points** in the Reader for the server's summary. Change previews
+under **Settings → Article List**. **Story timeline** shows coverage of the
+same Event. **Related articles** opens other stories. The inspector separates
+Article quality from the Feed's trust score. These discovery features depend
+on the server's AI settings and available analysis.
+
+Use **Library → Tags** to find tagged Articles. Edit Tags on an Article, add
+Tags to a selection, or choose a Tag in a Smart Folder. Tag edits, feedback,
+briefing preferences and interest controls require a connection.
+
+**Your Interests → Reading activity → Personalize from reading** is off by
+default per account and device. When enabled, the Reader counts visible
+seconds and uses scroll depth locally to count engaged seconds. Timing pauses
+after 30 seconds without interaction or when the app is inactive. Sync sends
+the Article ID and durations in batches of 25. Up to 500 Articles can wait
+offline, keeping the longest durations per Article. Turning the option off
+clears pending activity on this device. It does not erase server history.
+
 ## 0.5 · Offline & Sync
 
 Choose **Downloads** to read and search on this device. Configure automatic
@@ -281,6 +311,20 @@ read, performs Undo, and attaches screenshots to the Xcode test result.
 
 
 ## Device Hub reader journeys
+
+For 0.6, use the disposable setup below and run
+`bash Tests/run-reader-journeys.sh --discovery`. Override the local API port
+with `RSS_TEST_PORT` when needed. The two new test accounts use sample
+astronomy Articles, Events, summaries, scores and interest evidence. The
+test exercises the local API without running model inference. For pictures
+serve the PIA JPEGs named in `Tests/discoveryLibrary.mjs` on 127.0.0.1
+port 18763. The runner captures both devices, verifies database changes,
+then exercises unmuting and Tag removal against the same accounts.
+
+Run `bash Tests/run-reader-journeys.sh --scroll-undo` with the same disposable setup
+to check two consecutive scroll passes and a single Undo on both devices. The UI
+test checks the cumulative notice and the restored Library total. The fixture
+then verifies all 206 Articles are unread in PostgreSQL for each account.
 
 With the disposable setup below, run `bash Tests/run-reader-journeys.sh --offline`
 to check local read and bookmark actions, relaunch, search, Saved and reconciliation

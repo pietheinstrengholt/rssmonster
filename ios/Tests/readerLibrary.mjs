@@ -57,6 +57,12 @@ async function verify(device) {
 
 try {
   for (const device of ['phone', 'pad']) {
+    if (process.argv[3] === 'undo') {
+      const user = await db.User.findOne({ where: { username: 'walk' + run + device } });
+      assert.equal(await db.Article.count({ where: { userId: user.id, status: 'unread' } }), 206);
+      console.log(device, 'verified both scroll passes were undone');
+      continue;
+    }
     if (process.argv[3] === 'offline') {
       const user = await db.User.findOne({ where: { username: 'walk' + run + device } });
       const row = await db.Article.findOne({ where: { userId: user.id, title: 'Sky notes 001' } });

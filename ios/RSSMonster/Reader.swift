@@ -1,6 +1,30 @@
 import SafariServices
 import SwiftUI
 import WebKit
+import OSLog
+
+private let readerLog = Logger(subsystem: "org.rssmonster.RSSMonster", category: "Reader")
+
+// The split view can replace the web view when the window changes size class.
+// Keep only the current passage and scope it to this Library and Article.
+@MainActor
+final class ReadingPassage {
+  var key: String?
+  struct Anchor {
+    let index: Int
+    let fraction: Double
+  }
+  var block: Anchor?
+  weak var view: WKWebView?
+
+  func canNavigate(from point: CGPoint) async -> Bool {
+    guard let view else { return false }
+    let script = "return !!document.elementFromPoint(x, y)?.closest('pre, table')"
+    let scrolling = try? await view.callAsyncJavaScript(script,
+      arguments: ["x": point.x, "y": point.y], in: nil, contentWorld: .defaultClient)
+    return scrolling as? Bool == false
+  }
+}
 
 extension Article {
   var original: URL? {
@@ -17,7 +41,7 @@ extension Article {
   }
 
   func document(
-    size: Double, serif: Bool, paper: Paper, spacing: Double, measure: Double, pad: Bool, cached: [String: String]? = nil
+    size: Double, serif: Bool, paper: Paper, spacing: Double, measure: Double, pad: Bool, cached: [String: String]? = nil, discovery: Bool = false, related: [Suggestion] = []
   ) -> String {
     let html = [contentHtml, descriptionHtml].compactMap { $0 }.first { !$0.isEmpty }
     let fallback = escaped(text.isEmpty ? "No preview available." : text)
@@ -37,6 +61,23 @@ extension Article {
       return "http://\(host):\(port)"
     }.joined(separator: " ")
     let imageSources = cached == nil ? "https: data: " + localImages : "data:"
+    var points = ""
+    if analysisReady, let bullets = contentSummaryBullets, !bullets.isEmpty {
+      let items = bullets.map { "<li>" + escaped($0) + "</li>" }.joined()
+      points = "<details open><summary>✦ Key points</summary><ul>\(items)</ul><small>AI summary</small></details>"
+    }
+    var footer = ""
+    if discovery, let event {
+      footer += "<a class='timeline' href='rssmonster:timeline'>Story timeline · \(event.sourceCount) sources ›</a>"
+    }
+    if !related.isEmpty {
+      footer += "<h2>Related articles</h2>"
+      for item in related {
+        footer += "<a class='story' href='rssmonster:related/\(item.id)'>"
+          + picture(item.imageUrl, "thumb") + escaped(item.title ?? "Untitled article")
+          + "<small>" + escaped(item.sourceName ?? "") + "</small></a>"
+      }
+    }
     let palette =
       switch paper {
       case .system: "color-scheme:light dark"
@@ -59,6 +100,16 @@ extension Article {
       header { font-size:1rem; font-weight:650; display:flex; gap:9px; align-items:center; }
       time { display:block; opacity:.68; font-size:.86rem; margin-bottom:15px; }
       img,video,svg { max-width:100%; height:auto; border-radius:9px; }
+      details { background:#ff870014; padding:14px; border-radius:14px; margin:14px 0; }
+      summary { font-size:1.13rem; font-weight:700; cursor:pointer; }
+      details ul { padding-left:20px; margin:10px 0; line-height:1.45; }
+      details li::marker, summary::marker { color:#ff8300; }
+      footer { margin-top:24px; }
+      .timeline, .story { display:block; font-weight:600; padding:14px; text-decoration:none; }
+      .timeline { border:1px solid #ff8300; border-radius:12px; }
+      .story { color:inherit; min-height:62px; padding-inline:0; border-top:1px solid #8885; }
+      .thumb { float:right; width:70px; height:60px; object-fit:cover; margin-left:12px; }
+      small { display:block; opacity:.72; font-weight:400; margin-top:6px; }
       .icon { width:32px;height:32px;border-radius:8px; }
       .hero { width:100%; aspect-ratio: 16 / 9; max-height:36vh; object-fit:cover; display:block; margin-bottom:16px; }
       article p { margin: .85em 0; }
@@ -78,14 +129,21 @@ extension Article {
       }
       figure { margin:1em 0; }
       blockquote { margin:1em 0; padding-left:1em; border-left:3px solid #ff8319; font-style:italic; }
-      pre,table { display:block; overflow:auto; }
+      pre,table {
+        display:block; max-width:100%; overflow-x:auto; overflow-wrap:normal;
+        overscroll-behavior-x:contain; padding-bottom:.4em;
+      }
+      th,td { min-width:7em; padding:.35em .6em; text-align:start; vertical-align:top; }
+      th { white-space:nowrap; border-bottom:1px solid #8888; }
+      pre { white-space:pre; }
+      pre,table { border-inline-end:2px solid #8886; }
       a { color:light-dark(#a54100,#ffaf68); }
       </style></head>
       <body><header>\(picture(feed?.favicon, "icon"))\(escaped(feed?.feedName ?? ""))</header>
       <h1>\(escaped(headline))</h1>
       <time>\(publicationDate?.formatted(date: .long, time: .shortened) ?? "")</time>
-      \(hero)
-      <article>\(html ?? "<div style='white-space:pre-wrap'>\(fallback)</div>")</article></body></html>
+      \(hero)\(points)
+      <article>\(html ?? "<div style='white-space:pre-wrap'>\(fallback)</div>")</article><footer>\(footer)</footer></body></html>
       """
   }
 }
@@ -94,6 +152,13 @@ struct Reader: UIViewRepresentable {
   let article: Article
   @EnvironmentObject private var offline: OfflineStore
   var positionKey: String?
+  var passage: ReadingPassage?
+  var failed: (() -> Void)?
+  var related: [Suggestion] = []
+  var timeline: (() -> Void)?
+  var select: ((Int) -> Void)?
+  var ready: (() -> Void)?
+  var scrolled: ((Double) -> Void)?
   @AppStorage("readerSize") private var size = 19.0
   @AppStorage("serif") private var serif = true
   @AppStorage("spacing") private var spacing = 1.55
@@ -113,6 +178,21 @@ struct Reader: UIViewRepresentable {
     view.navigationDelegate = context.coordinator
     if let positionKey {
       let coordinator = context.coordinator
+      if passage?.key != positionKey {
+        passage?.key = positionKey
+        passage?.block = nil
+      }
+      passage?.view = view
+      coordinator.passage = passage
+      // Same-size-class resizes can reflow the document without a navigation.
+      coordinator.sizeObservation = view.scrollView.observe(\.contentSize, options: [.old, .new]) {
+        [weak view, weak coordinator] scroll, change in
+        MainActor.assumeIsolated {
+          guard let view, let coordinator, !view.isLoading, !scroll.isDragging, !scroll.isDecelerating,
+            change.oldValue != change.newValue, coordinator.passage?.block != nil else { return }
+          coordinator.restore(view)
+        }
+      }
       let saved = UserDefaults.standard.double(forKey: positionKey)
       if saved > 0 { coordinator.offset = CGPoint(x: 0, y: saved) }
       let id = article.id
@@ -128,13 +208,15 @@ struct Reader: UIViewRepresentable {
         }
       }
       coordinator.observation = view.scrollView.observe(\.contentOffset, options: [.new]) {
-        [weak coordinator] scroll, _ in
+        [weak coordinator, weak view] scroll, _ in
         MainActor.assumeIsolated {
           guard let coordinator else { return }
           guard scroll.isDragging || scroll.isDecelerating else { return }
           coordinator.restoreTask?.cancel()
           coordinator.touched = true
+          if passage?.view === view { passage?.block = nil }
           let height = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+          if height > 0 { coordinator.scrolled?(scroll.contentOffset.y / height) }
           coordinator.remember(scroll.contentOffset.y, key: positionKey) {
             if height > 0 { store.record(id, progress: $0 / height) }
           }
@@ -147,6 +229,13 @@ struct Reader: UIViewRepresentable {
   // State-only changes must preserve scroll position.
   func updateUIView(_ view: WKWebView, context: Context) {
     context.coordinator.openURL = openURL
+    context.coordinator.ready = ready
+    context.coordinator.failed = failed
+    context.coordinator.scrolled = scrolled
+    context.coordinator.action = { key in
+      if key == "timeline" { timeline?() }
+      else if let match = related.first(where: { key == "related/\($0.id)" }) { select?(match.id) }
+    }
     if offline.local && context.coordinator.images == nil {
       var images: [String: String] = [:]
       for address in [article.feed?.favicon, article.imageUrl] {
@@ -158,7 +247,8 @@ struct Reader: UIViewRepresentable {
     }
     let document = article.document(
       size: size, serif: serif, paper: paper, spacing: spacing, measure: measure,
-      pad: width == .regular, cached: offline.local ? context.coordinator.images : nil)
+      pad: width == .regular, cached: offline.local ? context.coordinator.images : nil,
+      discovery: timeline != nil, related: related)
     view.isOpaque = false
     view.backgroundColor = UIColor(paper.background)
     guard context.coordinator.document != document else { return }
@@ -168,11 +258,19 @@ struct Reader: UIViewRepresentable {
     context.coordinator.restoreTask?.cancel()
     context.coordinator.document = document
     context.coordinator.loadingDocument = true
-    view.loadHTMLString(document, baseURL: article.original)
+    readerLog.debug("Load document \(article.id, privacy: .private)")
+    context.coordinator.navigation = view.loadHTMLString(document, baseURL: article.original)
   }
 
   final class Coordinator: NSObject, WKNavigationDelegate {
     var openURL: OpenURLAction?
+    weak var passage: ReadingPassage?
+    var failed: (() -> Void)?
+    var navigation: WKNavigation?
+    var sizeObservation: NSKeyValueObservation?
+    var ready: (() -> Void)?
+    var scrolled: ((Double) -> Void)?
+    var action: ((String) -> Void)?
     var document: String?
     var images: [String: String]?
     var offset: CGPoint?
@@ -187,13 +285,45 @@ struct Reader: UIViewRepresentable {
         do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
         UserDefaults.standard.set(max(0, y), forKey: key)
         save(max(0, y))
+        if let passage, passage.key == key, let view = passage.view, view.navigationDelegate === self, !view.isLoading {
+          // Capture the block crossing the top edge and its relative offset.
+          let script = """
+            const blocks = document.querySelectorAll('article :is(p,li,h1,h2,h3,blockquote,pre,table,figure)');
+            for (let i = 0; i < blocks.length; i++) {
+              const r = blocks[i].getBoundingClientRect();
+              if (r.height && r.bottom > 0) return [i, -r.top / r.height];
+            }
+            return [];
+            """
+          let value = try? await view.callAsyncJavaScript(
+            script, arguments: [:], in: nil, contentWorld: .defaultClient)
+          guard !Task.isCancelled, passage.view === view else { return }
+          if let block = value as? [Double], block.count == 2, y > 0 {
+            passage.block = .init(index: Int(block[0]), fraction: block[1])
+          } else {
+            passage.block = nil
+          }
+        }
       }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+      guard navigation === self.navigation else { return }
+      readerLog.debug("Document ready")
+      ready?()
       restore(webView)
     }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+      failed?()
+    }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+      if navigation === self.navigation { failed?() }
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+      if navigation === self.navigation { failed?() }
+    }
     @MainActor func restore(_ webView: WKWebView) {
-      guard offset != nil || fraction != nil else { return }
+      let block = passage?.view === webView ? passage?.block : nil
+      guard block != nil || offset != nil || fraction != nil else { return }
       restoreTask?.cancel()
       let target = offset ?? .zero
       let ratio = fraction
@@ -206,7 +336,19 @@ struct Reader: UIViewRepresentable {
           guard let scroll = webView?.scrollView, !scroll.isDragging else { return }
           let limit =
             scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
-          let y = ratio.map { $0 * max(0, limit) } ?? target.y
+          var y = ratio.map { $0 * max(0, limit) } ?? target.y
+          if let webView, let block, limit > 0 {
+            let script = """
+              const node = document.querySelectorAll('article :is(p,li,h1,h2,h3,blockquote,pre,table,figure)')[index];
+              if (!node) return null;
+              const r = node.getBoundingClientRect();
+              return scrollY + r.top + r.height * part;
+              """
+            let value = try? await webView.callAsyncJavaScript(script,
+              arguments: ["index": block.index, "part": block.fraction], in: nil, contentWorld: .defaultClient)
+            guard !Task.isCancelled, !scroll.isDragging else { return }
+            if let position = value as? Double { y = max(0, position) }
+          }
           guard scroll.bounds.height > 0, (limit > 0 && limit >= y) || attempt == 19 else { continue }
           scroll.setContentOffset(CGPoint(x: 0, y: min(y, max(0, limit))), animated: false)
           return
@@ -217,12 +359,15 @@ struct Reader: UIViewRepresentable {
     // A sheet may change size class before the first HTML load commits.
     // A superseded policy callback must not cancel the replacement document.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-      loadingDocument = false
+      if navigation === self.navigation { loadingDocument = false }
     }
     @MainActor func webView(
       _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
       decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void
     ) {
+      if action.navigationType == .linkActivated, let url = action.request.url, url.scheme == "rssmonster" {
+        self.action?(String(url.absoluteString.dropFirst("rssmonster:".count)))
+      }
       if action.navigationType == .linkActivated, let url = action.request.url,
         ["http", "https"].contains(url.scheme)
       {
@@ -268,17 +413,87 @@ struct OnlineReader: View {
   let api: API
   let article: Article
   let positionKey: String
+  var passage: ReadingPassage?
+  var intelligent = false
+  var obscured = false
+  var timeline: () -> Void = {}
+  var open: (Article) -> Void = { _ in }
+  @Environment(\.scenePhase) private var phase
+  @State private var related: [Suggestion] = []
+  @State private var loaded = false
+  @State private var sample = ReadingSample()
+  @State private var lastInteraction = Date()
+  @State private var engaged = false
+  @State private var depth = 0.0
+  @State private var unavailable = false
+  @State private var renderFailed = false
   @State private var full: Article?
   @State private var failure: String?
   @State private var attempt = 0
 
+  private var measuring: Bool {
+    loaded && offline.personalize && phase == .active && !obscured
+  }
+
+  private func flush() {
+    if sample.seconds > 0 { offline.observe(article.id, sample: sample) }
+  }
+
   var body: some View {
-    if article.bodyDeferred != true {
-      Reader(article: article, positionKey: positionKey)
-    } else if let full {
-      Reader(article: full, positionKey: positionKey)
-    } else if let cached = offline.article(article.id) {
-      Reader(article: cached, positionKey: positionKey)
+    content
+      .onAppear { readerLog.debug("Selected article \(article.id, privacy: .private)") }
+      .alert("Article unavailable", isPresented: $unavailable) { Button("OK") {} }
+      .task(id: intelligent && !offline.local) {
+        guard intelligent && !offline.local else { related = []; return }
+        do {
+          try await Task.sleep(for: .milliseconds(650))
+          let items = try await api.related(article.id)
+          if !Task.isCancelled { related = Array(items.prefix(4)) }
+        } catch { }
+      }
+      .task(id: measuring) {
+        guard measuring else { return }
+        lastInteraction = Date()
+        while !Task.isCancelled {
+          do { try await Task.sleep(for: .seconds(1)) } catch { return }
+          guard measuring, Date().timeIntervalSince(lastInteraction) < 30 else { continue }
+          sample.seconds += 1
+          if engaged { sample.engaged += 1 }
+          if sample.seconds.isMultiple(of: 10) { flush() }
+        }
+      }
+      .onChange(of: measuring) {
+        if !measuring { flush(); engaged = false }
+        if !offline.personalize { sample = ReadingSample() }
+      }
+      .onDisappear { flush() }
+  }
+
+  @ViewBuilder private var content: some View {
+    if renderFailed {
+      ContentUnavailableView {
+        Label("Couldn’t display article", systemImage: "doc")
+      } actions: {
+        Button("Retry") { renderFailed = false }
+      }
+    } else if let row = article.bodyDeferred == true ? (full ?? offline.article(article.id)) : article {
+      Reader(article: row, positionKey: positionKey, passage: passage, failed: {
+        loaded = false
+        renderFailed = true
+      }, related: offline.local ? [] : related,
+        timeline: intelligent && !offline.local ? timeline : nil,
+        select: { id in
+          Task {
+            if let picked = try? await api.detail(id) { open(picked) }
+            else { unavailable = true }
+          }
+        }, ready: { loaded = true }, scrolled: { fraction in
+          if measuring {
+            lastInteraction = Date()
+            depth = max(depth, fraction)
+            engaged = depth >= 0.05
+          }
+        })
     } else if let failure {
       VStack {
         Text(failure)
@@ -293,6 +508,9 @@ struct OnlineReader: View {
           guard let detail = try await api.detail(article.id), detail.bodyDeferred != true else {
             throw APIError.sync
           }
+          guard !Task.isCancelled else { return }
+          guard detail.id == article.id else { throw APIError.sync }
+          readerLog.debug("Received article \(detail.id, privacy: .private)")
           full = detail
         } catch {
           if !Task.isCancelled { failure = error.localizedDescription }

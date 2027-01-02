@@ -10,6 +10,16 @@ struct Library: View {
   @Environment(\.horizontalSizeClass) private var widthClass
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.verticalSizeClass) private var heightClass
+  @State private var passage = ReadingPassage()
+  @State private var inspect: Article?
+  @State private var editingTags: Article?
+  @State private var showTags = false
+  @State private var tagSelection = false
+  @State private var briefingVersion = 0
+  @State private var showInterests = false
+  @State private var showBriefing = false
+  @State private var muteTarget: Article?
+  @State private var feedbackNotice: String?
   @State private var portrait = false
   @State private var columns = NavigationSplitViewVisibility.all
   @State private var overview: Overview?
@@ -38,6 +48,8 @@ struct Library: View {
   @State private var arrivals = 0
   @State private var checkID = UUID()
   @State private var scrollStart: Int?
+  @State private var scrolledFeedID: Int?
+  @State private var scrollUndo: ReadingUndo?
   @State private var userScrolling = false
   @State private var protectedUnread = Set<Int>()
   @State private var passed = Set<Int>()
@@ -73,7 +85,9 @@ struct Library: View {
     guard case .folder(let id, _) = selection else { return nil }
     return folders.first { $0.id == id }
   }
-  private var effectiveScroll: Bool { currentFolder?.markAsReadOnScroll ?? readOnScroll }
+  private var effectiveScroll: Bool {
+    selection == .briefing ? overview?.briefingMarkAsReadOnScroll == true : currentFolder?.markAsReadOnScroll ?? readOnScroll
+  }
 
   @State private var revision = 0
   @State private var loadID = UUID()
@@ -82,6 +96,8 @@ struct Library: View {
 
   private var title: String? {
     switch selection {
+    case .briefing: "Daily Briefing"
+    case .tag(let name): "# " + name
     case .all: "All Feeds"
     case .unread: "Unread"
     case .saved: "Saved"
@@ -122,8 +138,11 @@ struct Library: View {
     NavigationSplitView(columnVisibility: $columns) {
       sidebar.navigationSplitViewColumnWidth(min: 220, ideal: 268, max: 320)
     } content: {
-      if let title {
-        articleList.navigationTitle(singleFeed ? "Feed" : title).navigationBarTitleDisplayMode(
+      if regular, let coverage, let event = coverage.event {
+        CoverageSheet(api: api, origin: coverage, event: event, embedded: true,
+          close: { self.coverage = nil }, open: { openRelated($0, after: coverage.id) })
+      } else if let title {
+        articleList.navigationTitle(singleFeed && scrolledFeedID != selectedFeed?.id ? "" : title).navigationBarTitleDisplayMode(
           regular || selection == .search || singleFeed ? .inline : .large
         )
         .toolbar {
@@ -151,6 +170,14 @@ struct Library: View {
     }
     .navigationSplitViewStyle(.balanced)
     .modifier(ArticleLinks())
+    .focusedSceneValue(\.libraryCommands, readerObscured || choosing || manager != nil || showingFilter ? nil : LibraryCommands(
+      find: {
+        if localSearch || selection == .search { searching = true }
+        else { selection = .search }
+        if focused { columns = .doubleColumn }
+      },
+      refresh: { Task { await refresh() } }
+    ))
     .onGeometryChange(for: Bool.self) {
       $0.size.height > $0.size.width
     } action: {
@@ -158,6 +185,8 @@ struct Library: View {
       portrait = $0
     }
     .onChange(of: selection) {
+      coverage = nil
+      inspect = nil
       if selection != nil && portrait && regular { columns = .doubleColumn }
       localSearch = false
       let previousGrouping = filter.style.events
@@ -181,7 +210,7 @@ struct Library: View {
     .onChange(of: collapsed) {
       UserDefaults.standard.set(Array(collapsed), forKey: defaultsKey + ".collapsed")
     }
-    .tint(.orange)
+    .tint(.readerAction)
     .sheet(isPresented: $showingSettings) { settings }
     .sheet(isPresented: Binding(
       get: { onboardingImport != nil },
@@ -197,29 +226,101 @@ struct Library: View {
       }
     }
   }
-  private var library: some View {
-    split.sheet(item: $coverage) { origin in
-      if let event = origin.event {
-        CoverageSheet(api: api, origin: origin, event: event) { picked in
-          if !rows.contains(where: { $0.id == picked.id }) {
-            if let relatedID { rows.removeAll { $0.id == relatedID } }
-            let index = rows.firstIndex { $0.id == origin.id } ?? -1
-            rows.insert(picked, at: index + 1)
-            relatedID = picked.id
-          }
-          articleID = picked.id
+  private func openRelated(_ picked: Article, after origin: Int) {
+    if !rows.contains(where: { $0.id == picked.id }) {
+      if let relatedID { rows.removeAll { $0.id == relatedID } }
+      let index = rows.firstIndex { $0.id == origin } ?? -1
+      rows.insert(picked, at: index + 1)
+      relatedID = picked.id
+    }
+    articleID = picked.id
+  }
+
+  private func changedBriefing() {
+    briefingVersion += 1
+    revision += 1
+    Task { await loadCounts() }
+  }
+
+  private func sendFeedback(_ row: Article, positive: Bool) {
+    Task {
+      do {
+        try await api.feedback(row.id, positive: positive)
+        feedbackNotice = positive ? "More like this · Feedback saved" : "Not interested · Feedback saved"
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+      } catch { report(error) }
+    }
+  }
+
+  private func info(_ row: Article) -> some View {
+    ArticleInspector(api: api, article: row, intelligent: intelligent,
+      close: { inspect = nil }, timeline: { inspect = nil; coverage = row },
+      changed: { if case .tag = selection { Task { await refresh() } } }).id(row.id)
+  }
+
+  private var discovery: some View {
+    split
+      .sheet(item: Binding(get: { regular ? nil : coverage }, set: { coverage = $0 })) { origin in
+        if let event = origin.event {
+          CoverageSheet(api: api, origin: origin, event: event) { openRelated($0, after: origin.id) }
         }
       }
-    }
+      .sheet(isPresented: $tagSelection) {
+        NavigationStack {
+          Tags(api: api, bulk: checked.sorted(), saved: { endSelection(); Task { await refresh() } })
+        }.tint(.readerAction)
+      }
+      .sheet(isPresented: $showTags) {
+        NavigationStack { Tags(api: api, choose: { selection = .tag($0) }) }.tint(.readerAction)
+      }
+      .sheet(item: $editingTags) { row in
+        NavigationStack { Tags(api: api, article: row, saved: { if case .tag = selection { revision += 1 } }) }.tint(.readerAction)
+      }
+      .sheet(isPresented: $showBriefing) {
+        NavigationStack {
+          BriefingSettings(api: api, saved: changedBriefing)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showBriefing = false } } }
+        }.tint(.readerAction)
+      }
+      .sheet(item: Binding(get: { regular ? nil : inspect }, set: { inspect = $0 })) { row in
+        info(row).presentationDetents([.large])
+      }
+      .inspector(isPresented: Binding(get: { regular && inspect != nil }, set: { if !$0 { inspect = nil } })) {
+        if let inspect { info(inspect).inspectorColumnWidth(min: 290, ideal: 320, max: 410) }
+      }
+      .confirmationDialog("Mute " + (muteTarget?.feed?.feedName ?? "feed") + "?",
+        isPresented: Binding(get: { muteTarget != nil }, set: { if !$0 { muteTarget = nil } }),
+        titleVisibility: .visible, presenting: muteTarget) { row in
+          Button("Mute for 7 days") {
+            guard let id = row.feed?.id else { return }
+            Task {
+              do { try await api.mute(id, enabled: true); feedbackNotice = "Feed muted for 7 days" }
+              catch { report(error) }
+            }
+          }
+        } message: { _ in Text("Pause new articles for this feed. Existing articles stay in your library. Unmute in Settings.") }
+      .overlay(alignment: .bottom) {
+        if let feedbackNotice {
+          Text(feedbackNotice).font(.subheadline.bold()).padding().background(.regularMaterial, in: Capsule())
+            .padding(.bottom, 55).task(id: feedbackNotice) {
+              do { try await Task.sleep(for: .seconds(2)); self.feedbackNotice = nil } catch {}
+            }
+        }
+      }
+  }
+
+  private var library: some View {
+    discovery
     .task {
       offline.connect(api)
       notifications.connect(api)
       if let saved = offline.snapshot {
         overview = offline.local ? offline.localOverview() : saved
       }
-      let previous = UserDefaults.standard.data(forKey: defaultsKey).flatMap {
+      var previous = UserDefaults.standard.data(forKey: defaultsKey).flatMap {
         try? JSONDecoder().decode(Selection.self, from: $0)
       }
+      if offline.local && previous?.onlineOnly == true { previous = .all }
       let last = UserDefaults.standard.integer(forKey: defaultsKey + ".last")
       let cached = offline.local ? nil : previous.flatMap { api.cachedPage(for: $0) }
       if let cached {
@@ -242,18 +343,8 @@ struct Library: View {
       let settings = offline.local ? nil : try? await api.readingSettings()
       guard !Task.isCancelled else { return }
       if cached == nil || selection == previous {
-        if let settings { intelligent = settings.aiEnabled }
-        let key = defaultsKey + (intelligent ? ".style" : ".chronology")
-        let saved = UserDefaults.standard.data(forKey: key).flatMap {
-          try? JSONDecoder().decode(ReadingStyle.self, from: $0)
-        }
-        if let settings {
-          filter.style = ReadingStyle(settings: settings, saved: saved)
-          defaultQuality = intelligent ? QualityFilters(settings) : nil
-          filter.quality = defaultQuality
-        } else if saved?.order == .asc {
-          filter.style.order = .asc
-        }
+        if settings?.aiEnabled == false && selection == .briefing { selection = .all; previous = .all }
+        applyReadingSettings(settings)
       }
       await loadCounts()
       let stored = UserDefaults.standard.array(forKey: defaultsKey + ".collapsed") as? [Int]
@@ -280,10 +371,18 @@ struct Library: View {
       if offline.local {
         overview = offline.localOverview()
         countsGrouped = false
-        if currentFolder != nil { selection = .all }
+        inspect = nil
+        coverage = nil
+        if currentFolder != nil || selection?.onlineOnly == true { selection = .all }
       } else {
         overview = offline.snapshot
-        Task { await loadCounts(); await loadFolders() }
+        Task {
+          if !intelligent, let settings = try? await api.readingSettings(), !offline.local {
+            applyReadingSettings(settings)
+          }
+          await loadCounts()
+          await loadFolders()
+        }
       }
     }
     .onChange(of: offline.revision) {
@@ -300,6 +399,7 @@ struct Library: View {
       returnToRow = nil
       pendingRead = nil
       undo = nil
+      scrollUndo = nil
       scrollStart = nil
       userScrolling = false
       pendingScroll = []
@@ -335,6 +435,7 @@ struct Library: View {
       }
     }
     .onChange(of: articleID) {
+      if inspect != nil { inspect = rows.first { $0.id == articleID } }
       scrollStart = nil
       if let relatedID, relatedID != articleID {
         rows.removeAll { $0.id == relatedID }
@@ -404,6 +505,21 @@ struct Library: View {
     revision += 1
   }
 
+  private func applyReadingSettings(_ settings: ReadingSettings?) {
+    if let settings { intelligent = settings.aiEnabled }
+    let key = defaultsKey + (intelligent ? ".style" : ".chronology")
+    let saved = UserDefaults.standard.data(forKey: key).flatMap {
+      try? JSONDecoder().decode(ReadingStyle.self, from: $0)
+    }
+    if let settings {
+      filter.style = ReadingStyle(settings: settings, saved: saved)
+      defaultQuality = intelligent ? QualityFilters(settings) : nil
+      filter.quality = defaultQuality
+    } else if saved?.order == .asc {
+      filter.style.order = .asc
+    }
+  }
+
   private var query: Query {
     Query(selection: selection, scope: scope, filter: filter, revision: revision, local: offline.local)
   }
@@ -418,14 +534,20 @@ struct Library: View {
 
   private var libraryHeader: some View {
     HStack(spacing: 8) {
-      if regular { mascot }
+      if regular && !textSize.isAccessibilitySize { mascot }
       VStack(alignment: .leading, spacing: 3) {
-        Text("RSSMonster").font(regular ? .title3.bold() : .headline)
-        if !regular { Text("Library").font(.largeTitle.bold()) }
+        if !textSize.isAccessibilitySize {
+          Text("RSSMonster").font(regular ? .title3.bold() : .headline)
+        }
+        if textSize.isAccessibilitySize {
+          Text("Library").font(.title2.bold())
+        } else if !regular {
+          Text("Library").font(.largeTitle.bold())
+        }
       }.accessibilityAddTraits(.isHeader)
       Spacer(minLength: 0)
       if !regular {
-        mascot
+        if !textSize.isAccessibilitySize { mascot }
         Button("Settings", systemImage: "gearshape") { showingSettings = true }
           .labelStyle(.iconOnly).buttonStyle(.plain).font(.title2)
           .frame(width: 44, height: 44)
@@ -461,16 +583,28 @@ struct Library: View {
     }.padding(.vertical, 12).listRowSeparator(.hidden)
   }
 
+  private var downloadStatus: String {
+    let size = ByteCountFormatter.string(fromByteCount: Int64(offline.articleBytes + offline.imageBytes), countStyle: .file)
+    let sync = offline.lastSync.map {
+      $0.formatted(date: Calendar.current.isDateInToday($0) ? .omitted : .abbreviated, time: .shortened)
+    } ?? "Never"
+    return "Editable · \(size) · Last sync: \(sync)"
+  }
+
   private var sidebar: some View {
     List(selection: regular ? nil : $selection) {
       libraryHeader
       if let overview {
         if emptyLibrary && !regular { firstSubscription }
         libraryLink(.search) {
-          HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-            Text("Search articles")
+          ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+              Image(systemName: "magnifyingglass")
+              Text("Search articles")
+            }
+            Text("Search").lineLimit(1).minimumScaleFactor(0.8)
           }
+          .accessibilityLabel("Search articles")
           .foregroundStyle(.secondary).padding(.horizontal, 12)
           .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
           .background(.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
@@ -479,6 +613,11 @@ struct Library: View {
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 10, trailing: 12))
 
+        if intelligent && !offline.local {
+          libraryLink(.briefing) {
+            libraryLabel("Daily Briefing", symbol: "sunrise", count: overview.briefingCount ?? 0)
+          }
+        }
         libraryLink(.all) {
           libraryLabel("All Feeds", symbol: "square.3.layers.3d")
         }
@@ -495,14 +634,14 @@ struct Library: View {
           offline.setManual(entering)
           if entering { selection = .all }
         } label: {
-          HStack(spacing: 12) {
-            Image(systemName: offline.local ? "arrow.triangle.2.circlepath" : "arrow.down.circle")
-              .foregroundStyle(.orange).frame(width: 24)
-            Text(offline.local ? "Reconnect" : "Downloads").font(.body.weight(.semibold))
-            Spacer()
-            Text(offline.count.formatted()).font(.subheadline).foregroundStyle(.secondary)
-          }.foregroundStyle(.primary)
-        }.accessibilityLabel(offline.local ? "Reconnect" : "Downloads")
+          libraryLabel(offline.local ? "Reconnect" : "Downloads",
+            symbol: offline.local ? "arrow.triangle.2.circlepath" : "arrow.down.circle",
+            count: offline.count, unit: downloadStatus)
+            .foregroundStyle(.primary)
+        }
+        if !offline.local {
+          Button { showTags = true } label: { Label("Tags", systemImage: "tag") }.tint(.primary)
+        }
         if !offline.local && !folders.isEmpty {
           Text("Smart Folders").textCase(.uppercase).tracking(1).font(.footnote.bold())
             .foregroundStyle(.secondary).listRowSeparator(.hidden)
@@ -552,22 +691,29 @@ struct Library: View {
   }
 
   private func libraryLabel(_ name: String, symbol: String, count: Int = 0, unit: String? = nil) -> some View {
-    HStack(spacing: 12) {
-      Image(systemName: symbol).frame(width: 24)
-        .foregroundStyle(symbol.hasPrefix("circle") ? Color.orange : Color.secondary)
+    let stacked = textSize.isAccessibilitySize
+    let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+      : AnyLayout(HStackLayout(spacing: 12))
+    return layout {
+      if !stacked {
+        Image(systemName: symbol).frame(width: 24)
+          .foregroundStyle((symbol.hasPrefix("circle") || symbol == "sunrise") ? Color.readerAction : Color.secondary)
+      }
       VStack(alignment: .leading, spacing: 2) {
         Text(name).font(.body.weight(.semibold))
-        if let unit { Text(unit).font(.caption).foregroundStyle(.secondary) }
+        if let unit, !stacked { Text(unit).font(.caption).foregroundStyle(.secondary) }
       }
-      Spacer(minLength: 2)
-      if count > 0 {
+      if !stacked { Spacer(minLength: 2) }
+      if count > 0 || (stacked && unit != nil) {
         Text(count.formatted()).font(.subheadline.bold()).monospacedDigit()
+          .lineLimit(1).minimumScaleFactor(0.7)
           .padding(.horizontal, 9).padding(.vertical, 3)
           .foregroundStyle(
-            colorScheme == .dark ? Color.orange : Color(red: 0.72, green: 0.27, blue: 0)
+            colorScheme == .dark ? Color.readerAction : Color(red: 0.72, green: 0.27, blue: 0)
           )
           .background(.orange.opacity(0.14), in: Capsule())
       }
+      if stacked, let unit { Text(unit).font(.caption).foregroundStyle(.secondary) }
     }.padding(.vertical, 4)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(name)
@@ -663,6 +809,10 @@ struct Library: View {
             Label("Reader appearance", systemImage: "textformat")
           }
           Toggle("Mark as read while scrolling", systemImage: "scroll", isOn: $readOnScroll)
+          if readOnScroll {
+            Text("Swiping past articles marks them read, even during fast scrolling. Undo reverses consecutive passes in this list.")
+              .font(.footnote).foregroundStyle(.secondary)
+          }
           Toggle("Mark as read on open", systemImage: "checkmark.circle", isOn: $autoRead)
           Picker(selection: $inAppLinks) {
             Text("Browser").tag(false)
@@ -679,6 +829,19 @@ struct Library: View {
             NotificationPreferences()
           } label: {
             Label("Notifications & Badges", systemImage: "bell.badge")
+          }
+        }
+        if intelligent && !offline.local {
+          Section("Discovery") {
+            NavigationLink { BriefingSettings(api: api, saved: changedBriefing) } label: {
+              Label("Daily Briefing", systemImage: "sunrise")
+            }
+            if regular {
+              Button("Your Interests", systemImage: "scope") { showInterests = true }.tint(.primary)
+            } else {
+              NavigationLink { InterestList(api: api) } label: { Label("Your Interests", systemImage: "scope") }
+            }
+            NavigationLink { MutedFeeds(api: api) } label: { Label("Muted feeds", systemImage: "speaker.slash") }
           }
         }
         Section("Library") {
@@ -705,6 +868,7 @@ struct Library: View {
           }
       }.navigationTitle("Settings")
         .toolbar { Button("Done") { showingSettings = false } }
+        .fullScreenCover(isPresented: $showInterests) { InterestList(api: api, wide: true).tint(.readerAction) }
         .fullScreenCover(item: $manager) { tab in
           Management(
             store: ManagementStore(
@@ -729,7 +893,7 @@ struct Library: View {
             }
           }
         }
-    }.tint(.orange)
+    }.tint(.readerAction)
   }
   private var compactSearch: Bool {
     heightClass == .compact || textSize.isAccessibilitySize
@@ -743,6 +907,26 @@ struct Library: View {
     }
   }
 
+  private var searchMiss: some View {
+    let collection = localSearch ? (title ?? "this list")
+      : scope == .saved ? "Saved" : scope == .unread ? "Unread" : "All Feeds"
+    let source = offline.local ? "Downloads · " + collection : collection
+    return ContentUnavailableView {
+      Label("No results", systemImage: "magnifyingglass")
+    } description: {
+      Text("No matches for “\(filter.search)” in \(source) · \(filter.field.rawValue).")
+    } actions: {
+      Button("Clear Search") {
+        search = ""
+        filter.search = ""
+        searching = true
+      }
+      if !localSearch && scope != .all {
+        Button("Search All Feeds") { scope = .all }
+      }
+    }
+  }
+
   private var searchControls: some View {
     VStack(spacing: 8) {
       HStack(spacing: 4) {
@@ -753,9 +937,9 @@ struct Library: View {
         } label: {
           Image(systemName: filter.field.icon).font(.system(size: 22)).frame(width: 44, height: 44)
         }.accessibilityLabel("Search field").accessibilityValue(filter.field.rawValue)
-          .foregroundStyle(filter.field == .any ? Color.secondary : Color.orange)
+          .foregroundStyle(filter.field == .any ? Color.secondary : Color.readerAction)
         TextField("Search articles", text: $search)
-          .focused($searching).onAppear { searching = true }
+          .focused($searching).onAppear { if search.isEmpty { searching = true } }
           .submitLabel(.search).onSubmit { searching = false }
           .autocorrectionDisabled().textInputAutocapitalization(.never)
           .padding(.vertical, 6)
@@ -798,7 +982,7 @@ struct Library: View {
           showingFilter = true
         } label: {
           HStack(spacing: 6) {
-            Image(systemName: filter.style.order.symbol).foregroundStyle(.orange)
+            Image(systemName: filter.style.order.symbol).foregroundStyle(Color.readerAction)
             Text(filter.style.order.label).fontWeight(.semibold)
             Text("·")
             Text(filter.style.events ? "Events" : "All articles")
@@ -838,19 +1022,30 @@ struct Library: View {
       ScrollViewReader { proxy in
         let articles = visible
         List(selection: regular ? nil : $articleID) {
+          if selection == .briefing && !offline.local && filter.search.isEmpty && !choosing {
+            MorningSummary(api: api, open: { openRelated($0, after: $0.id) }).id(briefingVersion)
+          }
           if !filter.search.isEmpty && !articles.isEmpty {
-            Text(
-              next == nil && articles.count == 1
-                ? "1 result" : "\(articles.count)\(next == nil ? "" : "+") results"
-            ).font(
-              .subheadline.weight(.semibold)
-            ).foregroundStyle(.secondary)
+            let count = next == nil && articles.count == 1
+              ? "1 result" : "\(articles.count)\(next == nil ? "" : "+") results"
+            // Keep the full query in the scrolling content so it can't crowd out results.
+            if textSize.isAccessibilitySize && !searching {
+              Text("\(count) for “\(filter.search)”")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("Search result summary")
+            } else {
+              Text(count).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            }
           }
           if let feed = selectedFeed {
             HStack(spacing: 10) {
               FeedIcon(address: feed.favicon, size: 36)
-              Text(feed.feedName).font(.title2.bold())
+              Text(feed.feedName).font(.title2.bold()).accessibilityAddTraits(.isHeader)
             }.listRowSeparator(.hidden)
+              .onScrollVisibilityChange(threshold: 0.01) { visible in
+                if selectedFeed?.id == feed.id { scrolledFeedID = visible ? nil : feed.id }
+              }
           }
           ForEach(Array(articles.enumerated()), id: \.element.id) { index, row in
             if byDate && !filter.style.order.ranked && filter.search.isEmpty,
@@ -892,7 +1087,11 @@ struct Library: View {
             if emptyLibrary && (selection == .all || selection == .unread) && !localSearch {
               firstSubscription
             } else {
-              ContentUnavailableView("No articles", systemImage: "tray")
+              if !filter.search.isEmpty {
+                searchMiss
+              } else {
+                ContentUnavailableView("No articles", systemImage: "tray")
+              }
             }
           }
         }.listStyle(.plain)
@@ -900,6 +1099,8 @@ struct Library: View {
           .onScrollPhaseChange { _, phase in
             if phase == .interacting || phase == .decelerating {
               if !userScrolling && scrollStart == nil {
+                // Preserve an active Undo across a long drag and its network write.
+                scrollUndo = undo.flatMap { $0.automatic && $0.expires > Date() ? $0 : nil }
                 scrollStart = visible.first { onScreen.contains($0.id) }?.id
               }
               userScrolling = true
@@ -951,9 +1152,14 @@ struct Library: View {
     }
     .toolbar {
       if choosing {
+        if !offline.local {
+          Button("Add tags", systemImage: "tag") { tagSelection = true }.disabled(checked.isEmpty)
+        }
         Button("Done") { endSelection() }
       } else {
-        if !offline.local && currentFolder == nil {
+        if selection == .briefing {
+          Button("Briefing preferences", systemImage: "slider.horizontal.3") { showBriefing = true }
+        } else if !offline.local && currentFolder == nil {
           Button(
             "Filter & Sort",
             systemImage: filter.unreadOnly
@@ -1013,7 +1219,7 @@ struct Library: View {
           } label: {
             HStack {
               Image(systemName: checked.contains(row.id) ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(checked.contains(row.id) ? Color.orange : Color.secondary)
+                .foregroundStyle(checked.contains(row.id) ? Color.readerAction : Color.secondary)
               label
             }.contentShape(Rectangle())
           }.buttonStyle(.plain).accessibilityAddTraits(checked.contains(row.id) ? .isSelected : [])
@@ -1042,11 +1248,19 @@ struct Library: View {
     }
     .contextMenu { if !choosing && !previewing { articleMenu(row) } }
     .swipeActions(edge: .leading) { if !choosing { readButton(row).tint(.blue) } }
-    .swipeActions(edge: .trailing) { if !choosing { saveButton(row).tint(.orange) } }
+    .swipeActions(edge: .trailing) { if !choosing { saveButton(row).tint(.readerAction) } }
+  }
+
+  private var readerObscured: Bool {
+    showingSettings || showingAppearance || showBriefing || showTags || tagSelection || editingTags != nil
+      || adding || showingFilter || (!regular && (inspect != nil || coverage != nil))
   }
 
   private func detail(_ article: Article) -> some View {
-    OnlineReader(api: api, article: article, positionKey: defaultsKey + ".position.\(article.id)")
+    OnlineReader(api: api, article: article, positionKey: defaultsKey + ".position.\(article.id)",
+      passage: passage, intelligent: intelligent, obscured: readerObscured,
+      timeline: { coverage = article; if regular { columns = .doubleColumn } },
+      open: { openRelated($0, after: article.id) })
       .id(article.id)
       .simultaneousGesture(
         DragGesture(minimumDistance: 35).onEnded { value in
@@ -1054,7 +1268,10 @@ struct Library: View {
           guard value.startLocation.x > 32, abs(delta.width) > 85,
             abs(delta.width) > 2 * abs(delta.height)
           else { return }
-          move(delta.width < 0 ? 1 : -1)
+          Task {
+            guard await passage.canNavigate(from: value.startLocation), articleID == article.id else { return }
+            move(delta.width < 0 ? 1 : -1)
+          }
         }
       )
       .background(paper.background.ignoresSafeArea())
@@ -1074,6 +1291,12 @@ struct Library: View {
           }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
+          if !offline.local {
+            Button("Article info", systemImage: "info.circle") {
+              if regular && columns == .all { columns = .doubleColumn }
+              inspect = inspect == nil ? article : nil
+            }
+          }
           Button("Appearance", systemImage: "textformat") { showingAppearance = true }
             .popover(isPresented: $showingAppearance) {
               Appearance(showWidth: regular).frame(
@@ -1110,10 +1333,10 @@ struct Library: View {
   }
 
   @ViewBuilder private func readingActions(_ article: Article) -> some View {
-    readButton(article).keyboardShortcut("m", modifiers: [])
+    readButton(article).keyboardShortcut(searching ? nil : KeyboardShortcut("m", modifiers: []))
     if !regular { Spacer() }
-    saveButton(article).foregroundStyle(article.savedInd == 1 ? Color.orange : Color.primary)
-      .keyboardShortcut("s", modifiers: [])
+    saveButton(article).foregroundStyle(article.savedInd == 1 ? Color.readerAction : Color.primary)
+      .keyboardShortcut(searching ? nil : KeyboardShortcut("s", modifiers: []))
     if !regular { Spacer() }
     moveButton(-1)
     if !regular { Spacer() }
@@ -1137,7 +1360,7 @@ struct Library: View {
     ) {
       move(step)
     }.disabled((dest == nil && !canLoad) || writing || loading).keyboardShortcut(
-      step < 0 ? "k" : "j", modifiers: [])
+      searching ? nil : KeyboardShortcut(step < 0 ? "k" : "j", modifiers: []))
   }
   private func restorePosition(_ proxy: ScrollViewProxy) {
     guard !regular, articleID == nil, let target = returnToRow else { return }
@@ -1193,6 +1416,17 @@ struct Library: View {
   @ViewBuilder private func articleMenu(_ row: Article) -> some View {
     readButton(row)
     saveButton(row)
+    if !offline.local {
+      if intelligent {
+        Menu("Recommendations", systemImage: "sparkles") {
+          Button("Why this article?", systemImage: "info.circle") { inspect = row }
+          Button("More like this", systemImage: "hand.thumbsup") { sendFeedback(row, positive: true) }
+          Button("Not interested", systemImage: "hand.thumbsdown") { sendFeedback(row, positive: false) }
+          if row.feed?.id != nil { Button("Mute feed…", systemImage: "speaker.slash") { muteTarget = row } }
+        }
+      }
+      Button("Edit tags", systemImage: "tag") { editingTags = row }
+    }
     if let url = row.original {
       originalButton(row, url)
       ShareLink(item: url)
@@ -1201,20 +1435,21 @@ struct Library: View {
       checked = [row.id]
       choosing = true
     }
-    Menu("Mark as read", systemImage: "checkmark.circle.fill") {
+    Menu("Mark multiple read…", systemImage: "checkmark.circle.fill") {
       ForEach(ReadRange.allCases, id: \.self) { range in
         Button(range.rawValue) { prepare(range, anchor: row) }
           .disabled(range == .older && row.publicationDate == nil)
       }
     }.disabled(writing || loading)
     if !offline.local {
+      Divider()
       Button("Delete article", systemImage: "trash", role: .destructive) { deleting = row }
         .disabled(writing || loading)
     }
   }
 
   private func originalButton(_ article: Article, _ url: URL) -> some View {
-    OriginalButton(url: url) {
+    OriginalButton(url: url, editing: searching) {
       Task {
         do {
           let count = try await api.opened(article.id)
@@ -1244,7 +1479,8 @@ struct Library: View {
       }.padding(.horizontal).frame(minHeight: 46).background(.regularMaterial, in: Capsule())
         .padding(.horizontal, 12)
         .task(id: change.id) {
-          do { try await Task.sleep(for: .seconds(7)) } catch { return }
+          do { try await Task.sleep(for: .seconds(max(0, change.expires.timeIntervalSinceNow))) }
+          catch { return }
           if undo?.id == change.id { undo = nil }
         }
     }
@@ -1301,13 +1537,22 @@ struct Library: View {
     _ action: ArticleAction, ids: [Int], undoing: Bool = false, automatic: Bool = false, confirmed: ReadRequest? = nil
   ) async {
     guard !previewing, !writing, !ids.isEmpty else { return }
+    let previous = automatic ? (undo ?? scrollUndo) : nil
+    scrollUndo = nil
     writing = true
     checkID = UUID()
     if confirmed != nil { endSelection() }
+    let request = query
     var applied: [Int] = []
     defer {
       writing = false
-      if !applied.isEmpty && !undoing { undo = ReadingUndo(action: action, ids: applied) }
+      if request == query, !applied.isEmpty && !undoing {
+        if let last = previous, last.automatic {
+          var seen = Set(last.ids)
+          applied = last.ids + applied.filter { seen.insert($0).inserted }
+        }
+        undo = ReadingUndo(automatic: automatic, action: action, ids: applied)
+      }
       flushScroll()
     }
     do {
@@ -1407,7 +1652,11 @@ struct Library: View {
     let ids = pendingScroll.subtracting(protectedUnread)
     pendingScroll = []
     guard effectiveScroll, !ids.isEmpty else { return }
-    Task { await apply(.read(true), ids: Array(ids), automatic: true) }
+    let request = query
+    Task {
+      guard request == query, effectiveScroll else { return }
+      await apply(.read(true), ids: Array(ids), automatic: true)
+    }
   }
 
   private func checkForChanges() async {
@@ -1467,6 +1716,7 @@ struct Library: View {
 
   private func refresh(showNew: Bool = false) async {
     if offline.local { await offline.sync(); return }
+    if selection == .briefing { briefingVersion += 1 }
     Task { await offline.sync() }
     guard !writing, !loading else { return }
     let request = query

@@ -3,6 +3,7 @@ import SwiftUI
 struct ListOptions: View {
   @State var sample: Article?
   let api: API
+  @AppStorage("previewMode") private var previewMode = "Excerpt"
   @AppStorage("compact") private var compact = false
   @AppStorage("previewLines") private var lines = 2
   @AppStorage("icons") private var icons = true
@@ -18,6 +19,9 @@ struct ListOptions: View {
           Text("Compact").tag(true)
           Text("Comfortable").tag(false)
         }.pickerStyle(.segmented)
+        Picker("Preview", selection: $previewMode) {
+          ForEach(["Headlines", "Excerpt", "Summary", "Key points"], id: \.self) { Text($0) }
+        }.disabled(compact)
         Stepper("Preview lines: \(lines)", value: $lines, in: 0...4).disabled(compact)
       }
       Section {
@@ -63,7 +67,7 @@ struct FilterSheet: View {
                 Label(order.label, systemImage: order.symbol).foregroundStyle(.primary)
                 Spacer()
                 if draft.style.order == order {
-                  Image(systemName: "checkmark").bold().foregroundStyle(.orange)
+                  Image(systemName: "checkmark").bold().foregroundStyle(Color.readerAction)
                 }
               }.contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(order.label)
@@ -148,7 +152,7 @@ struct FilterSheet: View {
           trusted = initial
         } catch { self.error = error.localizedDescription }
       }
-    }.tint(.orange).presentationBackground(Color(uiColor: .systemGroupedBackground))
+    }.tint(.readerAction).presentationBackground(Color(uiColor: .systemGroupedBackground))
       .presentationDetents(intelligent ? [.large] : [.height(canFilterUnread ? 510 : 420), .large])
   }
 }
@@ -198,6 +202,7 @@ enum Paper: String, CaseIterable {
 }
 
 struct Appearance: View {
+  @Environment(\.dynamicTypeSize) private var typeSize
   @AppStorage("readerSize") private var size = 19.0
   @AppStorage("serif") private var serif = true
   @AppStorage("spacing") private var spacing = 1.55
@@ -214,7 +219,7 @@ struct Appearance: View {
           Text("Appearance").font(.title2.bold())
           Spacer()
           Button("Done", systemImage: "checkmark.circle.fill") { dismiss() }
-            .labelStyle(.iconOnly).font(.title).buttonStyle(.plain).foregroundStyle(.orange)
+            .labelStyle(.iconOnly).font(.title).buttonStyle(.plain).foregroundStyle(Color.readerAction)
         }
         Text("Text size").font(.subheadline)
         HStack {
@@ -226,7 +231,7 @@ struct Appearance: View {
           Text("Serif").tag(true)
           Text("Sans Serif").tag(false)
         }.pickerStyle(.segmented)
-        HStack {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 2 : 4)) {
           ForEach(Paper.allCases, id: \.self) { theme in
             Button {
               paper = theme
@@ -238,8 +243,8 @@ struct Appearance: View {
                   }
                   .overlay(Circle().stroke(.gray.opacity(0.35)))
                   .padding(3).overlay(
-                    Circle().stroke(paper == theme ? Color.orange : .clear, lineWidth: 2))
-                Text(theme.rawValue.capitalized).font(.footnote)
+                    Circle().stroke(paper == theme ? Color.readerAction : .clear, lineWidth: 2))
+                Text(theme.rawValue.capitalized).font(.footnote).fixedSize(horizontal: false, vertical: true)
               }.frame(maxWidth: .infinity)
             }.buttonStyle(.plain).accessibilityAddTraits(paper == theme ? .isSelected : [])
           }
@@ -255,12 +260,14 @@ struct Appearance: View {
           Slider(value: $measure, in: 480...860, step: 20).accessibilityLabel("Reading width")
         }
       }.padding(22)
-    }.tint(.orange).background(Color(uiColor: .systemBackground).ignoresSafeArea())
+    }.tint(.readerAction).background(Color(uiColor: .systemBackground).ignoresSafeArea())
       .presentationDragIndicator(.visible).presentationDetents([.medium, .large])
   }
 }
 
 struct AddFeed: View {
+  @FocusState private var editingURL: Bool
+  private let addressHint = "Enter a full address, such as https://example.com/feed.xml."
   @State var categories: [Category]
   let createCategory: (String) async throws -> Int
   let save: (String, Int?) async throws -> Void
@@ -289,7 +296,11 @@ struct AddFeed: View {
     NavigationStack {
       Form {
         TextField("Feed URL", text: $address).keyboardType(.URL).textInputAutocapitalization(.never)
-          .autocorrectionDisabled()
+          .autocorrectionDisabled().focused($editingURL)
+          .accessibilityHint(validURL ? "" : addressHint)
+        if !editingURL && !trimmedURL.isEmpty && !validURL {
+          Text(addressHint).font(.footnote).foregroundStyle(.secondary)
+        }
         Picker("Category", selection: $category) {
           Text("Default").tag(Int?.none)
           ForEach(categories) { Text($0.name).tag(Optional($0.id)) }

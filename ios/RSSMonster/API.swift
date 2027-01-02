@@ -5,6 +5,8 @@ struct Overview: Codable {
   let unreadCount: Int
   let individualUnreadCount: Int?
   let savedCount: Int
+  var briefingCount: Int?
+  var briefingMarkAsReadOnScroll: Bool?
 }
 
 enum SearchField: String, CaseIterable {
@@ -35,13 +37,19 @@ struct ArticleFilter: Hashable {
 }
 
 enum Selection: Hashable, Codable {
-  case all, unread, saved, search
+  case all, unread, saved, search, briefing
+  case tag(String)
   case category(Int)
   case folder(Int, String)
   case feed(id: Int, categoryID: Int)
 
+  var onlineOnly: Bool {
+    switch self { case .tag, .briefing: true; default: false }
+  }
+
   var status: String {
     switch self {
+    case .briefing: "briefing"
     case .unread: "unread"
     case .saved: "saved"
     default: "%"
@@ -72,11 +80,32 @@ struct Feed: Codable, Identifiable {
   let unreadCount: Int
 }
 
+struct ArticleTag: Codable { let id: Int; let name: String }
+
 struct Article: Codable, Identifiable {
   let id: Int
   let event: StoryEvent?
   let quality: Double?
   let aiAnalysisStatus: String?
+  var contentSummaryBullets: [String]?
+  var qualityScore: Int?
+  var toneScore: Int?
+  var advertisementScore: Int?
+  var tags: [ArticleTag]?
+  var recommendation: Recommendation?
+
+  struct Recommendation: Codable {
+    let reasons: [Reason]
+    struct Reason: Codable {
+      let code: String
+      let sourceCount: Int?
+      let island: Topic?
+      struct Topic: Codable { let name: String?; let generatedLabel: String? }
+    }
+  }
+
+  var analysisReady: Bool { aiAnalysisStatus == "complete" }
+
   struct Source: Codable {
     let id: Int?
     let feedName: String
@@ -157,7 +186,7 @@ enum ArticleAction: Equatable, Codable {
 
 struct API: Codable {
   let accountKey: String
-  private let base: URL
+  let base: URL
   var serverAddress: String { base.deletingLastPathComponent().absoluteString }
   private let token: String
   private static let session = URLSession(configuration: .ephemeral)
@@ -238,6 +267,7 @@ struct API: Codable {
       URLQueryItem(name: "grouping", value: filter.style.events ? "event" : "none"),
       URLQueryItem(name: "persistSettings", value: "false"),
     ]
+    if case .tag(let name) = selection { query.append(.init(name: "tag", value: name)) }
     if let quality = filter.quality { query += quality.parameters }
     if case .folder(_, let expression) = selection {
       query.append(.init(name: "search", value: expression))
@@ -481,7 +511,7 @@ struct API: Codable {
     return try await request(base.appending(path: "articles/position"), body: body)
   }
 
-  private func request<T: Decodable>(_ url: URL, body: [String: Any]? = nil) async throws -> T {
+  func request<T: Decodable>(_ url: URL, body: [String: Any]? = nil, method: String? = nil) async throws -> T {
     var request = URLRequest(url: url)
     if url.query()?.contains("pagination=ranked") == true {
       request.timeoutInterval = 180
@@ -491,6 +521,7 @@ struct API: Codable {
       request.setValue("application/json", forHTTPHeaderField: "Content-Type")
       request.httpBody = try JSONSerialization.data(withJSONObject: body)
     }
+    if let method { request.httpMethod = method }
     request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
     return try await Self.send(request)
   }

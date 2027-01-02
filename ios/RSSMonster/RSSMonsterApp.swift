@@ -1,5 +1,33 @@
 import SwiftUI
 
+extension Color {
+  static let readerAction = Color(uiColor: UIColor { traits in
+    traits.userInterfaceStyle == .dark
+      ? UIColor(red: 1, green: 0.66, blue: 0.34, alpha: 1)
+      : UIColor(red: 0.62, green: 0.23, blue: 0, alpha: 1)
+  })
+}
+
+struct LibraryCommands {
+  let find: () -> Void
+  let refresh: () -> Void
+}
+
+extension FocusedValues {
+  @Entry var libraryCommands: LibraryCommands?
+}
+
+private struct ReadingCommands: Commands {
+  @FocusedValue(\.libraryCommands) private var library
+
+  var body: some Commands {
+    CommandMenu("Library") {
+      Button("Search articles") { library?.find() }.keyboardShortcut("f").disabled(library == nil)
+      Button("Refresh") { library?.refresh() }.keyboardShortcut("r").disabled(library == nil)
+    }
+  }
+}
+
 @main
 struct RSSMonsterApp: App {
   @StateObject private var offline = OfflineStore()
@@ -7,6 +35,7 @@ struct RSSMonsterApp: App {
 
   var body: some Scene {
     WindowGroup { ConnectionView().environmentObject(notifications).environmentObject(offline) }
+      .commands { ReadingCommands() }
       .backgroundTask(.appRefresh(OfflineStore.taskID)) { [offline] in
         await offline.backgroundRefresh()
       }
@@ -18,6 +47,12 @@ struct ConnectionView: View {
   @EnvironmentObject private var notifications: Notifications
   @AppStorage("server") private var server = ""
   @AppStorage("username") private var username = ""
+  private enum Field { case server, username, password }
+  @FocusState private var field: Field?
+  private var canConnect: Bool {
+    !connecting && !server.isEmpty && !username.isEmpty && !password.isEmpty
+  }
+
   @State private var password = ""
   @State private var connecting = false
   @State private var failure: String?
@@ -38,6 +73,10 @@ struct ConnectionView: View {
       }
     } else if let api {
       Library(api: api, signOut: signOut)
+        .transformEnvironment(\.horizontalSizeClass) { size in
+          // Keep the active list visible when a large iPhone rotates during Search.
+          if UIDevice.current.userInterfaceIdiom == .phone { size = .compact }
+        }
         .alert("Couldn’t remove the session from Keychain", isPresented: $deletionError) {
           Button("Retry") { signOut(false) }
         }
@@ -47,16 +86,20 @@ struct ConnectionView: View {
           Section {
             VStack(spacing: 12) {
               Text("RSSMonster").font(.largeTitle.bold())
-              Text("Connect to your server").foregroundStyle(.secondary)
+              Text("Sign in with an existing RSSMonster server and account. Enter your server’s web address below.")
+                .multilineTextAlignment(.center).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity).padding(.vertical)
           }.listRowBackground(Color.clear)
           Section("Server URL") {
             TextField("https://rss.example.com", text: $server).keyboardType(.URL)
+              .focused($field, equals: .server).submitLabel(.next).onSubmit { field = .username }
           }
-          Section("Local account") {
+          Section("RSSMonster account") {
             TextField("Username", text: $username).textContentType(.username)
+              .focused($field, equals: .username).submitLabel(.next).onSubmit { field = .password }
             SecureField("Password", text: $password).textContentType(.password)
+              .focused($field, equals: .password).submitLabel(.go).onSubmit { Task { await connect() } }
           }
           Section {
             Button {
@@ -66,7 +109,7 @@ struct ConnectionView: View {
                 Text(connecting ? "Connecting…" : "Connect").bold()
               }.frame(maxWidth: .infinity)
             }
-            .disabled(server.isEmpty || username.isEmpty || password.isEmpty)
+            .disabled(!canConnect)
           } footer: {
             Text(failure ?? "Your session is stored in Keychain on this device.")
               .foregroundStyle(failure == nil ? Color.secondary : .red)
@@ -92,6 +135,8 @@ struct ConnectionView: View {
   }
 
   private func connect() async {
+    guard canConnect else { return }
+    field = nil
     connecting = true
     failure = nil
     defer { connecting = false }

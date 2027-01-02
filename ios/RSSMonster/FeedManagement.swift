@@ -52,7 +52,7 @@ struct FeedDirectory<Transfer: View>: View {
                   }
                   Spacer()
                   if feed.warning {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Color.readerAction)
                       .accessibilityLabel("Needs attention")
                   }
                   if !wide {
@@ -123,7 +123,7 @@ struct FeedEditor: View {
     Label(
       feed.warning ? "Needs attention" : feed.health.capitalized,
       systemImage: feed.warning ? "exclamationmark.triangle.fill" : "waveform.path.ecg"
-    ).foregroundStyle(feed.warning ? Color.orange : Color.primary)
+    ).foregroundStyle(feed.warning ? Color.readerAction : Color.primary)
   }
   var body: some View {
     Form {
@@ -210,7 +210,7 @@ struct FeedEditor: View {
                 (check.errorCategory ?? check.status).replacingOccurrences(of: "_", with: " ")
                   .capitalized
               )
-              .foregroundStyle(check.status == "FAILED" ? Color.orange : .secondary)
+              .foregroundStyle(check.status == "FAILED" ? Color.readerAction : .secondary)
             }.font(.subheadline)
           }
         } else {

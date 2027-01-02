@@ -64,7 +64,7 @@ struct TransferSheet: View {
         } else if let document, let fileURL {
           Section {
             VStack(spacing: 16) {
-              Image(systemName: "doc.text").font(.system(size: 72)).foregroundStyle(.orange)
+              Image(systemName: "doc.text").font(.system(size: 72)).foregroundStyle(Color.readerAction)
               Text("RSSMonster.opml").font(.title2.bold())
               Text("\(store.feeds.count) feeds in \(store.categories.count) categories")
               Text("Includes Feed URLs and Categories. Check for private links before sharing.")

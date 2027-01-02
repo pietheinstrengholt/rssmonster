@@ -27,10 +27,9 @@ final class ReaderJourneyTests: XCTestCase {
     XCTAssertEqual(app.textFields["Username"].value as? String, username)
     password.tap()
     if pad { _ = app.keyboards.firstMatch.waitForExistence(timeout: 2) }
-    password.typeText(pad ? "fixture" : "fixture\n")
-    tap("Connect", app)
+    password.typeText("fixture\n")
     let decline = app.buttons["Not Now"].firstMatch
-    if decline.waitForExistence(timeout: 3) {
+    if decline.waitForExistence(timeout: 7) {
       decline.tap()
       if !decline.waitForNonExistence(timeout: 2) { decline.tap() }
       XCTAssertTrue(decline.waitForNonExistence(timeout: 5))
@@ -86,6 +85,14 @@ final class ReaderJourneyTests: XCTestCase {
       tap("Add", app)
       XCTAssertTrue(app.buttons[title].firstMatch.waitForExistence(timeout: 30))
     }
+    tap("Add Feed", app)
+    let invalid = app.textFields["Feed URL"].firstMatch
+    invalid.tap()
+    invalid.typeText("bad-url\n")
+    XCTAssertFalse(app.buttons["Add"].firstMatch.isEnabled)
+    XCTAssertTrue(app.staticTexts["Enter a full address, such as https://example.com/feed.xml."].waitForExistence(timeout: 4))
+    capture("InvalidFeed")
+    tap("Cancel", app)
     add("https://www.docker.com/feed/", "Technology", "Docker")
     add("https://www.nasa.gov/feed/", "Space", "NASA")
     capture("Subscriptions")
@@ -110,7 +117,10 @@ final class ReaderJourneyTests: XCTestCase {
     tap("Space", app)
     back(app)
     tap("Settings", app)
-    if !app.buttons["Sign out"].isHittable { app.buttons["Reader appearance"].swipeUp() }
+    for _ in 0..<3 {
+      if app.buttons["Sign out"].firstMatch.isHittable { break }
+      app.swipeUp()
+    }
     tap("Sign out", app)
     XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5))
   }
@@ -195,8 +205,10 @@ final class ReaderJourneyTests: XCTestCase {
     XCTAssertTrue(first.waitForNonExistence(timeout: 5))
     tap("Clear", app)
     search("unknownwordxyz")
-    XCTAssertTrue(app.staticTexts["No articles"].firstMatch.waitForExistence(timeout: 5))
-    tap("Clear", app)
+    XCTAssertTrue(app.staticTexts["No results"].firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Search All Feeds"].firstMatch.exists)
+    tap("Clear Search", app)
+    XCTAssertTrue(app.buttons["Clear"].firstMatch.waitForNonExistence(timeout: 3))
     tap("Search field", app)
     tap("Author", app)
     search("Robin")
@@ -239,7 +251,11 @@ final class ReaderJourneyTests: XCTestCase {
     tap("Observatory", app)
     XCTAssertTrue(first.waitForExistence(timeout: 5))
     first.tap()
-    for _ in 1...21 { tap("Next article", app) }
+    for number in 2...22 {
+      tap("Next article", app)
+      let headline = String(format: "Sky notes %03d", number)
+      XCTAssertTrue(app.webViews.staticTexts[headline].firstMatch.waitForExistence(timeout: 8), headline)
+    }
     back(app)
     XCTAssertTrue(row("Sky notes 022").wait(for: \.isHittable, toEqual: true, timeout: 6))
     capture("ReadingPosition")
@@ -286,10 +302,68 @@ final class ReaderJourneyTests: XCTestCase {
   }
 
   @MainActor private func returnToLibrary(_ app: XCUIApplication) {
-    guard !pad else { return }
+    if pad {
+      if app.buttons["Show Sidebar"].firstMatch.isHittable { tap("Show Sidebar", app) }
+      return
+    }
     for _ in 0..<2 where !app.buttons["Settings"].exists && app.buttons["BackButton"].exists {
       back(app)
     }
+  }
+
+  @MainActor func testScrollUndo() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["RSS_SCROLL_TEST"] == "1")
+    let app = try start("walk")
+    tap("Settings", app)
+    let control = app.switches["Mark as read while scrolling"].firstMatch
+    if control.value as? String != "1" {
+      control.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+    }
+    tap("Done", app)
+    tap("Observatory", app)
+    let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sky notes 001'")).firstMatch
+    XCTAssertTrue(first.waitForExistence(timeout: 8))
+    var firstCount = 0
+    for n in 1...2 {
+      let x = pad ? 0.39 : 0.5
+      let start = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.84))
+      let end = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.22))
+      start.press(forDuration: 0.07, thenDragTo: end,
+        withVelocity: XCUIGestureVelocity(rawValue: 1500), thenHoldForDuration: 0.28)
+      XCTAssertTrue(app.buttons["Undo"].firstMatch.waitForExistence(timeout: 5))
+      let notice = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Marked read · '")).firstMatch
+      XCTAssertTrue(notice.waitForExistence(timeout: 4))
+      let value = try XCTUnwrap(Int(notice.label.split(separator: " ").last ?? ""))
+      XCTAssertGreaterThan(value, firstCount)
+      firstCount = value
+      capture("Pass\(n)")
+    }
+    tap("Undo", app)
+    back(app)
+    let all = app.buttons.matching(NSPredicate(format: "label == 'Unread' AND value BEGINSWITH '206,'")).firstMatch
+    XCTAssertTrue(all.waitForExistence(timeout: 8))
+    capture("Restored")
+  }
+
+  @MainActor func testFeedHeading() throws {
+    let app = try start("walk")
+    let feed = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Observatory'")).firstMatch
+    XCTAssertTrue(feed.waitForExistence(timeout: 5))
+    let name = feed.label
+    feed.tap()
+    let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sky notes 001'")).firstMatch
+    XCTAssertTrue(first.waitForExistence(timeout: 8))
+    let title = app.navigationBars.staticTexts[name].firstMatch
+    XCTAssertFalse(title.exists)
+    capture("FeedHeading")
+    let x = first.frame.midX / app.frame.width
+    let lower = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.78))
+    let upper = app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.36))
+    lower.press(forDuration: 0.05, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.25)
+    XCTAssertTrue(title.waitForExistence(timeout: 5))
+    capture("ScrolledFeed")
+    upper.press(forDuration: 0.05, thenDragTo: lower)
+    XCTAssertTrue(title.waitForNonExistence(timeout: 5))
   }
 
   @MainActor func testAccessibleSearch() throws {
@@ -301,11 +375,20 @@ final class ReaderJourneyTests: XCTestCase {
     app.launch()
     returnToLibrary(app)
     defer { if !pad { XCUIDevice.shared.orientation = .portrait } }
+    let searchButton = app.buttons["Search articles"].firstMatch
+    XCTAssertTrue(searchButton.waitForExistence(timeout: 5))
+    let sidebarSearchHeight = searchButton.frame.height
+    capture("LargeLibrary")
     tap("Search articles", app)
     let field = app.textFields["Search articles"].firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 5))
+    // Both controls use body text. A wrapped sidebar label adds another full line.
+    XCTAssertLessThan(sidebarSearchHeight, field.frame.height * 1.5)
     field.tap()
     field.typeText("Sky notes 001\n")
+    let summary = app.staticTexts["Search result summary"].firstMatch
+    XCTAssertTrue(summary.waitForExistence(timeout: 6))
+    XCTAssertTrue(summary.label.contains("Sky notes 001"))
     let result = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Sky notes 001'")).firstMatch
     XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 6))
     XCTAssertLessThanOrEqual(app.buttons["Search field"].firstMatch.frame.maxX, field.frame.minX)
@@ -313,10 +396,116 @@ final class ReaderJourneyTests: XCTestCase {
     XCTAssertTrue(app.buttons["Scope"].firstMatch.isHittable)
     capture("LargeSearch")
     if !pad {
+      result.tap()
+      XCTAssertTrue(app.webViews.staticTexts["Sky notes 001"].firstMatch.waitForExistence(timeout: 8))
+      back(app)
+      XCTAssertTrue(result.waitForExistence(timeout: 5))
+      XCTAssertFalse(app.keyboards.firstMatch.exists)
+      capture("ReturnedSearch")
+    }
+    if !pad {
       XCUIDevice.shared.orientation = .landscapeLeft
       XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 6))
       capture("LandscapeSearch")
     }
+  }
+
+  @MainActor func testDiscovery() throws {
+    try XCTSkipUnless(ProcessInfo.processInfo.environment["RSS_DISCOVERY_TEST"] == "1")
+    let app = try start("discover")
+    func match(_ title: String) -> XCUIElement {
+      app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", title)).firstMatch
+    }
+    func hit(_ el: XCUIElement) {
+      XCTAssertTrue(el.wait(for: \.isHittable, toEqual: true, timeout: 6), el.description)
+      el.tap()
+    }
+    func toggle(_ name: String) {
+      let control = app.switches[name].firstMatch
+      XCTAssertTrue(control.waitForExistence(timeout: 5))
+      control.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
+    }
+    capture("Library")
+    tap("Daily Briefing", app)
+    let saturn = match("The long shadow")
+    XCTAssertTrue(saturn.waitForExistence(timeout: 8))
+    capture("Briefing")
+    tap("Briefing preferences", app)
+    capture("Preferences")
+    hit(app.segmentedControls.buttons["24 hours"].firstMatch)
+    tap("Save", app)
+    back(app)
+    tap("Settings", app)
+    if !app.buttons["Your Interests"].isHittable { app.buttons["Reader appearance"].swipeUp() }
+    tap("Your Interests", app)
+    let astronomy = match("Astronomy")
+    XCTAssertTrue(astronomy.waitForExistence(timeout: 6))
+    capture("Interests")
+    tap("Reading activity", app)
+    toggle("Personalize from reading")
+    capture("ReadingActivity")
+    app.navigationBars["Reading activity"].buttons.firstMatch.tap()
+    hit(astronomy)
+    hit(app.segmentedControls.buttons["Muted"].firstMatch)
+    capture("Topic")
+    if pad {
+      tap("Close interests", app)
+    } else {
+      app.navigationBars["Astronomy"].buttons.firstMatch.tap()
+      app.navigationBars["Your Interests"].buttons.firstMatch.tap()
+    }
+    tap("Done", app)
+    tap("Tags", app)
+    let tag = match("astronomy")
+    XCTAssertTrue(tag.waitForExistence(timeout: 5))
+    capture("Tags")
+    hit(tag)
+    XCTAssertTrue(saturn.waitForExistence(timeout: 6))
+    capture("Tagged")
+    hit(saturn)
+    XCTAssertTrue(app.webViews.staticTexts["AI summary"].firstMatch.waitForExistence(timeout: 6))
+    Thread.sleep(forTimeInterval: 1.0)
+    capture("Reader")
+    app.webViews.firstMatch.swipeUp()
+    capture("Related")
+    hit(app.webViews.links.matching(NSPredicate(format: "label CONTAINS 'Story timeline'")).firstMatch)
+    XCTAssertTrue(app.buttons["Other sources"].firstMatch.waitForExistence(timeout: 6))
+    capture("Timeline")
+    tap("Other sources", app)
+    tap("Done", app)
+    tap("Article info", app)
+    capture("Inspector")
+    hit(match("Mute feed"))
+    capture("Mute")
+    tap("Mute for 7 days", app)
+    XCTAssertTrue(app.staticTexts["Feed muted for 7 days"].firstMatch.waitForExistence(timeout: 5))
+    tap("Not interested", app)
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Not interested · Feedback saved'")).firstMatch.waitForExistence(timeout: 5))
+    tap("More like this", app)
+    XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'More like this · Feedback saved'")).firstMatch.waitForExistence(timeout: 5))
+    if !app.buttons["Article quality"].isHittable { app.staticTexts["Why this article?"].firstMatch.swipeUp() }
+    tap("Article quality", app)
+    if !app.staticTexts["Ad-free"].firstMatch.isHittable { app.staticTexts["Overall"].firstMatch.swipeUp() }
+    capture("Quality")
+    tap("Edit tags", app)
+    let field = app.textFields["Find or create a tag"].firstMatch
+    hit(field)
+    field.typeText("research\n")
+    hit(match("Add “research”"))
+    capture("EditTags")
+    tap("Done", app)
+    XCTAssertTrue(app.navigationBars["Edit tags"].waitForNonExistence(timeout: 5))
+    tap("Close", app)
+    back(app)
+    returnToLibrary(app)
+    tap("Downloads", app)
+    XCTAssertTrue(saturn.waitForExistence(timeout: 6))
+    app.terminate()
+    app.launch()
+    XCTAssertTrue(saturn.waitForExistence(timeout: 8))
+    returnToLibrary(app)
+    tap("Reconnect", app)
+    XCTAssertTrue(app.buttons["Daily Briefing"].firstMatch.waitForExistence(timeout: 10))
   }
 
   @MainActor func testOfflineSync() throws {
@@ -343,26 +532,25 @@ final class ReaderJourneyTests: XCTestCase {
     XCTAssertTrue(app.buttons["Unsave"].firstMatch.waitForExistence(timeout: 8))
     XCTAssertTrue(app.buttons["Mark unread"].firstMatch.exists)
     capture("OfflineRelaunch")
-    back(app)
-    back(app)
+    returnToLibrary(app)
     tap("Search articles", app)
     let search = app.textFields["Search articles"].firstMatch
     search.tap()
     search.typeText("constellations\n")
     XCTAssertTrue(first.waitForExistence(timeout: 6))
     capture("LocalSearch")
-    back(app)
+    returnToLibrary(app)
     tap("Saved", app)
     XCTAssertTrue(first.waitForExistence(timeout: 5))
     capture("LocalSaved")
-    back(app)
+    returnToLibrary(app)
     tap("Reconnect", app)
     XCTAssertTrue(app.buttons["Downloads"].firstMatch.waitForExistence(timeout: 12))
     tap("Saved", app)
     XCTAssertTrue(first.waitForExistence(timeout: 6))
     XCTAssertEqual(first.value as? String, "read, saved")
     capture("Synced")
-    back(app)
+    returnToLibrary(app)
     tap("Downloads", app)
     XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 6))
     first.tap()
@@ -371,8 +559,7 @@ final class ReaderJourneyTests: XCTestCase {
     XCTAssertTrue(app.buttons["Save"].firstMatch.waitForExistence(timeout: 5))
     XCTAssertTrue(app.buttons["Mark read"].firstMatch.exists)
     capture("ReversedOffline")
-    back(app)
-    back(app)
+    returnToLibrary(app)
     tap("Reconnect", app)
     XCTAssertTrue(app.buttons["Downloads"].firstMatch.waitForExistence(timeout: 12))
     tap("Observatory", app)

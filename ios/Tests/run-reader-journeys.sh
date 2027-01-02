@@ -48,7 +48,23 @@ if [[ ${1:-} == --management ]]; then
   "$out/checks" "${run}1"
   exit 0
 fi
+if [[ ${1:-} == --discovery ]]; then
+  node Tests/discoveryLibrary.mjs "$run"
+  plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_DISCOVERY_TEST -string 1 "$file"
+  run_pair "" -only-testing:"$suite/testDiscovery"
+  node Tests/discoveryLibrary.mjs "$run" verify
+  swiftc RSSMonster/API.swift RSSMonster/IntelligentReading.swift RSSMonster/DiscoveryAPI.swift \
+    Tests/DiscoveryChecks.swift -o "$out/checks"
+  "$out/checks" "$run"
+  exit 0
+fi
 node Tests/readerLibrary.mjs "$run"
+if [[ ${1:-} == --scroll-undo ]]; then
+  plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_SCROLL_TEST -string 1 "$file"
+  run_pair "" -only-testing:"$suite/testScrollUndo"
+  node Tests/readerLibrary.mjs "$run" undo
+  exit 0
+fi
 if [[ ${1:-} == --offline ]]; then
   plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_OFFLINE_TEST -string 1 "$file"
   run_pair "" -only-testing:"$suite/testOfflineSync"
@@ -82,7 +98,7 @@ if [[ ${1:-} == --notifications ]]; then
 fi
 run_pair "" -only-testing:"$suite/testReading" -only-testing:"$suite/testSubscriptions"
 node Tests/readerLibrary.mjs "$run" verify
-run_pair search- -only-testing:"$suite/testAccessibleSearch"
+run_pair search- -only-testing:"$suite/testAccessibleSearch" -only-testing:"$suite/testFeedHeading"
 if [[ "${RSS_CRAWL_TEST_FEEDS:-0}" == 1 ]]; then
   node Tests/readerLibrary.mjs "$run" crawl
   plutil -replace RSSMonsterUITests.EnvironmentVariables.RSS_READER_PUBLISHERS -string 1 "$file"

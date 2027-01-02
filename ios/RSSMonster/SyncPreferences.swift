@@ -4,13 +4,14 @@ struct SyncPreferences: View {
   let api: API
   @EnvironmentObject private var store: OfflineStore
   @State private var removing = false
+  @State private var snapshot: URLResourceValues?
 
   var body: some View {
     Form {
       Section {
         HStack(spacing: 14) {
           Image(systemName: store.local ? "icloud.slash" : "arrow.triangle.2.circlepath.icloud")
-            .font(.title).foregroundStyle(.orange).frame(width: 50, height: 50)
+            .font(.title).foregroundStyle(Color.readerAction).frame(width: 50, height: 50)
             .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
           VStack(alignment: .leading, spacing: 4) {
             Text(store.local ? "Offline" : store.running ? "Syncing…" : "On this device").font(.headline)
@@ -64,8 +65,22 @@ struct SyncPreferences: View {
         LabeledContent("Downloaded this sync", value: store.changed.formatted())
         LabeledContent("Pending changes", value: store.pending.formatted())
         LabeledContent("Unavailable articles", value: store.conflicts.formatted())
-        NavigationLink("Saved snapshot") { OfflineReading(api: api) }
       }
+      Section {
+        NavigationLink("Saved snapshot") { OfflineReading(api: api) }
+      } footer: {
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Read-only copy of up to 20 Saved articles. Update manually. Removing it keeps your downloads and pending edits.")
+          if let date = snapshot?.contentModificationDate, let size = snapshot?.fileSize {
+            Text("\(bytes(size)) · Updated \(date.formatted())")
+          } else {
+            Text("No snapshot on this device")
+          }
+        }
+      }
+    }
+    .onAppear {
+      snapshot = try? api.offlineURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
     }
     .navigationTitle("Sync & Offline").navigationBarTitleDisplayMode(.inline)
     .confirmationDialog("Remove downloaded articles and images from this device?", isPresented: $removing) {

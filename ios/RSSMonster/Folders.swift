@@ -65,7 +65,7 @@ struct FolderDirectory: View {
           choose(folder.id)
         } label: {
           HStack {
-            Image(systemName: "folder.badge.gearshape").foregroundStyle(.orange)
+            Image(systemName: "folder.badge.gearshape").foregroundStyle(Color.readerAction)
             Text(folder.name).fontWeight(.medium)
             Spacer()
             if let count = folder.articleCount { Text("\(count)").foregroundStyle(.secondary) }
@@ -95,6 +95,7 @@ struct FolderEditor: View {
   @State private var rules: FolderRules
   @State private var deleting = false
   @State private var advanced = false
+  @State private var selectingTag = false
   @State private var page: Page?
   @State private var problem: String?
   @State private var preview = false
@@ -151,6 +152,7 @@ struct FolderEditor: View {
             Text("Yesterday").tag("@yesterday")
             Text("Last 7 days").tag("@lastweek")
           }
+          Button("Choose tag", systemImage: "tag") { selectingTag = true }
           if advanced {
             TextField("Additional filters", text: $rules.extra, axis: .vertical)
               .autocorrectionDisabled().textInputAutocapitalization(.never)
@@ -207,6 +209,16 @@ struct FolderEditor: View {
       .navigationBarTitleDisplayMode(.inline)
       .toolbar { Button("Save") { save(remove: false) }.disabled(draft.name.trimmed.isEmpty) }
       .navigationDestination(isPresented: $preview) { results.navigationTitle("Preview") }
+      .sheet(isPresented: $selectingTag) {
+        NavigationStack {
+          Tags(api: store.api, choose: { name in
+            let escaped = name.replacingOccurrences(of: "\\", with: "\\\\")
+              .replacingOccurrences(of: "\"", with: "\\\"")
+            rules.extra = (rules.extra + " tag:\"\(escaped)\"").trimmed
+            advanced = true
+          })
+        }.tint(.readerAction)
+      }
       .alert("Delete this Smart Folder?", isPresented: $deleting) {
         Button("Delete", role: .destructive) { save(remove: true) }
         Button("Cancel", role: .cancel) {}

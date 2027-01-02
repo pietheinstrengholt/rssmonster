@@ -119,7 +119,7 @@ struct Management: View {
       .onChange(of: store.selection) { _, new in if new == nil { path = [] } }
       .onChange(of: wide) { if !$1 { path = [] } }
     }
-    .tint(.orange)
+    .tint(.readerAction)
     .disabled(store.busy)
     .overlay {
       if store.busy {

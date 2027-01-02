@@ -93,6 +93,9 @@ final class OfflineStore: ObservableObject {
   private var items: [Int: LocalArticle] = [:]
   private var edits: [PendingEdit] = []
   private var positions: [Int: API.Position] = [:]
+  @Published private(set) var personalize = false
+  @Published private(set) var queuedSamples = 0
+  private var samples: [Int: ReadingSample] = [:]
   private var dirty: Set<Int> = []
   private var positionTask: Task<Void, Never>?
   private var generation = UUID()
@@ -143,6 +146,9 @@ final class OfflineStore: ObservableObject {
       snapshot = read("overview.json")
       positions = read("positions.json") ?? [:]
       dirty = read("dirty.json") ?? []
+      personalize = read("personalize.json") ?? false
+      samples = personalize ? (read("observations.json") ?? [:]) : [:]
+      queuedSamples = samples.count
       lastSync = read("last.json")
       items = Dictionary(uniqueKeysWithValues: try db.fetch(FetchDescriptor<LocalArticle>()).map { ($0.articleID, $0) })
       edits = try db.fetch(FetchDescriptor<PendingEdit>(sortBy: [SortDescriptor(\.order)]))
@@ -179,6 +185,9 @@ final class OfflineStore: ObservableObject {
     context = nil
     positions = [:]
     dirty = []
+    samples = [:]
+    queuedSamples = 0
+    personalize = false
     snapshot = nil
     manual = false
     local = false
@@ -263,7 +272,7 @@ final class OfflineStore: ObservableObject {
         switch selection {
         case .feed(let id, _): if row.feedID != id { return false }
         case .category: if !feeds.contains(row.feedID) { return false }
-        case .folder: return false
+        case .folder, .tag, .briefing: return false
         case .saved: if !row.saved { return false }
         case .unread: if row.read { return false }
         default: break
@@ -363,11 +372,12 @@ final class OfflineStore: ObservableObject {
 
   func sync(automatic: Bool = false) async {
     guard !running, !manual, reachable, let api, let context else { return }
-    if automatic && !local && edits.isEmpty && dirty.isEmpty,
-      let lastAttempt, Date().timeIntervalSince(lastAttempt) < 300 { return }
+    let recentlyChecked = automatic && !local && edits.isEmpty && dirty.isEmpty
+      && Date().timeIntervalSince(lastAttempt ?? .distantPast) < 300
+    if recentlyChecked && samples.isEmpty { return }
     let ticket = generation
     running = true
-    lastAttempt = Date()
+    if !recentlyChecked { lastAttempt = Date() }
     message = nil
     changed = 0
     defer {
@@ -378,6 +388,22 @@ final class OfflineStore: ObservableObject {
     }
     do {
       try await replay(api, ticket)
+      guard generation == ticket else { return }
+      while personalize && !samples.isEmpty && !manual {
+        try Task.checkCancellation()
+        let batch = Dictionary(uniqueKeysWithValues: samples.sorted { $0.key < $1.key }.prefix(25).map { ($0.key, $0.value) })
+        do {
+          try await api.observe(batch)
+          guard generation == ticket else { return }
+          for (id, value) in batch where samples[id] == value { samples[id] = nil }
+          saveActivity()
+        } catch {
+          guard generation == ticket else { return }
+          message = "Reading activity waiting to sync."
+          break
+        }
+      }
+      if recentlyChecked { return }
       for id in dirty.sorted().prefix(50) {
         try Task.checkCancellation()
         await exchangePosition(id)
@@ -541,6 +567,24 @@ final class OfflineStore: ObservableObject {
     write(lastSync, "last.json")
     measure()
     revision += 1
+  }
+
+  func setPersonalization(_ enabled: Bool) {
+    personalize = enabled
+    write(enabled, "personalize.json")
+    if !enabled { samples.removeAll(); saveActivity() }
+  }
+
+  private func saveActivity() {
+    write(samples, "observations.json")
+    queuedSamples = samples.count
+  }
+
+  func observe(_ id: Int, sample: ReadingSample) {
+    guard personalize, api != nil, samples.count < 500 || samples[id] != nil else { return }
+    let old = samples[id] ?? ReadingSample()
+    samples[id] = ReadingSample(seconds: max(old.seconds, sample.seconds), engaged: max(old.engaged, sample.engaged))
+    saveActivity()
   }
 
   func progress(_ id: Int) -> Double? {

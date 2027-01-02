@@ -51,6 +51,8 @@ struct ReadRequest: Identifiable {
 }
 
 struct ReadingUndo: Identifiable {
+  let expires = Date().addingTimeInterval(7)
+  let automatic: Bool
   let action: ArticleAction
   let ids: [Int]
   let id = UUID()
@@ -84,10 +86,11 @@ struct SelectionBar: View {
 struct OriginalButton: View {
   @Environment(\.openURL) private var openURL
   let url: URL
+  let editing: Bool
   let opened: () -> Void
   var body: some View {
     Button("Open original", systemImage: "safari") {
       openURL(url) { accepted in if accepted { opened() } }
-    }.keyboardShortcut("v", modifiers: [])
+    }.keyboardShortcut(editing ? nil : KeyboardShortcut("v", modifiers: []))
   }
 }

@@ -13,7 +13,7 @@ struct CategoryDirectory: View {
             HStack {
               Label(category.name, systemImage: "folder")
               Spacer()
-              Text("\(category.feeds.count) feeds").foregroundStyle(.secondary).font(.subheadline)
+              Text("^[\(category.feeds.count) feed](inflect: true)").foregroundStyle(.secondary).font(.subheadline)
             }.contentShape(Rectangle())
           }.buttonStyle(.plain).accessibilityIdentifier("category-" + category.name)
             .listRowBackground(
@@ -71,7 +71,7 @@ struct CategoryEditor: View {
               } label: {
                 HStack {
                   Image(systemName: selected.contains(feed.id) ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selected.contains(feed.id) ? Color.orange : .secondary)
+                    .foregroundStyle(selected.contains(feed.id) ? Color.readerAction : .secondary)
                   FeedIcon(address: feed.favicon, size: 32, crop: true)
                   Text(feed.feedName)
                   Spacer()
@@ -80,7 +80,7 @@ struct CategoryEditor: View {
                 selected.contains(feed.id) ? .isSelected : [])
             }
             Button(
-              selected.isEmpty ? "Move Feeds" : "Move \(selected.count) Feeds",
+              selected.isEmpty ? "Move Feeds" : "Move ^[\(selected.count) Feed](inflect: true)",
               systemImage: "arrow.up.arrow.down"
             ) { moving = true }.disabled(selected.isEmpty)
           } header: {
@@ -104,9 +104,11 @@ struct CategoryEditor: View {
           }
           Button("Cancel", role: .cancel) {}
         } message: {
-          Text(
-            "This permanently removes the Category, its \(category.feeds.count) feeds and their articles. Move feeds first to keep them."
-          )
+          if category.feeds.isEmpty {
+            Text("This permanently removes the empty Category.")
+          } else {
+            Text("This permanently removes the Category, ^[\(category.feeds.count) feed](inflect: true) and all their articles. Move feeds first to keep them.")
+          }
         }
       }
     }.onChange(of: category?.feeds.map(\.id)) {
@@ -178,7 +180,7 @@ private struct MoveFeeds: View {
         } else {
           Button("New Category", systemImage: "folder.badge.plus") { creating = true }
         }
-      }.navigationTitle("Move \(selection.count) Feeds").navigationBarTitleDisplayMode(.inline)
+      }.navigationTitle("Move ^[\(selection.count) Feed](inflect: true)").navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
           ToolbarItem(placement: .confirmationAction) {

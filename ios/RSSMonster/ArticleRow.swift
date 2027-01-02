@@ -50,6 +50,7 @@ struct ArticleRow: View {
   var showDate = false
   var showQuality = false
   var showDeveloping = false
+  @AppStorage("previewMode") private var previewMode = "Excerpt"
   @AppStorage("compact") private var compact = false
   @AppStorage("previewLines") private var lines = 2
   @AppStorage("icons") private var icons = true
@@ -76,8 +77,14 @@ struct ArticleRow: View {
         if let image = phase.image {
           image.resizable().scaledToFill().frame(width: size, height: size)
             .clipShape(RoundedRectangle(cornerRadius: featured ? 13 : 9))
-        } else if case .empty = phase {
-          RoundedRectangle(cornerRadius: 9).fill(.quaternary).frame(width: size, height: size)
+        } else {
+          RoundedRectangle(cornerRadius: featured ? 13 : 9).fill(.quaternary)
+            .frame(width: size, height: size)
+            .overlay {
+              if case .failure = phase {
+                Image(systemName: "photo").font(.title2).foregroundStyle(.secondary)
+              }
+            }
         }
       }.accessibilityHidden(true)
     }
@@ -91,7 +98,7 @@ struct ArticleRow: View {
         VStack(spacing: 5) {
           if article.savedInd == 1 { Image(systemName: "bookmark.fill").font(.subheadline) }
           if unread && dots { Circle().frame(width: 9, height: 9) }
-        }.frame(width: 12).foregroundStyle(.orange).padding(.top, article.savedInd == 1 ? 2 : 21)
+        }.frame(width: 12).foregroundStyle(Color.readerAction).padding(.top, article.savedInd == 1 ? 2 : 21)
       }
       VStack(alignment: .leading, spacing: compact ? 4 : 5) {
         HStack(spacing: 5) {
@@ -115,12 +122,12 @@ struct ArticleRow: View {
             .lineLimit(1).minimumScaleFactor(0.8).layoutPriority(1)
           }
           if featured && article.savedInd == 1 {
-            Image(systemName: "bookmark.fill").foregroundStyle(.orange)
+            Image(systemName: "bookmark.fill").foregroundStyle(Color.readerAction)
           }
         }.font(.footnote).foregroundStyle(.primary.opacity(0.74))
         if showDeveloping && article.developing {
           Label("Developing", systemImage: "arrow.up.right").font(.caption.bold()).foregroundStyle(
-            .orange)
+            Color.readerAction)
         }
         Text(headline).font(.body.weight(unread ? .bold : .medium))
         if showQuality {
@@ -137,9 +144,21 @@ struct ArticleRow: View {
             }
           }.font(.caption.weight(.semibold)).foregroundStyle(.secondary)
         }
-        if !compact && lines > 0 && !article.text.isEmpty {
-          Text(String(article.text.prefix(220))).font(.subheadline)
-            .foregroundStyle(.primary.opacity(0.72)).lineLimit(lines)
+        if !compact && lines > 0 && previewMode != "Headlines" {
+          if article.analysisReady, let points = article.contentSummaryBullets, !points.isEmpty,
+            previewMode == "Key points" || previewMode == "Summary" {
+            Label("AI summary", systemImage: "sparkles").font(.caption).foregroundStyle(.secondary)
+            if previewMode == "Key points" {
+              ForEach(Array(points.prefix(lines).enumerated()), id: \.offset) { _, point in
+                Text("• " + point).font(.subheadline).lineLimit(2)
+              }
+            } else {
+              Text(points.joined(separator: " ")).font(.subheadline).lineLimit(lines)
+            }
+          } else if !article.text.isEmpty {
+            Text(String(article.text.prefix(220))).font(.subheadline)
+              .foregroundStyle(.primary.opacity(0.72)).lineLimit(lines)
+          }
         }
       }.frame(maxWidth: .infinity, alignment: .leading)
       if !featured { thumbnail }
