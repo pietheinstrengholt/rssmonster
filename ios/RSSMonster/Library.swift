@@ -678,8 +678,9 @@ struct Library: View {
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 10, trailing: 12))
 
-        let destinationInsets = EdgeInsets(top: 3, leading: 18, bottom: 3, trailing: 18)
-        libraryDestinations(overview).listRowInsets(destinationInsets)
+        libraryDestinations(overview)
+          .frame(minHeight: 38)
+          .listRowInsets(EdgeInsets(top: 5, leading: 18, bottom: 5, trailing: 18))
         if !offline.local && !folders.isEmpty {
           libraryHeading("Smart Folders").offset(y: 5)
           ForEach(folders) { folder in
@@ -687,7 +688,7 @@ struct Library: View {
               libraryLink(.folder(id, folder.query)) {
                 libraryLabel(
                   folder.name, symbol: "folder.badge.gearshape", count: folder.articleCount ?? 0)
-              }.listRowInsets(destinationInsets)
+              }.listRowInsets(EdgeInsets(top: 3, leading: 18, bottom: 3, trailing: 18))
             }
           }
         }
