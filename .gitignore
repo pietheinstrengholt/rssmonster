@@ -24,3 +24,6 @@ client/coverage/
 /*.sql
 # Frozen real incremental embeddings share the existing model-qualified cache.
 server/dist
+
+# Local UX audit reports, recordings and screenshots
+/docs/ux-audit/
