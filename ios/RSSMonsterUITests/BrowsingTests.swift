@@ -182,6 +182,9 @@ final class BrowsingTests: XCTestCase {
     app.launch()
     revealLibrary()
     XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
+    let order = NSPredicate(format: "label == 'All Feeds' AND value == %@",
+      "Newest first · Individual articles")
+    XCTAssertTrue(app.buttons.matching(order).firstMatch.waitForExistence(timeout: 6))
     tap("Unread")
     XCTAssertTrue(
       app.buttons.matching(NSPredicate(format: "label CONTAINS 'Moonrise'")).firstMatch

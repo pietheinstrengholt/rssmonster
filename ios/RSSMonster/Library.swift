@@ -144,7 +144,7 @@ struct Library: View {
           close: { self.coverage = nil }, open: { openRelated($0, after: coverage.id) })
       } else if let title {
         articleList.navigationTitle(singleFeed && scrolledFeedID != selectedFeed?.id ? "" : title).navigationBarTitleDisplayMode(
-          regular || selection == .search || singleFeed ? .inline : .large
+          usesLargeTitle ? .large : .inline
         )
         .toolbar {
           if regular && !singleFeed {
@@ -614,6 +614,48 @@ struct Library: View {
     return "Editable · \(size) · Last sync: \(sync)"
   }
 
+  @ViewBuilder private func libraryDestinations(_ overview: Overview) -> some View {
+    // Smart Folders have their own rules. Downloads always use newest-first order.
+    let style = offline.local ? ReadingStyle() : (priorStyle ?? filter.style)
+    if intelligent && !offline.local {
+      libraryLink(.briefing) {
+        libraryLabel("Daily Briefing", symbol: "sunrise", count: overview.briefingCount ?? 0)
+      }
+    }
+    libraryLink(.all) {
+      libraryLabel("All Feeds", symbol: "square.3.layers.3d",
+        unit: "\(style.order.label) · \(style.events ? "Grouped by event" : "Individual articles")")
+    }
+    libraryLink(.unread) {
+      libraryLabel(
+        "Unread", symbol: regular ? "circle.fill" : "circle", count: overview.unreadCount,
+        unit: countsGrouped ? "Grouped by event" : "Individual articles")
+    }
+    libraryLink(.saved) {
+      libraryLabel("Saved", symbol: "bookmark", count: overview.savedCount)
+    }
+    Button {
+      let entering = !offline.local
+      offline.setManual(entering)
+      if entering { selection = .all }
+    } label: {
+      libraryLabel(offline.local ? "Reconnect" : "Downloads",
+        symbol: offline.local ? "arrow.triangle.2.circlepath" : "arrow.down.circle",
+        count: offline.count, unit: downloadStatus)
+        .foregroundStyle(.primary)
+    }
+    if !offline.local {
+      Button { showTags = true } label: { Label("Tags", systemImage: "tag") }.tint(.primary)
+    }
+  }
+
+  private func libraryHeading(_ title: LocalizedStringKey) -> some View {
+    Text(title).textCase(.uppercase).tracking(1).font(.footnote.bold())
+      .foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+      .listRowSeparator(.hidden).listRowBackground(Color.clear)
+      .listRowInsets(EdgeInsets(top: 16, leading: 18, bottom: 2, trailing: 12))
+  }
+
   private var sidebar: some View {
     List(selection: regular ? nil : $selection) {
       libraryHeader
@@ -636,51 +678,20 @@ struct Library: View {
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 10, trailing: 12))
 
-        if intelligent && !offline.local {
-          libraryLink(.briefing) {
-            libraryLabel("Daily Briefing", symbol: "sunrise", count: overview.briefingCount ?? 0)
-          }
-        }
-        libraryLink(.all) {
-          libraryLabel("All Feeds", symbol: "square.3.layers.3d")
-        }
-        libraryLink(.unread) {
-          libraryLabel(
-            "Unread", symbol: regular ? "circle.fill" : "circle", count: overview.unreadCount,
-            unit: countsGrouped ? "Grouped by event" : "Individual articles")
-        }
-        libraryLink(.saved) {
-          libraryLabel("Saved", symbol: "bookmark", count: overview.savedCount)
-        }
-        Button {
-          let entering = !offline.local
-          offline.setManual(entering)
-          if entering { selection = .all }
-        } label: {
-          libraryLabel(offline.local ? "Reconnect" : "Downloads",
-            symbol: offline.local ? "arrow.triangle.2.circlepath" : "arrow.down.circle",
-            count: offline.count, unit: downloadStatus)
-            .foregroundStyle(.primary)
-        }
-        if !offline.local {
-          Button { showTags = true } label: { Label("Tags", systemImage: "tag") }.tint(.primary)
-        }
+        let destinationInsets = EdgeInsets(top: 3, leading: 18, bottom: 3, trailing: 18)
+        libraryDestinations(overview).listRowInsets(destinationInsets)
         if !offline.local && !folders.isEmpty {
-          Text("Smart Folders").textCase(.uppercase).tracking(1).font(.footnote.bold())
-            .foregroundStyle(.secondary).listRowSeparator(.hidden)
+          libraryHeading("Smart Folders").offset(y: 5)
           ForEach(folders) { folder in
             if let id = folder.id {
               libraryLink(.folder(id, folder.query)) {
                 libraryLabel(
                   folder.name, symbol: "folder.badge.gearshape", count: folder.articleCount ?? 0)
-              }
+              }.listRowInsets(destinationInsets)
             }
           }
         }
-        Text("Categories").textCase(.uppercase).tracking(1).font(.footnote.bold())
-          .foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
-          .listRowSeparator(.hidden).listRowBackground(Color.clear)
-          .listRowInsets(EdgeInsets(top: 16, leading: 18, bottom: 2, trailing: 12))
+        libraryHeading("Categories")
         ForEach(overview.categories) { category in categoryRows(category) }
       }
     }
@@ -724,8 +735,9 @@ struct Library: View {
     .refreshable { await refresh() }
   }
 
-  private func libraryLabel(_ name: String, symbol: String, count: Int = 0, unit: String? = nil) -> some View {
+  private func libraryLabel(_ name: String, symbol: String, count: Int? = nil, unit: String? = nil) -> some View {
     let stacked = textSize.isAccessibilitySize
+    let spokenCount = count.flatMap { $0 > 0 || unit != nil ? $0.formatted() : nil }
     let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
       : AnyLayout(HStackLayout(spacing: 12))
     return layout {
@@ -738,7 +750,7 @@ struct Library: View {
         if let unit, !stacked { Text(unit).font(.caption).foregroundStyle(.secondary) }
       }
       if !stacked { Spacer(minLength: 2) }
-      if count > 0 || (stacked && unit != nil) {
+      if let count, count > 0 || (stacked && unit != nil) {
         Text(count.formatted()).font(.subheadline.bold()).monospacedDigit()
           .lineLimit(1).minimumScaleFactor(0.7)
           .padding(.horizontal, 9).padding(.vertical, 3)
@@ -748,10 +760,10 @@ struct Library: View {
           .background(.orange.opacity(0.14), in: Capsule())
       }
       if stacked, let unit { Text(unit).font(.caption).foregroundStyle(.secondary) }
-    }.padding(.vertical, 4)
+    }.padding(.vertical, stacked ? 4 : 0)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(name)
-      .accessibilityValue(unit.map { count.formatted() + ", " + $0 } ?? (count > 0 ? count.formatted() : ""))
+      .accessibilityValue([spokenCount, unit].compactMap { $0 }.joined(separator: ", "))
   }
 
   @ViewBuilder private func libraryLink<Content: View>(
@@ -1006,27 +1018,32 @@ struct Library: View {
     }.padding(.horizontal).padding(.bottom, 6)
   }
 
+  private var usesLargeTitle: Bool { !regular && selection != .search && !singleFeed }
+
+  private var readingOrder: some View {
+    Button {
+      showingFilter = true
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: filter.style.order.symbol).foregroundStyle(Color.readerAction)
+        Text(filter.style.order.label).fontWeight(.semibold)
+        Text("·")
+        Text(filter.style.events ? "Events" : "All articles")
+        Image(systemName: "chevron.down").font(.caption2.bold())
+        Spacer()
+      }.font(.subheadline).foregroundStyle(.secondary).padding(.horizontal).frame(minHeight: 40)
+        .contentShape(Rectangle())
+    }.buttonStyle(.plain).accessibilityLabel("Reading order").accessibilityValue(
+      "\(filter.style.order.label), \(filter.style.events ? "Events" : "All articles")")
+  }
+
   private var articleList: some View {
     let isSearch = selection == .search || localSearch
+    let showReadingOrder = !offline.local && intelligent && !choosing && currentFolder == nil
+      && !(isSearch && compactSearch) && !textSize.isAccessibilitySize
     return VStack(spacing: 0) {
       if isSearch { searchControls }
-      if !offline.local && intelligent && !choosing && currentFolder == nil && !(isSearch && compactSearch)
-        && !textSize.isAccessibilitySize {
-        Button {
-          showingFilter = true
-        } label: {
-          HStack(spacing: 6) {
-            Image(systemName: filter.style.order.symbol).foregroundStyle(Color.readerAction)
-            Text(filter.style.order.label).fontWeight(.semibold)
-            Text("·")
-            Text(filter.style.events ? "Events" : "All articles")
-            Image(systemName: "chevron.down").font(.caption2.bold())
-            Spacer()
-          }.font(.subheadline).foregroundStyle(.secondary).padding(.horizontal).frame(minHeight: 40)
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain).accessibilityLabel("Reading order").accessibilityValue(
-          "\(filter.style.order.label), \(filter.style.events ? "Events" : "All articles")")
-      }
+      if showReadingOrder && !usesLargeTitle { readingOrder }
       if offline.local {
         HStack {
           Label("Offline · \(offline.count) downloaded", systemImage: "icloud.slash")
@@ -1056,6 +1073,10 @@ struct Library: View {
       ScrollViewReader { proxy in
         let articles = visible
         List(selection: regular ? nil : $articleID) {
+          // Pull-to-refresh moves the large title, so its caption must travel with the list.
+          if showReadingOrder && usesLargeTitle {
+            readingOrder.listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+          }
           if selection == .briefing && !offline.local && filter.search.isEmpty && !choosing {
             MorningSummary(api: api, open: { openRelated($0, after: $0.id) }).id(briefingVersion)
           }

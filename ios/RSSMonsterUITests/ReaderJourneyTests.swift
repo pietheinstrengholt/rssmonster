@@ -433,6 +433,15 @@ final class ReaderJourneyTests: XCTestCase {
       control.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5)).tap()
     }
     capture("Library")
+    if !pad {
+      tap("All Feeds", app)
+      // A fixed sibling can overlap the large title during pull-to-refresh.
+      let order = app.collectionViews.buttons["Reading order"].firstMatch
+      XCTAssertTrue(order.wait(for: \.isHittable, toEqual: true, timeout: 8))
+      app.swipeDown()
+      XCTAssertTrue(order.wait(for: \.isHittable, toEqual: true, timeout: 8))
+      back(app)
+    }
     tap("Daily Briefing", app)
     let saturn = match("The long shadow")
     XCTAssertTrue(saturn.waitForExistence(timeout: 8))
