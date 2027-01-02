@@ -55,6 +55,7 @@ struct Library: View {
   @State private var passed = Set<Int>()
   @State private var pendingScroll = Set<Int>()
   @State private var resumeID: Int?
+  @State private var launchPreview: FirstPage?
   @AppStorage("readOnScroll") private var readOnScroll = false
   @State private var failure: String?
 
@@ -258,8 +259,20 @@ struct Library: View {
       changed: { if case .tag = selection { Task { await refresh() } } }).id(row.id)
   }
 
+  // An inspector attached in compact width can leave an empty column when the
+  // window expands. Install the column only in layouts that can present it.
+  @ViewBuilder private var inspectedSplit: some View {
+    if regular {
+      split.inspector(isPresented: Binding(get: { inspect != nil }, set: { if !$0 { inspect = nil } })) {
+        if let inspect { info(inspect).inspectorColumnWidth(min: 290, ideal: 320, max: 410) }
+      }
+    } else {
+      split
+    }
+  }
+
   private var discovery: some View {
-    split
+    inspectedSplit
       .sheet(item: Binding(get: { regular ? nil : coverage }, set: { coverage = $0 })) { origin in
         if let event = origin.event {
           CoverageSheet(api: api, origin: origin, event: event) { openRelated($0, after: origin.id) }
@@ -284,9 +297,6 @@ struct Library: View {
       }
       .sheet(item: Binding(get: { regular ? nil : inspect }, set: { inspect = $0 })) { row in
         info(row).presentationDetents([.large])
-      }
-      .inspector(isPresented: Binding(get: { regular && inspect != nil }, set: { if !$0 { inspect = nil } })) {
-        if let inspect { info(inspect).inspectorColumnWidth(min: 290, ideal: 320, max: 410) }
       }
       .confirmationDialog("Mute " + (muteTarget?.feed?.feedName ?? "feed") + "?",
         isPresented: Binding(get: { muteTarget != nil }, set: { if !$0 { muteTarget = nil } }),
@@ -324,6 +334,7 @@ struct Library: View {
       let last = UserDefaults.standard.integer(forKey: defaultsKey + ".last")
       let cached = offline.local ? nil : previous.flatMap { api.cachedPage(for: $0) }
       if let cached {
+        launchPreview = cached
         overview = cached.overview
         countsGrouped = cached.style.events
         intelligent = cached.quality != nil
@@ -408,8 +419,11 @@ struct Library: View {
       arrivals = 0
       rows = []
       previewing = false
+      // Startup already decoded the last selection to restore its filters and counts.
+      let restored = launchPreview
+      launchPreview = nil
       if !offline.local, let selection, filter.search.isEmpty, !filter.unreadOnly, filter.hours == 0,
-        let cached = api.cachedPage(for: selection),
+        let cached = restored ?? api.cachedPage(for: selection), cached.selection == selection,
         cached.style == filter.style, cached.quality == filter.quality
       {
         rows = cached.articles
@@ -492,6 +506,12 @@ struct Library: View {
       Button("Cancel", role: .cancel) {}
     } message: {
       Text(failure ?? "")
+    }
+    .onChange(of: failure) {
+      // A modal error blocks Undo. Give the reader the full interval after dismissal.
+      if failure == nil, let change = undo {
+        undo = ReadingUndo(automatic: change.automatic, action: change.action, ids: change.ids)
+      }
     }
   }
 
@@ -604,11 +624,11 @@ struct Library: View {
             }
             Text("Search").lineLimit(1).minimumScaleFactor(0.8)
           }
-          .accessibilityLabel("Search articles")
           .foregroundStyle(.secondary).padding(.horizontal, 12)
           .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
           .background(.secondary.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
         }
+        .accessibilityLabel("Search articles")
         .navigationLinkIndicatorVisibility(.hidden)
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 10, trailing: 12))
@@ -674,18 +694,29 @@ struct Library: View {
       }
     }
     .safeAreaInset(edge: .bottom, spacing: 0) {
-      HStack {
-        Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }
-        Spacer()
-        if let updated {
-          Text("Updated \(updated, style: .time)").font(.caption).foregroundStyle(.secondary)
+      let stacked = regular && textSize.isAccessibilitySize
+      VStack(spacing: 0) {
+        if stacked, let updated {
+          ViewThatFits(in: .horizontal) {
+            Text("Updated \(updated, style: .time)")
+            Text(updated, style: .time).accessibilityLabel("Updated \(updated, style: .time)")
+          }
+          .font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+          .accessibilityIdentifier("sidebar.updated")
         }
-        Spacer()
-        if !emptyLibrary || regular {
-          Button("Add Feed", systemImage: "plus") { adding = true }
-        }
-      }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal, 22)
-        .frame(minHeight: 50).background(.bar)
+        HStack {
+          Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }
+          Spacer()
+          if !stacked, let updated {
+            Text("Updated \(updated, style: .time)").font(.caption).foregroundStyle(.secondary)
+          }
+          Spacer()
+          if !emptyLibrary || regular {
+            Button("Add Feed", systemImage: "plus") { adding = true }
+          }
+        }.labelStyle(.iconOnly).buttonStyle(.borderless).padding(.horizontal, 22)
+          .frame(minHeight: 50)
+      }.background(.bar)
     }
     .refreshable { await refresh() }
   }
@@ -1098,10 +1129,12 @@ struct Library: View {
           .id(query)
           .onScrollPhaseChange { _, phase in
             if phase == .interacting || phase == .decelerating {
-              if !userScrolling && scrollStart == nil {
+              if !userScrolling {
                 // Preserve an active Undo across a long drag and its network write.
                 scrollUndo = undo.flatMap { $0.automatic && $0.expires > Date() ? $0 : nil }
-                scrollStart = visible.first { onScreen.contains($0.id) }?.id
+                if scrollStart == nil {
+                  scrollStart = visible.first { onScreen.contains($0.id) }?.id
+                }
               }
               userScrolling = true
             } else if phase == .animating {
@@ -1478,10 +1511,11 @@ struct Library: View {
         }.bold().disabled(writing || loading)
       }.padding(.horizontal).frame(minHeight: 46).background(.regularMaterial, in: Capsule())
         .padding(.horizontal, 12)
-        .task(id: change.id) {
+        .task(id: failure == nil ? change.id : nil) {
+          guard failure == nil else { return }
           do { try await Task.sleep(for: .seconds(max(0, change.expires.timeIntervalSinceNow))) }
           catch { return }
-          if undo?.id == change.id { undo = nil }
+          if failure == nil, undo?.id == change.id { undo = nil }
         }
     }
   }
@@ -1591,7 +1625,12 @@ struct Library: View {
         }
         if result.rejected { throw APIError.sync }
       }
-    } catch { report(error) }
+    } catch {
+      if automatic, request == query, applied.isEmpty, let previous, previous.automatic {
+        undo = previous
+      }
+      report(error)
+    }
     await loadCounts()
     savePreview(visible)
     if currentFolder != nil && !automatic { await loadFolders() }

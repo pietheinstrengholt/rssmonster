@@ -9,6 +9,8 @@ private let readerLog = Logger(subsystem: "org.rssmonster.RSSMonster", category:
 // Keep only the current passage and scope it to this Library and Article.
 @MainActor
 final class ReadingPassage {
+  // Reuse WebKit's in-memory session while moving between Articles in this Library.
+  lazy var websiteDataStore = WKWebsiteDataStore.nonPersistent()
   var key: String?
   struct Anchor {
     let index: Int
@@ -172,7 +174,7 @@ struct Reader: UIViewRepresentable {
 
   func makeUIView(context: Context) -> WKWebView {
     let configuration = WKWebViewConfiguration()
-    configuration.websiteDataStore = .nonPersistent()
+    configuration.websiteDataStore = passage?.websiteDataStore ?? .nonPersistent()
     configuration.defaultWebpagePreferences.allowsContentJavaScript = false
     let view = WKWebView(frame: .zero, configuration: configuration)
     view.navigationDelegate = context.coordinator
@@ -188,8 +190,9 @@ struct Reader: UIViewRepresentable {
       coordinator.sizeObservation = view.scrollView.observe(\.contentSize, options: [.old, .new]) {
         [weak view, weak coordinator] scroll, change in
         MainActor.assumeIsolated {
-          guard let view, let coordinator, !view.isLoading, !scroll.isDragging, !scroll.isDecelerating,
-            change.oldValue != change.newValue, coordinator.passage?.block != nil else { return }
+          guard let view, let coordinator, !coordinator.loadingDocument, !scroll.isDragging, !scroll.isDecelerating,
+            change.oldValue != change.newValue,
+            coordinator.passage?.block != nil || coordinator.fraction != nil else { return }
           coordinator.restore(view)
         }
       }
@@ -214,6 +217,8 @@ struct Reader: UIViewRepresentable {
           guard scroll.isDragging || scroll.isDecelerating else { return }
           coordinator.restoreTask?.cancel()
           coordinator.touched = true
+          coordinator.offset = nil
+          coordinator.fraction = nil
           if passage?.view === view { passage?.block = nil }
           let height = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
           if height > 0 { coordinator.scrolled?(scroll.contentOffset.y / height) }
@@ -252,7 +257,7 @@ struct Reader: UIViewRepresentable {
     view.isOpaque = false
     view.backgroundColor = UIColor(paper.background)
     guard context.coordinator.document != document else { return }
-    if context.coordinator.document != nil && !view.isLoading {
+    if context.coordinator.document != nil && !context.coordinator.loadingDocument {
       context.coordinator.offset = view.scrollView.contentOffset
     }
     context.coordinator.restoreTask?.cancel()
@@ -285,7 +290,7 @@ struct Reader: UIViewRepresentable {
         do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
         UserDefaults.standard.set(max(0, y), forKey: key)
         save(max(0, y))
-        if let passage, passage.key == key, let view = passage.view, view.navigationDelegate === self, !view.isLoading {
+        if let passage, passage.key == key, let view = passage.view, view.navigationDelegate === self, !loadingDocument {
           // Capture the block crossing the top edge and its relative offset.
           let script = """
             const blocks = document.querySelectorAll('article :is(p,li,h1,h2,h3,blockquote,pre,table,figure)');
@@ -309,7 +314,6 @@ struct Reader: UIViewRepresentable {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
       guard navigation === self.navigation else { return }
       readerLog.debug("Document ready")
-      ready?()
       restore(webView)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -323,12 +327,13 @@ struct Reader: UIViewRepresentable {
     }
     @MainActor func restore(_ webView: WKWebView) {
       let block = passage?.view === webView ? passage?.block : nil
-      guard block != nil || offset != nil || fraction != nil else { return }
+      guard !webView.scrollView.isDragging, !webView.scrollView.isDecelerating,
+        block != nil || offset != nil || fraction != nil else { return }
       restoreTask?.cancel()
       let target = offset ?? .zero
       let ratio = fraction
-      fraction = nil
-      offset = nil
+      // A restored session has no gesture-derived paragraph yet. Keep its progress
+      // across subsequent size-class reloads until the reader scrolls.
       // WebKit can reset its scroll view after didFinish, before the first layout commits.
       restoreTask = Task { @MainActor [weak webView] in
         for attempt in 0..<20 {
@@ -346,11 +351,16 @@ struct Reader: UIViewRepresentable {
               """
             let value = try? await webView.callAsyncJavaScript(script,
               arguments: ["index": block.index, "part": block.fraction], in: nil, contentWorld: .defaultClient)
-            guard !Task.isCancelled, !scroll.isDragging else { return }
+            guard !Task.isCancelled, !scroll.isDragging, !scroll.isDecelerating else { return }
             if let position = value as? Double { y = max(0, position) }
           }
           guard scroll.bounds.height > 0, (limit > 0 && limit >= y) || attempt == 19 else { continue }
-          scroll.setContentOffset(CGPoint(x: 0, y: min(y, max(0, limit))), animated: false)
+          let restored = min(y, max(0, limit))
+          if limit > 0, ratio == nil, block == nil {
+            self.fraction = restored / limit
+          }
+          self.offset = nil
+          scroll.setContentOffset(CGPoint(x: 0, y: restored), animated: false)
           return
         }
       }
@@ -359,7 +369,21 @@ struct Reader: UIViewRepresentable {
     // A sheet may change size class before the first HTML load commits.
     // A superseded policy callback must not cancel the replacement document.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-      if navigation === self.navigation { loadingDocument = false }
+      guard navigation === self.navigation else { return }
+      loadingDocument = false
+      // Wait for the text to paint, independently of slow external images.
+      Task { @MainActor [weak self, weak webView] in
+        guard let webView else { return }
+        let script = """
+          if (document.readyState === 'loading')
+            await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, {once:true}));
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+          """
+        _ = try? await webView.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .defaultClient)
+        guard let self, navigation === self.navigation else { return }
+        self.ready?()
+        self.restore(webView)
+      }
     }
     @MainActor func webView(
       _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
@@ -419,6 +443,8 @@ struct OnlineReader: View {
   var timeline: () -> Void = {}
   var open: (Article) -> Void = { _ in }
   @Environment(\.scenePhase) private var phase
+  @AppStorage("paper") private var paper = Paper.system
+  @AppStorage("measure") private var measure = 680.0
   @State private var related: [Suggestion] = []
   @State private var loaded = false
   @State private var sample = ReadingSample()
@@ -494,6 +520,18 @@ struct OnlineReader: View {
             engaged = depth >= 0.05
           }
         })
+        .overlay {
+          if !loaded {
+            VStack(alignment: .leading, spacing: 12) {
+              if let name = row.feed?.feedName { Text(name).font(.headline) }
+              Text(row.headline).font(.largeTitle.bold()).lineLimit(4)
+            }
+            .frame(maxWidth: measure, alignment: .leading)
+            .padding(.horizontal, 20).padding(.top, 10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(paper.background).allowsHitTesting(false).accessibilityHidden(true)
+          }
+        }
     } else if let failure {
       VStack {
         Text(failure)

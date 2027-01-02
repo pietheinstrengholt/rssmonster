@@ -39,10 +39,13 @@ final class BrowsingTests: XCTestCase {
     }
     if password.waitForExistence(timeout: 2) {
       password.tap()
-      password.typeText("fixture")
-      app.buttons["Connect"].tap()
-      let dismiss = app.buttons["Not Now"]
-      if dismiss.waitForExistence(timeout: 5) { dismiss.tap() }
+      password.typeText("fixture\n")
+      let dismiss = app.buttons["Not Now"].firstMatch
+      if dismiss.waitForExistence(timeout: 8) {
+        dismiss.tap()
+        if !dismiss.waitForNonExistence(timeout: 2) { dismiss.tap() }
+        XCTAssertTrue(dismiss.waitForNonExistence(timeout: 5))
+      }
     }
     if !pad {
       for _ in 0..<2

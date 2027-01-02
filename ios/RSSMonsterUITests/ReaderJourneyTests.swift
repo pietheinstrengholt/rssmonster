@@ -378,6 +378,13 @@ final class ReaderJourneyTests: XCTestCase {
     let searchButton = app.buttons["Search articles"].firstMatch
     XCTAssertTrue(searchButton.waitForExistence(timeout: 5))
     let sidebarSearchHeight = searchButton.frame.height
+    if pad {
+      let updated = app.staticTexts["sidebar.updated"].firstMatch
+      XCTAssertTrue(updated.waitForExistence(timeout: 8))
+      XCTAssertTrue(updated.label.contains("Updated"))
+      XCTAssertLessThanOrEqual(updated.frame.height, sidebarSearchHeight)
+      XCTAssertLessThanOrEqual(updated.frame.maxY, app.buttons["Refresh"].firstMatch.frame.minY)
+    }
     capture("LargeLibrary")
     tap("Search articles", app)
     let field = app.textFields["Search articles"].firstMatch

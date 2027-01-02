@@ -476,8 +476,10 @@ struct API: Codable {
       }
       if receipt.outcome == "applied" { applied.append(id) }
     }
+    // Missing or mismatched receipts must not remove pending edits from the offline queue.
+    let incomplete = result.results.count != keys.count || Set(result.results.map(\.actionId)) != Set(keys)
     return Batch(states: result.articles, applied: applied, rejected: rejected,
-                 retry: result.results.contains { $0.outcome == "retry" } || result.results.count != ids.count)
+                 retry: incomplete || result.results.contains { !["applied", "noop", "duplicate", "rejected"].contains($0.outcome) })
   }
 
   struct Manifest: Decodable {

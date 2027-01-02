@@ -333,6 +333,11 @@ It selects offline mode in the UI. To also simulate an outage, pause the disposa
 API after both Ready attachments and restore it after both LocalSearch attachments.
 Use `RSS_TEST_PORT` to override the default loopback port 18762.
 
+For the CI smoke test, run `bash Tests/run-simulator-ci.sh iPhone` and then
+`bash Tests/run-simulator-ci.sh iPad` from ios/ on a Mac with Xcode, installed
+simulators and Node.js 22. Each run creates and removes its own simulator,
+uses the local fixture on port 18761 and prints the path to the Xcode results.
+The database-backed journeys below exercise additional failure and recovery paths.
 
 The native scenarios adapt the [browser suite](../docs/prompt/end-to-end-testing.md),
 [iOS PWA suite](../docs/prompt/ios-pwa-end-to-end-testing.md) and
